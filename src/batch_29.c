@@ -50,7 +50,7 @@ uint32 game_ship_task_41(uint32 object, uint32 task, uint32 ordinal, uint32 *cur
     FUNCTION_MARKER(0x8009E3EC, "GAME.OVL");
     flags = r_u32(object + 0x114);
     w_u32(object + 0x114, flags | 0x20000000);
-    clock = r_u32(0x800311B8);
+    clock = frame_number;
     start = r_u32(0x800595B8);
     elapsed = (uint32)(((uint64)(clock - start) * 0x88888889u) >> 32) >> 4;
     threshold = game_get_ship_task_parameter(task, 2);
@@ -141,7 +141,7 @@ uint32 game_ship_task_45(uint32 object, uint32 task, uint32 ordinal, uint32 *cur
     uint32 threshold, clock, start, elapsed, message;
     FUNCTION_MARKER(0x8009E68C, "GAME.OVL");
     threshold = game_get_ship_task_parameter(task, 2);
-    clock = r_u32(0x800311B8);
+    clock = frame_number;
     start = r_u32(0x800595B8);
     elapsed = (uint32)(((uint64)(clock - start) * 0x88888889u) >> 32) >> 4;
     if (threshold < elapsed) {
@@ -179,49 +179,27 @@ uint32 game_ship_task_46(uint32 object, uint32 task, uint32 ordinal, uint32 *cur
 
 uint32 game_ship_task_47(uint32 object, uint32 task, uint32 ordinal, uint32 *cursor)
 {
-    uint32 side, identifier, player, previous, next, address, head;
+    uint32 side, player, membership;
     sint32 current;
     FUNCTION_MARKER(0x8009E7EC, "GAME.OVL");
     side = game_get_ship_task_parameter(task, 2);
-    current = r_s16(0x80059612);
-    if (side != (uint32)current) {
-        if (side != 3 && side != 1) {
-            identifier = r_u32(object + 4);
-            diagnostic_report(identifier, 0x80075CA0, 0x80075A1C);
-            current = r_s16(0x80059612);
-        }
-        if (current != 3 && current != 1) {
-            identifier = r_u32(object + 4);
-            diagnostic_report(identifier, 0x80075CB4, 0x80075A1C);
-        }
-        player = r_u32(0x80040FDC);
-        previous = r_u32(player + 0x1D8);
-        if (previous != 0) {
-            next = r_u32(player + 0x1DC);
-            w_u32(previous + 0x1DC, next);
+    current = object_pool.player_side;
+    if (side != (uint32)current)
+    {
+        if (side != 3 && side != 1)
+            diagnostic_report(r_u32(object + 4), 0x80075CA0, 0x80075A1C);
+        if (current != 3 && current != 1)
+            diagnostic_report(r_u32(object + 4), 0x80075CB4, 0x80075A1C);
+        if ((side == 3 || side == 1) && (current == 3 || current == 1))
+        {
             player = r_u32(0x80040FDC);
+            XASSERT(player != 0);
+            membership = r_u8(player + 0x26A);
+            object_list_remove(player, membership);
+            w_u8(player + 0x26A, side);
+            object_list_prepend(player, side);
+            object_pool.player_side = (sint16)side;
         }
-        next = r_u32(player + 0x1DC);
-        if (next != 0) {
-            previous = r_u32(player + 0x1D8);
-            w_u32(next + 0x1D8, previous);
-        }
-        current = r_s16(0x80059612);
-        address = 0x80031200 + (uint32)current * 8;
-        head = r_u32(address);
-        player = r_u32(0x80040FDC);
-        if (head == player) {
-            next = r_u32(head + 0x1DC);
-            w_u32(address, next);
-        }
-        address = 0x80031200 + side * 8;
-        head = r_u32(address);
-        player = r_u32(0x80040FDC);
-        w_u32(head + 0x1D8, player);
-        head = r_u32(address);
-        w_u32(player + 0x1DC, head);
-        w_u32(address, player);
-        w_u16(0x80059612, side);
     }
     game_skip_ship_task(object, ordinal);
     return 0;
@@ -275,7 +253,7 @@ uint32 game_ship_task_48(uint32 object, uint32 task, uint32 ordinal, uint32 *cur
     w_u16(object + 0x226, (uint32)vy);
     w_u16(object + 0x228, (uint32)vz);
     message = r_u32(0x800F2574);
-    w_u32(0x80046174, (uint32)distance);
+    target_geometry.distance = (uint32)distance;
     game_queue_hud_message(message);
     value = (uint32)random_signed_between(5, 13);
     w_u32(object + 0xA8, value);
@@ -395,7 +373,7 @@ uint32 game_ship_task_55(uint32 object, uint32 task, uint32 ordinal, uint32 *cur
     FUNCTION_MARKER(0x8009F148, "GAME.OVL");
     mode = game_get_ship_task_parameter(task, 2);
     time = game_get_ship_task_parameter(task, 3);
-    clock = r_u32(0x800311B8);
+    clock = frame_number;
     if (time * 30 < clock) {
         if (mode != 0) {
             flags = r_u32(object + 0x114);
@@ -413,11 +391,11 @@ uint32 game_ship_task_55(uint32 object, uint32 task, uint32 ordinal, uint32 *cur
 uint32 game_ship_task_56(uint32 object, uint32 task, uint32 ordinal, uint32 *cursor)
 {
     uint32 category, time, clock, health, shield, identifier, maximum, offset, x, y, z, created;
-    uint32 buffer, source, destination, index, first, second, third, fourth, callback, value;
+    uint32 buffer, source, destination, index, first, second, third, fourth, value;
     FUNCTION_MARKER(0x8009F1FC, "GAME.OVL");
     category = game_get_ship_task_parameter(task, 2);
     time = game_get_ship_task_parameter(task, 3);
-    clock = r_u32(0x800311B8);
+    clock = frame_number;
     if (time * 30 >= clock)
         return 0;
     if (r_u32(object) == category)
@@ -466,8 +444,7 @@ uint32 game_ship_task_56(uint32 object, uint32 task, uint32 ordinal, uint32 *cur
     value = (uint32)r_s8(source + 0x3FE);
     w_u8(destination + 0x3FE, value);
     identifier = r_u32(created + 4);
-    callback = game_find_ship_start_callback(identifier);
-    psx_dispatch_guest_call(callback, 1, created, 0, 0);
+    game_start_ship(identifier, created);
     w_u32(created, category);
     w_u32(created + 0x40, 0x8009AB58);
     value = r_u32(object + 0x20);
@@ -551,7 +528,7 @@ uint32 game_ship_task_49(uint32 object, uint32 task, uint32 ordinal, uint32 *cur
     if (r_u32(0x800595C8) == 1)
         return 0;
     threshold = game_get_ship_task_parameter(task, 2);
-    clock = r_u32(0x800311B8);
+    clock = frame_number;
     start = r_u32(0x800595B8);
     clock_product_high = (uint32)(((uint64)(clock - start) * 0x88888889u) >> 32);
     if (threshold >= (clock_product_high >> 4))
@@ -617,7 +594,7 @@ uint32 game_ship_task_42(uint32 object, uint32 task, uint32 ordinal, uint32 *cur
 void game_replace_ship_for_category(uint32 object, uint32 category)
 {
     uint32 identifier, shield, health, maximum, x, y, z, created, value, buffer, source;
-    uint32 index, first, second, third, fourth, model, table, mesh, callback;
+    uint32 index, first, second, third, fourth, model, mesh, callback;
     FUNCTION_MARKER(0x800A28EC, "GAME.OVL");
     if (r_u32(object) == category)
         return;
@@ -650,14 +627,13 @@ void game_replace_ship_for_category(uint32 object, uint32 category)
         w_u32(buffer + index + 8, third);
         w_u32(buffer + index + 12, fourth);
     }
-    model = r_u32(0x800EDD3C);
+    model = model_indices.nspectra;
     identifier = r_u32(created + 4);
     w_u32(created + 0x74, model);
-    table = r_u32(0x80046178);
-    mesh = r_u32(table + model * 132);
+    XASSERT(model < MODEL_CAPACITY);
+    mesh = model_table.records[model].mesh;
     w_u32(created + 0x64, mesh);
-    callback = game_find_ship_start_callback(identifier);
-    psx_dispatch_guest_call(callback, 1, created, 0, 0);
+    game_start_ship(identifier, created);
     value = r_u32(object + 0x20);
     w_u32(created + 0x20, value);
     value = r_u32(object + 0x24);
@@ -718,12 +694,12 @@ void game_begin_ship_offset_follow_maneuver(uint32 object)
     target = r_u32(object + 0x170);
     game_steer_to_target_offset(object, target, object + 0x214, 0);
     identifier = r_u32(object + 4);
-    yaw = r_u32(0x80033D1C);
+    yaw = target_geometry.yaw;
     speed = r_u32(0x8005369C + identifier * 60);
-    pitch = r_u32(0x80033D30);
+    pitch = target_geometry.pitch;
     w_u32(object + 0xE8, speed);
     game_begin_yaw_maneuver(object, 30, 0x8009AB58, yaw, pitch, 0x800A461C);
-    distance = r_u32(0x80046174);
+    distance = target_geometry.distance;
     w_u32(object + 0xA8, distance);
     game_update_object_movement(object);
 }
@@ -737,14 +713,14 @@ void game_update_ship_retreat_task(uint32 object)
         w_u32(object + 0x40, 0x8009AB58);
     } else {
         game_evaluate_target_occlusion(object, target, 1);
-        yaw = r_u32(0x80033D1C);
-        pitch = r_u32(0x80033D30);
+        yaw = target_geometry.yaw;
+        pitch = target_geometry.pitch;
         w_u16(object + 0x250, yaw);
         w_u16(object + 0x252, pitch);
     }
     game_update_object_state(object);
     game_update_object_movement(object);
-    distance = r_u32(0x80046174);
+    distance = target_geometry.distance;
     range = r_u32(object + 0xA8);
     if ((sint32)distance < (sint32)range)
         w_u32(object + 0x40, 0x8009AB58);
@@ -770,7 +746,7 @@ void game_update_ship_offset_follow_maneuver(uint32 object)
     if (current != generation)
         goto invalid_target;
     game_steer_to_target_offset(object, target, object + 0x214, 0);
-    distance = r_u32(0x80046174);
+    distance = target_geometry.distance;
     if ((sint32)distance >= 20000)
         w_u32(object + 0xE8, speed);
     else
@@ -778,13 +754,13 @@ void game_update_ship_offset_follow_maneuver(uint32 object)
     generation = r_u16(object + 0x24A);
     quotient = (uint32)(((uint64)generation * 0x88888889u) >> 32) >> 4;
     phase = (generation - quotient * 30) & 0xFFFF;
-    frame = r_u32(0x800311B8);
+    frame = frame_number;
     if (frame + phase == 4)
         w_u32(object + 0x40, 0x8009AB58);
-    if (r_u32(target + 0xEC) == 0 && r_s32(0x80046174) < 5000) {
+    if (r_u32(target + 0xEC) == 0 && (sint32)target_geometry.distance < 5000) {
         game_evaluate_target_occlusion(object, target, 0);
-        yaw = r_u32(0x80033D1C);
-        pitch = r_u32(0x80033D30);
+        yaw = target_geometry.yaw;
+        pitch = target_geometry.pitch;
         w_u16(object + 0x250, 0 - yaw);
         w_u16(object + 0x252, 0 - pitch);
         game_update_object_state(object);
@@ -826,7 +802,7 @@ void game_update_changed_ship_threats(void)
 
 void game_update_escape_pod_movement(uint32 object)
 {
-    uint32 target, yaw, lifetime, roll, ticks, scale, tx, x, ty, y, tz, z, distance, model, models, radius;
+    uint32 target, yaw, lifetime, roll, ticks, scale, tx, x, ty, y, tz, z, distance, model, radius;
     FUNCTION_MARKER(0x800A4F00, "GAME.OVL");
     target = r_u32(object + 0x170);
     if (target != 0 && r_u32(target) == 0)
@@ -853,9 +829,9 @@ void game_update_escape_pod_movement(uint32 object)
             z = r_u32(object + 16);
             distance = (uint32)vector_length_approx((sint32)(tx - x), (sint32)(ty - y), (sint32)(tz - z));
             model = r_u32(object + 0x74);
-            models = r_u32(0x80046178);
-            radius = r_u32(models + model * 132 + 0x6C);
-            w_u32(0x80046174, distance);
+            XASSERT(model < MODEL_CAPACITY);
+            radius = model_table.records[model].radius;
+            target_geometry.distance = distance;
             radius = (radius << (scale & 31)) + 30000;
             if ((sint32)radius < (sint32)distance)
                 w_u32(object + 0x170, 0);
@@ -911,8 +887,8 @@ void game_update_carrier_ship_launch(uint32 object)
     w_u16(object + 0x250, value);
     value = (uint32)random_signed_between(5, 20);
     saved_flags = r_u32(object + 0xC0);
-    pitch = r_u32(0x80033D30);
-    yaw = r_u32(0x80033D1C);
+    pitch = target_geometry.pitch;
+    yaw = target_geometry.yaw;
     w_u16(object + 0x252, value);
     w_u32(object + 0x114, saved_flags);
     game_begin_yaw_maneuver(object, 30, 0x8009AB58, yaw, pitch, 0x8002493C);
@@ -941,14 +917,14 @@ void game_update_carrier_ship_docking(uint32 object)
         if ((sint32)speed < (sint32)carrier_speed)
             w_u32(object + 0xE8, carrier_speed + 0x1400);
         game_steer_to_target_offset(object, carrier, bay + 0x44, 0);
-        yaw = r_u32(0x80033D1C);
-        pitch = r_u32(0x80033D30);
+        yaw = target_geometry.yaw;
+        pitch = target_geometry.pitch;
         w_u16(object + 0x254, 0);
         w_u16(object + 0x250, yaw);
         w_u16(object + 0x252, pitch);
         game_update_object_state(object);
         game_update_object_movement(object);
-        distance = r_u32(0x80046174);
+        distance = target_geometry.distance;
         if ((sint32)distance < 1000)
             goto begin_docking_alignment;
         if ((sint32)distance < 5000) {
@@ -956,7 +932,7 @@ void game_update_carrier_ship_docking(uint32 object)
             if ((sint32)distance < (sint32)previous)
                 goto begin_docking_alignment;
         }
-        distance = r_u32(0x80046174);
+        distance = target_geometry.distance;
         w_u32(object + 0xAC, distance);
         return;
     begin_docking_alignment:
@@ -970,13 +946,13 @@ void game_update_carrier_ship_docking(uint32 object)
         w_u32(object + 0x114, flags | 0x2040);
         game_position_ship_at_carrier_offset(carrier, bay + 0x44, object);
         game_steer_to_target_offset(object, carrier, bay + 0x34, 0);
-        yaw = r_u32(0x80033D1C);
-        pitch = r_u32(0x80033D30);
+        yaw = target_geometry.yaw;
+        pitch = target_geometry.pitch;
         w_u16(object + 0x254, 0);
         w_u16(object + 0x250, yaw);
         w_u16(object + 0x252, pitch);
         game_update_object_state(object);
-        if (r_u32(0x80033D1C) != 0 || r_u32(0x80033D30) != 0)
+        if (target_geometry.yaw != 0 || target_geometry.pitch != 0)
             return;
         w_u32(object + 0x88, 3);
         w_u16(bay + 0x78, 1);
@@ -1016,14 +992,14 @@ void game_update_carrier_ship_docking(uint32 object)
         flags = r_u32(object + 0x114);
         w_u32(object + 0x114, flags | 0x2000);
         game_steer_to_target_offset(object, carrier, bay + 0x34, 0);
-        yaw = r_u32(0x80033D1C);
-        pitch = r_u32(0x80033D30);
+        yaw = target_geometry.yaw;
+        pitch = target_geometry.pitch;
         w_u16(object + 0x254, 0);
         w_u16(object + 0x250, yaw);
         w_u16(object + 0x252, pitch);
         game_update_object_state(object);
         game_update_object_movement(object);
-        if (r_s32(0x80046174) >= 2000)
+        if ((sint32)target_geometry.distance >= 2000)
             return;
         w_u32(object + 0x88, 5);
         w_u32(object + 0x3C, 0x8002493C);
@@ -1093,7 +1069,7 @@ static uint32 game_distance_to_nearest_large_ship_body(uint32 position, const ui
                 pz = native_position ? native_position[2] : r_u32(position + 8);
                 z = r_u32(object + 16);
                 distance = (uint32)vector_length_approx((sint32)(x - px), (sint32)(y - py), (sint32)(z - pz));
-                w_u32(0x8011F130, distance);
+                gameplay_scratch = distance;
                 if ((sint32)distance < (sint32)nearest)
                     nearest = distance;
             }
@@ -1117,7 +1093,7 @@ uint32 game_distance_to_nearest_large_ship_native(const uint32 position[3])
 void game_update_distant_rotating_model(uint32 object)
 {
     uint32 accumulated, step, yaw, ticks, low, player, model, x, y, px, z, py, pz;
-    uint32 distance, scale, fixed_model, models, mesh;
+    uint32 distance, scale, fixed_model, mesh;
     FUNCTION_MARKER(0x800A358C, "GAME.OVL");
     accumulated = r_u32(object + 0xAC);
     step = r_u32(object + 0xA8);
@@ -1147,23 +1123,24 @@ void game_update_distant_rotating_model(uint32 object)
     distance <<= scale & 31;
     if (fixed_model == 0 && distance > 0x8CE20000u)
         ++model;
-    models = r_u32(0x80046178);
     w_u32(object + 0x74, model);
-    mesh = r_u32(models + model * 132);
+    XASSERT(model < MODEL_CAPACITY);
+    mesh = model_table.records[model].mesh;
     w_u32(object + 0x9C, 5400);
     w_u32(object + 0x64, mesh);
 }
 
 void game_update_belt_asteroid_spawner(uint32 controller)
 {
-    uint32 chance, probability, effect, player, x, y, px, py, pz, z, distance;
-    uint32 payload, axis, coefficient, offset, position;
+    uint32 chance, probability, player, x, y, px, py, pz, z, distance;
+    EFFECT *effect;
+    uint32 axis, coefficient, offset, position;
     FUNCTION_MARKER(0x800A5380, "GAME.OVL");
     chance = (uint32)random_between(0, 100);
     probability = r_u32(controller + 0xAC);
     if ((sint32)chance >= (sint32)probability)
         return;
-    if (r_s32(0x800595CC) >= 80)
+    if ((sint32)active_fragments >= 80)
         return;
     effect = game_create_belt_asteroid(controller);
     player = r_u32(0x80040FDC);
@@ -1176,24 +1153,27 @@ void game_update_belt_asteroid_spawner(uint32 controller)
     distance = (uint32)vector_length_approx((sint32)(px - x), (sint32)(py - y), (sint32)(pz - z));
     if ((sint32)distance > 199999)
         return;
-    payload = r_u32(effect + 0x6C);
     for (axis = 0; axis < 3; ++axis) {
-        coefficient = (uint32)r_s16(payload + 8 + axis * 6);
+        coefficient = (uint32)effect->model.rotation.m[axis][2];
         offset = (uint32)((sint32)(coefficient * 400000) >> 12);
-        position = r_u32(effect + axis * 4);
-        if (axis < 2)
-            payload = r_u32(effect + 0x6C);
-        w_u32(effect + axis * 4, position - offset);
+        position = (uint32)(axis == 0 ? effect->position.vx : axis == 1 ? effect->position.vy : effect->position.vz);
+        if (axis == 0)
+            effect->position.vx = (sint32)(position - offset);
+        else if (axis == 1)
+            effect->position.vy = (sint32)(position - offset);
+        else
+            effect->position.vz = (sint32)(position - offset);
     }
 }
 
 void game_process_object_list_contacts(uint32 head, uint32 object, sint32 range)
 {
-    uint32 updated, frame, kind, flags, first, second, dx, dy, dz, hit, generation, profile, callback;
+    uint32 updated, frame, kind, flags, first, second, dx, dy, dz, hit, generation, callback;
+    DAMAGE_SOURCE damage_source;
     FUNCTION_MARKER(0x800A1748, "GAME.OVL");
     while (head != 0) {
         updated = r_u32(head + 0xF8) + 1;
-        frame = r_u32(0x800311B8);
+        frame = frame_number;
         if (frame < updated)
             goto next_contact;
         kind = r_u32(head);
@@ -1231,9 +1211,9 @@ void game_process_object_list_contacts(uint32 head, uint32 object, sint32 range)
             generation = r_u16(object + 0x24A);
             w_u16(head + 0x17C, generation);
             kind = r_u32(head);
-            profile = r_u32(head + 0x1E4);
+            damage_source = (DAMAGE_SOURCE)r_u32(head + 0x1E4);
             callback = r_u32(object + 0x44);
-            game_dispatch_object_hit(callback, object, head + 8, head + 0xFC, head, 0, kind, profile);
+            game_dispatch_object_hit(callback, object, head + 8, head + 0xFC, head, 0, kind, damage_source);
         }
 next_contact:
         head = r_u32(head + 0x1DC);
@@ -1242,37 +1222,41 @@ next_contact:
 
 static void game_emit_velocity_fragments_body(uint32 position, const VECTOR *native_position, uint32 velocity, const VECTOR *native_velocity, uint32 count)
 {
-    uint32 active = r_u32(0x80042178);
-    uint32 budget = r_u32(0x80010238);
-    uint32 index, model, effect, payload, value, scale, component, axis, delta, total;
+    uint32 active = frame_vsync_sample;
+    uint32 budget = mission_limits.asteroid_fragments;
+    uint32 index, model, value, scale, component, axis, delta, total;
+    EFFECT *effect;
     if ((sint32)budget < (sint32)active)
         count = (uint32)((sint32)count >> 1);
     for (index = 0; (sint32)index < (sint32)count; ++index) {
-        model = r_u32(0x800EDFCC);
+        model = model_indices.astera;
         effect = native_position != NULL ? game_create_model_effect_native(native_position, (sint16)(model + 3)) : game_create_model_effect(position, (sint16)(model + 3));
-        payload = r_u32(effect + 0x6C);
-        w_u16(effect + 0x3C, 107);
-        w_u16(effect + 0x46, 0);
-        w_u32(payload, 0);
+        effect->category = (uint16)(107);
+        effect->flags = (uint16)(0);
+        effect->model.detail_distances = NULL;
         value = (uint32)random_between(-4, -3);
-        w_u16(effect + 0x34, value);
+        effect->scale = (uint16)(value);
         scale = (uint32)random_between(54, 114);
         for (axis = 0; axis < 3; ++axis) {
             value = (uint32)random_between(-50, 50);
             component = native_velocity != NULL ? (uint32)(axis == 0 ? native_velocity->vx : axis == 1 ? native_velocity->vy : native_velocity->vz) : r_u32(velocity + axis * 4);
             delta = (uint32)((sint32)(scale * component) >> 6);
-            w_u32(effect + 0x20 + axis * 4, value - delta);
+            if (axis == 0)
+                effect->velocity.vx = (sint32)(value - delta);
+            else if (axis == 1)
+                effect->velocity.vy = (sint32)(value - delta);
+            else
+                effect->velocity.vz = (sint32)(value - delta);
         }
         for (axis = 0; axis < 3; ++axis) {
             value = (uint32)random_signed_between(3, 24);
-            payload = r_u32(effect + 0x6C);
-            w_u16(payload + 0x34 + axis * 2, value);
+            effect->model.spin[axis] = (sint16)value;
         }
-        w_u32(effect + 0x60, 0x8002493C);
-        w_u32(effect + 0x2C, 210);
-        w_u32(effect + 0x30, 0x07FFFFFF);
-        total = r_u32(0x800595CC);
-        w_u32(0x800595CC, total + 1);
+        effect->contact = NULL;
+        effect->lifetime = 210;
+        effect->previous_distance = 0x07FFFFFF;
+        total = active_fragments;
+        active_fragments = total + 1;
     }
 }
 
@@ -1365,10 +1349,10 @@ void game_update_delayed_ship_behavior(uint32 object)
                 w_u8(data + 0x46F, 1);
         } else {
             yaw = (uint32)random_signed_between(80, 880);
-            w_u32(0x80033D1C, yaw);
+            target_geometry.yaw = yaw;
             pitch = (uint32)random_signed_between(40, 280);
-            w_u32(0x80033D30, pitch);
-            yaw = r_u32(0x80033D1C);
+            target_geometry.pitch = pitch;
+            yaw = target_geometry.yaw;
             game_begin_yaw_maneuver(object, 30, 0x8009AB58, yaw, pitch, 0x8002493C);
         }
         return;
@@ -1397,11 +1381,11 @@ void game_draw_and_select_target(uint32 object)
     row = r_u32(0x800EF4CC) * 52;
     if (r_s16(0x80119C60 + row) != 3)
         return;
-    w_u32(0x80034D6C, 0);
-    w_u32(0x80034D70, 0);
-    w_u32(0x80034D74, 0);
-    SetRotMatrix((MATRIX *)psx_addr(0x80034D58, 20));
-    SetTransMatrix((MATRIX *)psx_addr(0x80034D58, sizeof(MATRIX)));
+    camera_state.render.t[0] = 0;
+    camera_state.render.t[1] = 0;
+    camera_state.render.t[2] = 0;
+    SetRotMatrix(&camera_state.render);
+    SetTransMatrix(&camera_state.render);
     camera = r_u32(0x80040C94);
     x = r_u32(object + 8);
     x -= r_u32(camera + 8);
@@ -1434,19 +1418,19 @@ void game_draw_and_select_target(uint32 object)
     selection = r_u32(0x80119C54 + row);
     maximum = 32000;
     if (selection == 6) {
-        mode = r_u32(0x800311C0);
-        w_u32(0x80053688, 64);
-        w_u32(0x8005368C, 64);
+        mode = video_standard;
+        game_font.x = 64;
+        game_font.y = 64;
         if (mode != 0)
-            w_u32(0x8005368C, 68);
+            game_font.y = 68;
         maximum = 4000;
     }
     if (depth < 201 || depth >= maximum)
         goto clear_target;
     sx = (sint16)(uint16)screen;
-    if (sx <= 0 || sx >= r_s32(0x8003119C))
+    if (sx <= 0 || sx >= (sint32)video_view.width)
         goto clear_target;
-    if (sy <= 0 || sy >= r_s32(0x800311B0))
+    if (sy <= 0 || sy >= (sint32)video_view.height)
         goto clear_target;
     if (r_u32(0x800EF4E0) == 0)
         w_u32(0x800EF4E0, object);
@@ -1485,10 +1469,10 @@ void game_update_tractor_pull(uint32 object)
     target = r_u32(pulled + 16);
     z -= target;
     distance = (uint32)vector_length_approx((sint32)x, (sint32)y, (sint32)z);
-    w_u32(0x80046174, distance);
+    target_geometry.distance = distance;
     if (distance == 0)
-        w_u32(0x80046174, 1);
-    distance = r_u32(0x80046174);
+        target_geometry.distance = 1;
+    distance = target_geometry.distance;
     if ((sint32)distance >= 5001) {
         x = (uint32)((sint32)(x << 12) / (sint32)distance);
         y = (uint32)((sint32)(y << 12) / (sint32)distance);
@@ -1502,7 +1486,7 @@ void game_update_tractor_pull(uint32 object)
         w_u32(pulled + 0x1C, value + (uint32)((sint32)(z * force) >> 12));
     }
     game_update_object_movement(pulled);
-    distance = r_u32(0x80046174);
+    distance = target_geometry.distance;
     if ((sint32)distance < 400)
         goto reached;
     previous = r_u32(object + 0xA8);
@@ -1518,13 +1502,14 @@ reached:
         }
         w_u32(object + 0x88, 1);
     }
-    w_u32(object + 0xA8, r_u32(0x80046174));
+    w_u32(object + 0xA8, target_geometry.distance);
 }
 
 void game_update_ship_point_approach(uint32 object)
 {
-    uint32 ticks, tx, ty, tz, x, y, z, radius = 2500, model, scale, models, descriptor;
-    uint32 axis, angle_address, angle, quarter, coefficient, delta, distance, previous;
+    const MODEL_COLLISION *descriptor;
+    uint32 ticks, tx, ty, tz, x, y, z, radius = 2500, model, scale;
+    uint32 axis, angle, quarter, coefficient, delta, distance, previous;
     uint32 flags, threshold, baseline, identifier, speed, half, retain_speed;
     FUNCTION_MARKER(0x800A3E38, "GAME.OVL");
     ticks = r_u32(object + 0xBC) - 1u;
@@ -1540,16 +1525,17 @@ void game_update_ship_point_approach(uint32 object)
         if (r_u32(object + 0x114) & 0x10) {
             model = r_u32(object + 0x74);
             scale = r_u32(object + 0x84);
-            models = r_u32(0x80046178);
-            descriptor = r_u32(models + model * 132 + 4);
-            radius = r_u32(descriptor + 0x10);
+            XASSERT(model < MODEL_CAPACITY);
+            descriptor = model_table.records[model].collision;
+            XASSERT(descriptor != NULL);
+            radius = descriptor->radius;
             if ((sint32)scale > 0)
                 radius <<= scale & 31;
             else
                 radius = (uint32)((sint32)radius >> ((0u - scale) & 31));
             for (axis = 0; axis < 2; ++axis) {
-                angle_address = axis == 0 ? 0x80033D1C : 0x80033D30;
-                angle = r_u32(angle_address);
+                uint32 *axis_angle = axis == 0 ? &target_geometry.yaw : &target_geometry.pitch;
+                angle = *axis_angle;
                 if (angle == 0)
                     continue;
                 quarter = (uint32)((sint32)radius / 4);
@@ -1569,7 +1555,7 @@ void game_update_ship_point_approach(uint32 object)
                 delta = (uint32)((sint32)(coefficient * quarter) >> 12);
                 z = (sint32)angle < 0 ? tz - z + delta : tz - z - delta;
                 game_set_relative_target_angles(object, x, y, z);
-                delta = r_u32(angle_address);
+                delta = *axis_angle;
                 if (((sint32)angle < 0 && (sint32)delta < 0) || ((sint32)angle > 0 && (sint32)delta > 0)) {
                     tx = r_u32(object + 0x214);
                     x = r_u32(object + 8);
@@ -1579,12 +1565,12 @@ void game_update_ship_point_approach(uint32 object)
                     tz = r_u32(object + 0x21C);
                     game_set_relative_target_angles(object, tx - x, ty - y, tz - z);
                 } else {
-                    w_u32(angle_address, 0);
+                    *axis_angle = 0;
                 }
             }
         }
         threshold = (uint32)((sint32)radius >> 1) + 1000;
-        distance = r_u32(0x80046174);
+        distance = target_geometry.distance;
         if ((sint32)distance < (sint32)threshold)
             goto point_reached;
         previous = r_u32(object + 0xA8);
@@ -1593,9 +1579,9 @@ point_reached:
             w_u32(object + 0x40, 0x8009AB58);
             w_u32(object + 0xA8, 0xFFFFFFFF);
         } else {
-            x = r_u32(0x80033D1C);
-            y = r_u32(0x80033D30);
-            distance = r_u32(0x80046174);
+            x = target_geometry.yaw;
+            y = target_geometry.pitch;
+            distance = target_geometry.distance;
             w_u16(object + 0x254, 0);
             w_u16(object + 0x250, (uint16)x);
             w_u16(object + 0x252, (uint16)y);
@@ -1603,10 +1589,10 @@ point_reached:
         }
         flags = r_u32(object + 0x114);
         if (flags & 0x10) {
-            distance = r_u32(0x80046174);
+            distance = target_geometry.distance;
             if ((sint32)distance > 399999)
                 w_u32(object + 0xBC, 120);
-            distance = r_u32(0x80046174);
+            distance = target_geometry.distance;
             if ((sint32)distance > 200000)
                 w_u32(object + 0xBC, 8);
             else if ((sint32)distance > 100000)
@@ -1614,7 +1600,7 @@ point_reached:
             else if ((sint32)distance > 50000)
                 w_u32(object + 0xBC, 1);
         } else {
-            distance = r_u32(0x80046174);
+            distance = target_geometry.distance;
             ticks = (sint32)distance > 65535 ? 120u : (uint32)((sint32)(distance * 119u) >> 16) + 1u;
             w_u32(object + 0xBC, ticks);
         }
@@ -1635,11 +1621,11 @@ point_reached:
         if ((sint32)z < 0)
             z = 0u - z;
         distance = (uint32)vector_length_approx((sint32)x, (sint32)y, (sint32)z);
-        w_u32(0x80046174, distance);
+        target_geometry.distance = distance;
         w_u32(object + 0xA8, distance);
     }
     game_update_object_state(object);
-    distance = r_u32(0x80046174);
+    distance = target_geometry.distance;
     if ((sint32)distance > 32768) {
         baseline = r_u32(object + 0xC0) != 0 ? 0x800536A0 : 0x8005369C;
         identifier = r_u32(object + 4);
@@ -1698,10 +1684,10 @@ void game_update_tractor_bay_retrieval(uint32 object)
         value = r_u32(pulled + 16);
         delta[2] -= value;
         distance = (uint32)vector_length_approx((sint32)delta[0], (sint32)delta[1], (sint32)delta[2]);
-        w_u32(0x80046174, distance);
+        target_geometry.distance = distance;
         if (distance == 0)
-            w_u32(0x80046174, 1);
-        distance = r_u32(0x80046174);
+            target_geometry.distance = 1;
+        distance = target_geometry.distance;
         if ((sint32)distance < 5001) {
             w_u32(object + 0x88, 11);
             return;
@@ -1731,13 +1717,13 @@ void game_update_tractor_bay_retrieval(uint32 object)
                 abort();
             delta[axis] = (uint32)((sint32)numerator / (sint32)distance);
         }
-        w_u32(0x80046174, distance);
+        target_geometry.distance = distance;
         ApplyMatrixLV((MATRIX *)psx_addr(object + 0x11C, 20), (VECTOR *)psx_addr(bay + 0x54, 12), &direction);
         VectorNormal(&direction, &direction);
         dot = (uint32)((sint32)(delta[0] * (uint32)direction.vx) >> 12);
         dot += (uint32)((sint32)(delta[1] * (uint32)direction.vy) >> 12);
         dot += (uint32)((sint32)(delta[2] * (uint32)direction.vz) >> 12);
-        w_u32(0x80046174, dot);
+        target_geometry.distance = dot;
         if ((sint32)dot < 0)
             dot = 0u - dot;
         if ((sint32)dot >= 3801)
@@ -1745,8 +1731,8 @@ void game_update_tractor_bay_retrieval(uint32 object)
         return;
     case 11:
         game_steer_to_target_offset(pulled, object, bay + 0x34, 0);
-        yaw = r_u32(0x80033D1C);
-        pitch = r_u32(0x80033D30);
+        yaw = target_geometry.yaw;
+        pitch = target_geometry.pitch;
         w_u32(pulled + 0xE8, 0);
         w_u16(pulled + 0x250, (uint16)yaw);
         w_u16(pulled + 0x252, (uint16)pitch);
@@ -1765,14 +1751,14 @@ void game_update_tractor_bay_retrieval(uint32 object)
         return;
     case 2:
         game_steer_to_target_offset(pulled, object, bay + 0x34, 0);
-        yaw = r_u32(0x80033D1C);
-        pitch = r_u32(0x80033D30);
+        yaw = target_geometry.yaw;
+        pitch = target_geometry.pitch;
         w_u32(pulled + 0xE8, 0x8200);
         w_u32(pulled + 0x20, yaw);
         w_u32(pulled + 0x24, pitch);
         game_update_object_state(pulled);
         game_update_object_movement(pulled);
-        if (r_s32(0x80046174) < 20000) {
+        if ((sint32)target_geometry.distance < 20000) {
             w_u32(object + 0x88, 3);
             w_u16(bay + 0x78, 1);
             w_u16(bay + 0x76, 0);
@@ -1783,8 +1769,8 @@ void game_update_tractor_bay_retrieval(uint32 object)
     case 3:
         game_steer_to_target_offset(pulled, object, bay + 0x34, 0);
         w_u32(pulled + 0xE8, 0x8200);
-        yaw = r_u32(0x80033D1C);
-        pitch = r_u32(0x80033D30);
+        yaw = target_geometry.yaw;
+        pitch = target_geometry.pitch;
         w_u32(pulled + 0xA0, 0);
         w_u32(pulled + 0x44, 0x8002493C);
         w_u32(pulled + 0x20, yaw);
@@ -1792,7 +1778,7 @@ void game_update_tractor_bay_retrieval(uint32 object)
         game_update_object_state(pulled);
         game_update_object_movement(pulled);
         game_draw_carrier_launch_bay(object, bay);
-        if (r_s32(0x80046174) < 2000) {
+        if ((sint32)target_geometry.distance < 2000) {
             w_u32(object + 0x88, 4);
             w_u32(pulled + 0x3C, 0x8002493C);
             w_u16(bay + 0x76, 10);
@@ -1933,13 +1919,13 @@ void game_update_ship_warp_departure(uint32 object)
         distance = (uint32)vector_length_approx((sint32)(px - x), (sint32)(py - y), (sint32)(pz - z));
         if (state == 2) {
             previous = r_u32(object + 0xAC);
-            w_u32(0x80046174, distance);
+            target_geometry.distance = distance;
             if ((sint32)previous < (sint32)distance)
                 w_u32(object + 0x88, 3);
             else
                 w_u32(object + 0xAC, distance);
         } else {
-            w_u32(0x80046174, distance);
+            target_geometry.distance = distance;
             if ((sint32)distance < 20001)
                 break;
             w_u32(object + 0x88, 4);

@@ -7,48 +7,39 @@
 
 void front_select_initial_campaign_file(void)
 {
-    uint32 files[80];
-    uint32 first, second, third, index, selected, length;
+    const char *files[80];
+    const char *selected;
+    uint32 index;
     sint32 count, found;
     FUNCTION_MARKER(0x8008F1F4, "FRONT.OVL");
-    if (r_u8(0x80010518) != 0)
+    if (campaign_progress.filename[0] != 0)
         return;
-    found = resource_exists((const char *)psx_addr(0x80086744, 7));
-    if (found == 1) {
-        first = r_u32(0x80086744);
-        second = (uint32)r_s16(0x80086748);
-        third = (uint32)r_s8(0x8008674A);
-        w_u32(0x80010518, first);
-        w_u16(0x8001051C, second);
-        w_u8(0x8001051E, third);
-        w_u16(0x800595FC, 1);
-        w_u16(0x800595F8, 1);
-        w_u16(0x800595FE, 1);
-        w_u16(0x800595FA, 1);
+    found = resource_exists("1_1.CW");
+    if (found == 1)
+    {
+        strcpy(campaign_progress.filename, "1_1.CW");
+        campaign_progress.next.chapter = (uint16)(1);
+        campaign_progress.current.chapter = (uint16)(1);
+        campaign_progress.next.mission = (uint16)(1);
+        campaign_progress.current.mission = (uint16)(1);
         return;
     }
-    found = resource_exists((const char *)psx_addr(0x8008674C, 9));
-    if (found == 1) {
-        first = r_u32(0x8008674C);
-        second = r_u32(0x80086750);
-        third = (uint32)r_s8(0x80086754);
-        w_u32(0x80010518, first);
-        w_u32(0x8001051C, second);
-        w_u8(0x80010520, third);
-        w_u16(0x800595FC, 0);
-        w_u16(0x800595F8, 0);
-        w_u16(0x800595FE, 0);
-        w_u16(0x800595FA, 0);
+    found = resource_exists("SPACE.CW");
+    if (found == 1)
+    {
+        strcpy(campaign_progress.filename, "SPACE.CW");
+        campaign_progress.next.chapter = (uint16)(0);
+        campaign_progress.current.chapter = (uint16)(0);
+        campaign_progress.next.mission = (uint16)(0);
+        campaign_progress.current.mission = (uint16)(0);
         return;
     }
-    count = front_list_files((const char *)psx_addr(0x80086758, 3), files, 80);
+    count = resource_list_files("CW", files, 80);
     index = 0;
-    for (;;) {
+    for (;;)
+    {
         selected = files[index];
-        length = 0;
-        while (r_u8(selected + length) != 0)
-            ++length;
-        found = resource_exists((const char *)psx_addr(selected, (size_t)length + 1));
+        found = resource_exists(selected);
         if (found == 1)
             break;
         if ((sint32)index >= count)
@@ -59,39 +50,37 @@ void front_select_initial_campaign_file(void)
     }
     if ((sint32)index >= count || (sint32)index >= 80)
         return;
-    selected = files[index];
-    length = 0;
-    while (r_u8(selected + length) != 0)
-        ++length;
-    strcpy((char *)psx_addr(0x80010518, (size_t)length + 1), (const char *)psx_addr(selected, (size_t)length + 1));
-    front_parse_campaign_filename(0x80010518);
+    strcpy(campaign_progress.filename, files[index]);
+    front_parse_campaign_filename(campaign_progress.filename);
 }
 
 void front_update_control_axis_calibration(void)
 {
     char text[40];
-    uint8 marker[12];
-    uint32 ticks, dirty, old_config, config, status, type, offset, label, length;
+    CONTROL_AXIS_MARKER marker;
+    uint32 ticks, dirty, status, type, offset;
+    const CONTROLLER_BINDINGS *old_config, *config;
+    const char *label;
     uint32 state, index, prompt, mode, x, y, object;
     FUNCTION_MARKER(0x800A4D4C, "FRONT.OVL");
-    ticks = r_u16(0x800BD360);
-    dirty = r_u8(0x8011328E);
-    w_u16(0x800BD360, ticks + 1);
+    ticks = front_control_view.marker_ticks;
+    dirty = front_control_view.device_changed;
+    front_control_view.marker_ticks = (uint16)(ticks + 1);
     if (dirty == 0) {
-        old_config = r_u32(0x80113268);
-        config = r_u32(0x800313C4);
-        if (old_config != config || r_u8(0x8004EA28) != 0) {
-            w_u8(0x8011328E, 1);
-            w_u32(0x80113268, config);
-            w_u32(0x800F3144, 1);
+        old_config = front_control_view.calibrating;
+        config = controllers.active;
+        if (old_config != config || controllers.current[0].status != 0) {
+            front_control_view.device_changed = 1;
+            front_control_view.calibrating = config;
+            front_flow.forced_back = (uint32)(1);
         }
     }
-    status = r_u8(0x8004EA28);
+    status = controllers.current[0].status;
     if (status == 0 || status == 0xFF) {
         if (status == 0xFF) {
             offset = 0x14;
         } else {
-            type = r_u8(0x8004EA29);
+            type = controllers.current[0].type;
             switch (type) {
             case 0x41: offset = 0; break;
             case 0x53: offset = 4; break;
@@ -101,35 +90,32 @@ void front_update_control_axis_calibration(void)
             default: offset = 24; break;
             }
         }
-        label = r_u32(r_u32(0x80113270) + offset);
-        length = 0;
-        while (r_u8(label + length) != 0)
-            ++length;
-        strcpy(text, (const char *)psx_addr(label, (size_t)length + 1));
+        label = front_control_labels[offset / 4u];
+        strcpy(text, label);
     }
-    w_u32(0x800FB870, 0xFD);
+    front_font.bank = 0xFD;
     front_draw_colored_text_native(text, 46, 64, 0x808080);
-    if (r_u8(0x8011328E) == 0) {
-        state = r_u8(0x8011327F);
+    if (front_control_view.device_changed == 0) {
+        state = front_control_view.calibration_step;
         switch (state) {
         case 0:
             front_draw_control_axis_mode();
-            front_prepare_control_axis_marker_native(marker, 0);
-            front_draw_control_axis_marker_native(marker, r_u16(0x800BD360));
-            type = r_u8(0x8004EA29);
+            front_prepare_control_axis_marker(&marker, 0);
+            front_draw_control_axis_marker(&marker, front_control_view.marker_ticks);
+            type = controllers.current[0].type;
             prompt = type == 0x73 ? 19 : 22;
             front_draw_centered_control_label(154, prompt, (uint32)(sint32)(sint16)0x8080);
             if (front_control_calibration_buttons() != 0) {
-                mode = r_u8(0x8011327E);
+                mode = front_control_view.axis_pair;
                 if (mode == 0) {
-                    x = r_u8(0x8004EA2E); y = r_u8(0x8004EA2F);
-                    w_u8(0x80113281, x); w_u8(0x80113282, y);
+                    x = controllers.current[0].axis[2]; y = controllers.current[0].axis[3];
+                    front_control_view.samples[0].first_x = (uint8)(x); front_control_view.samples[0].first_y = (uint8)(y);
                 }
                 if (mode == 1) {
-                    x = r_u8(0x8004EA2C); y = r_u8(0x8004EA2D);
-                    w_u8(0x80113288, x); w_u8(0x80113289, y);
+                    x = controllers.current[0].axis[0]; y = controllers.current[0].axis[1];
+                    front_control_view.samples[1].first_x = (uint8)(x); front_control_view.samples[1].first_y = (uint8)(y);
                 }
-                w_u8(0x8011327F, 2);
+                front_control_view.calibration_step = 2;
                 sound_play_sample_pitch(11, 128);
                 sound_play_sample_pitch(11, 128);
             }
@@ -137,62 +123,62 @@ void front_update_control_axis_calibration(void)
         case 1:
             front_draw_control_axis_mode();
             for (index = 0; index < 4; ++index) {
-                front_prepare_control_axis_marker_native(marker, index & 255);
-                front_draw_control_axis_marker_native(marker, r_u16(0x800BD360));
+                front_prepare_control_axis_marker(&marker, index & 255);
+                front_draw_control_axis_marker(&marker, front_control_view.marker_ticks);
             }
-            type = r_u8(0x8004EA29);
+            type = controllers.current[0].type;
             prompt = type == 0x73 ? 20 : 23;
             front_draw_centered_control_label(154, prompt, (uint32)(sint32)(sint16)0x8080);
             if (front_control_calibration_buttons() != 0) {
-                mode = r_u8(0x8011327E);
+                mode = front_control_view.axis_pair;
                 if (mode == 0) {
-                    x = r_u8(0x8004EA2E); y = r_u8(0x8004EA2F);
-                    w_u8(0x80113283, x); w_u8(0x80113284, y);
+                    x = controllers.current[0].axis[2]; y = controllers.current[0].axis[3];
+                    front_control_view.samples[0].center_x = (uint8)(x); front_control_view.samples[0].center_y = (uint8)(y);
                 }
                 if (mode == 1) {
-                    x = r_u8(0x8004EA2C); y = r_u8(0x8004EA2D);
-                    w_u8(0x8011328A, x); w_u8(0x8011328B, y);
+                    x = controllers.current[0].axis[0]; y = controllers.current[0].axis[1];
+                    front_control_view.samples[1].center_x = (uint8)(x); front_control_view.samples[1].center_y = (uint8)(y);
                 }
-                w_u8(0x8011327F, 0);
+                front_control_view.calibration_step = 0;
                 sound_play_sample_pitch(11, 128);
                 sound_play_sample_pitch(11, 128);
             }
             break;
         case 2:
             front_draw_control_axis_mode();
-            front_prepare_control_axis_marker_native(marker, 0);
-            front_draw_control_axis_marker_native(marker, r_u16(0x800BD360));
-            type = r_u8(0x8004EA29);
+            front_prepare_control_axis_marker(&marker, 0);
+            front_draw_control_axis_marker(&marker, front_control_view.marker_ticks);
+            type = controllers.current[0].type;
             prompt = type == 0x73 ? 21 : 24;
             front_draw_centered_control_label(154, prompt, (uint32)(sint32)(sint16)0x8080);
             if (front_control_calibration_buttons() != 0) {
-                mode = r_u8(0x8011327E);
+                mode = front_control_view.axis_pair;
                 if (mode == 0) {
-                    x = r_u8(0x8004EA2E); y = r_u8(0x8004EA2F);
-                    w_u8(0x80113280, 1);
-                    w_u8(0x80113285, x); w_u8(0x80113286, y);
+                    x = controllers.current[0].axis[2]; y = controllers.current[0].axis[3];
+                    front_control_view.samples[0].captured = 1;
+                    front_control_view.samples[0].last_x = (uint8)(x); front_control_view.samples[0].last_y = (uint8)(y);
                 }
                 if (mode == 1) {
-                    x = r_u8(0x8004EA2C); y = r_u8(0x8004EA2D);
-                    w_u8(0x80113287, 1);
-                    w_u8(0x8011328C, x); w_u8(0x8011328D, y);
+                    x = controllers.current[0].axis[0]; y = controllers.current[0].axis[1];
+                    front_control_view.samples[1].captured = 1;
+                    front_control_view.samples[1].last_x = (uint8)(x); front_control_view.samples[1].last_y = (uint8)(y);
                 }
                 sound_play_sample_pitch(11, 128);
                 sound_play_sample_pitch(11, 128);
-                config = r_u32(0x800313C4);
-                if (r_s16(config + 0x2E) < 3 || r_u8(0x8011327E) == 1) {
-                    w_u8(0x8011327F, 3);
+                config = controllers.active;
+                if ((sint16)config->preset < 3 || front_control_view.axis_pair == 1) {
+                    front_control_view.calibration_step = 3;
                 } else {
-                    w_u8(0x8011327F, 1);
-                    w_u8(0x8011327E, 1);
+                    front_control_view.calibration_step = 1;
+                    front_control_view.axis_pair = 1;
                 }
             }
             break;
         case 3:
-            label = r_u32(r_u32(0x80113270) + 0x64);
-            front_draw_colored_text(label, 46, 100, 0x808080);
+            label = front_control_labels[25];
+            front_draw_colored_text_native(label, 46, 100, 0x808080);
             front_configure_layer(0, 4, 0xA9);
-            w_u16(0x800F3116, 1);
+            front_flow.accept_enabled = (uint16)(1);
             break;
         }
     }
@@ -204,50 +190,50 @@ void front_update_control_axis_calibration(void)
 void front_update_control_preset_menu(void)
 {
     char text[40];
-    uint32 value, status, diagram, bindings, type, offset, table, label, length, object;
+    uint32 value, status, type, offset, object;
+    const char *const *table;
+    const char *label;
+    FRONT_CONTROL_GUIDE *diagram;
     sint32 preset;
     FUNCTION_MARKER(0x800A3738, "FRONT.OVL");
-    if (r_u8(0x8011328E) == 0 && r_u8(0x800313D4) != 0) {
-        w_u8(0x8011328E, 1);
-        w_u8(0x800313D4, 0);
-        w_u32(0x800F3144, 1);
+    if (front_control_view.device_changed == 0 && controllers.disconnected != 0) {
+        front_control_view.device_changed = 1;
+        controllers.disconnected = 0;
+        front_flow.forced_back = (uint32)(1);
     }
-    value = r_u32(0x80053684);
-    w_u32(0x800FB870, 0x53);
+    value = frame_buttons.pressed;
+    front_font.bank = 0x53;
     if ((value & 0x8000) != 0) {
         sound_play_sample_pitch(10, 128);
         sound_play_sample_pitch(10, 128);
-        value = r_u16(0x80113276) - 1;
-        w_u16(0x80113276, value);
+        value = front_control_view.preset - 1;
+        front_control_view.preset = (uint16)(value);
         if ((sint16)value < 0)
-            w_u16(0x80113276, 5);
-        w_u16(0x8011327C, 0xFFE2);
+            front_control_view.preset = 5;
+        front_control_view.preset_motion = 0xFFE2;
     }
-    if ((r_u32(0x80053684) & 0x2000) != 0) {
+    if ((frame_buttons.pressed & 0x2000) != 0) {
         sound_play_sample_pitch(10, 128);
         sound_play_sample_pitch(10, 128);
-        value = r_u16(0x80113276) + 1;
-        w_u16(0x80113276, value);
+        value = front_control_view.preset + 1;
+        front_control_view.preset = (uint16)(value);
         if ((sint16)value >= 6)
-            w_u16(0x80113276, 0);
-        w_u16(0x8011327C, 30);
+            front_control_view.preset = 0;
+        front_control_view.preset_motion = 30;
     }
-    status = r_u8(0x8004EA28);
-    w_u32(0x800FB870, 0x53);
+    status = controllers.current[0].status;
+    front_font.bank = 0x53;
     if (status == 0xFF) {
-        label = r_u32(r_u32(0x80113270) + 0x14);
-        length = 0;
-        while (r_u8(label + length) != 0)
-            ++length;
-        strcpy(text, (const char *)psx_addr(label, (size_t)length + 1));
+        label = front_control_labels[5];
+        strcpy(text, label);
         object = r_u32(0x800F6F9C);
         w_u32(object + 0xA8, 0xFFFFFFFF);
     } else if (status == 0) {
-        preset = r_s16(0x80113276);
-        diagram = r_u32(0x8011326C);
-        bindings = r_u32(0x80113264);
-        front_draw_control_diagram(diagram, bindings + (uint32)preset * 48u);
-        type = r_u8(0x8004EA29);
+        preset = (sint16)front_control_view.preset;
+        diagram = front_control_diagram;
+        XASSERT(front_control_view.presets != NULL && (uint32)preset < PAD_PRESET_COUNT);
+        front_draw_control_diagram(diagram, &front_control_view.presets[preset]);
+        type = controllers.current[0].type;
         switch (type) {
         case 0x41: offset = 0; break;
         case 0x53: offset = 4; break;
@@ -256,39 +242,33 @@ void front_update_control_preset_menu(void)
         case 0x12: offset = 16; break;
         default: offset = 24; break;
         }
-        table = r_u32(0x80113270);
+        table = front_control_labels;
         if (type == 0x41 || type == 0x53 || type == 0x73) {
-            preset = r_s16(0x80113276);
-            label = r_u32(table + offset);
-            length = 0;
-            while (r_u8(label + length) != 0)
-                ++length;
-            sprintf(text, (const char *)psx_addr(0x80086BB4, 6), (const char *)psx_addr(label, (size_t)length + 1), preset + 1);
+            preset = (sint16)front_control_view.preset;
+            label = table[offset / 4u];
+            sprintf(text, (const char *)psx_addr(0x80086BB4, 6), label, preset + 1);
         } else {
-            label = r_u32(table + offset);
-            length = 0;
-            while (r_u8(label + length) != 0)
-                ++length;
-            strcpy(text, (const char *)psx_addr(label, (size_t)length + 1));
+            label = table[offset / 4u];
+            strcpy(text, label);
         }
     }
-    w_u32(0x800FB870, 0xFD);
+    front_font.bank = 0xFD;
     front_draw_colored_text_native(text, 46, 64, 0x808080);
     object = r_u32(0x800F6F9C);
-    w_u32(0x800FB870, 0x53);
-    if (r_s32(object + 0xA8) >= 0 && r_s16(0x80113278) != 1)
+    front_font.bank = 0x53;
+    if (r_s32(object + 0xA8) >= 0 && (sint16)front_control_view.animation != 1)
         front_update_control_viewer_animation();
-    if (r_s16(0x8011327C) < 0) {
+    if ((sint16)front_control_view.preset_motion < 0) {
         front_draw_previous_ship_arrow(254, 130, 1);
-        value = r_u16(0x8011327C);
-        w_u16(0x8011327C, value + 1);
+        value = front_control_view.preset_motion;
+        front_control_view.preset_motion = (uint16)(value + 1);
     } else {
         front_draw_previous_ship_arrow(254, 130, 0);
     }
-    if (r_s16(0x8011327C) > 0) {
+    if ((sint16)front_control_view.preset_motion > 0) {
         front_draw_next_ship_arrow(322, 130, 1);
-        value = r_u16(0x8011327C);
-        w_u16(0x8011327C, value - 1);
+        value = front_control_view.preset_motion;
+        front_control_view.preset_motion = (uint16)(value - 1);
     } else {
         front_draw_next_ship_arrow(322, 130, 0);
     }
@@ -297,27 +277,26 @@ void front_update_control_preset_menu(void)
 void front_update_control_viewer_menu(void)
 {
     char text[40];
-    uint32 status, type, diagram, offset, label, length, object;
+    uint32 status, type, offset, object;
+    const char *label;
+    FRONT_CONTROL_GUIDE *diagram;
     FUNCTION_MARKER(0x800A4224, "FRONT.OVL");
-    w_u32(0x800FB870, 0x53);
-    status = r_u8(0x8004EA28);
+    front_font.bank = 0x53;
+    status = controllers.current[0].status;
     if (status == 0xFF) {
-        w_u8(0x800F2FA9, 1);
+        front_menu.action_state[1] = (uint8)(1);
     } else {
-        type = r_u8(0x8004EA29);
-        w_u8(0x800F2FA9, type == 0x53 || type == 0x73 ? 0 : 1);
+        type = controllers.current[0].type;
+        front_menu.action_state[1] = (uint8)(type == 0x53 || type == 0x73 ? 0 : 1);
     }
-    status = r_u8(0x8004EA28);
-    diagram = r_u32(0x8011326C);
+    status = controllers.current[0].status;
+    diagram = front_control_diagram;
     if (status == 0xFF) {
-        label = r_u32(r_u32(0x80113270) + 0x14);
-        length = 0;
-        while (r_u8(label + length) != 0)
-            ++length;
-        strcpy(text, (const char *)psx_addr(label, (size_t)length + 1));
+        label = front_control_labels[5];
+        strcpy(text, label);
     } else if (status == 0 && diagram != 0) {
-        front_draw_control_diagram(diagram, r_u32(0x800313C4));
-        type = r_u8(0x8004EA29);
+        front_draw_control_diagram(diagram, controllers.active);
+        type = controllers.current[0].type;
         switch (type) {
         case 0x41: offset = 0; break;
         case 0x53: offset = 4; break;
@@ -326,17 +305,14 @@ void front_update_control_viewer_menu(void)
         case 0x12: offset = 16; break;
         default: offset = 24; break;
         }
-        label = r_u32(r_u32(0x80113270) + offset);
-        length = 0;
-        while (r_u8(label + length) != 0)
-            ++length;
-        strcpy(text, (const char *)psx_addr(label, (size_t)length + 1));
+        label = front_control_labels[offset / 4u];
+        strcpy(text, label);
     }
-    w_u32(0x800FB870, 0xFD);
+    front_font.bank = 0xFD;
     front_draw_colored_text_native(text, 46, 64, 0x808080);
     object = r_u32(0x800F6F9C);
-    w_u32(0x800FB870, 0x53);
-    if (r_s32(object + 0xA8) >= 0 && r_s16(0x80113278) != 1)
+    front_font.bank = 0x53;
+    if (r_s32(object + 0xA8) >= 0 && (sint16)front_control_view.animation != 1)
         front_update_control_viewer_animation();
 }
 
@@ -462,26 +438,26 @@ uint32 front_probe_card_sector(sint32 channel)
     return 0;
 }
 
-void game_render_nearby_patch(uint32 descriptor)
+void game_render_nearby_patch(const VECTOR *descriptor)
 {
     uint32 camera = r_u32(0x80040C94);
     uint32 x, y, z;
     FUNCTION_MARKER(0x800CA294, "GAME.OVL");
-    x = r_u32(descriptor);
+    x = (uint32)descriptor[0].vx;
     x -= r_u32(camera + 8);
-    y = r_u32(descriptor + 4);
+    y = (uint32)descriptor[0].vy;
     y -= r_u32(camera + 12);
-    z = r_u32(descriptor + 8);
+    z = (uint32)descriptor[0].vz;
     z -= r_u32(camera + 16);
     if (vector_length_approx((sint32)x, (sint32)y, (sint32)z) > 500000)
         return;
-    w_u32(0x80034D6C, 0);
-    w_u32(0x80034D70, 0);
-    w_u32(0x80034D74, 0);
-    SetRotMatrix((MATRIX *)psx_addr(0x80034D58, 20));
-    SetTransMatrix((MATRIX *)psx_addr(0x80034D58, 32));
+    camera_state.render.t[0] = 0;
+    camera_state.render.t[1] = 0;
+    camera_state.render.t[2] = 0;
+    SetRotMatrix(&camera_state.render);
+    SetTransMatrix(&camera_state.render);
     camera = r_u32(0x80040C94);
-    game_render_interpolated_patch(descriptor, camera);
+    game_render_interpolated_patch(descriptor, (const VECTOR *)psx_addr(camera + 8u, 12u));
 }
 
 /* Canonical callback admission keeps table indices in 0..2 */
@@ -508,7 +484,7 @@ void game_update_target_tracking_ai(uint32 object)
     choice = random_between(0, 1000);
     state = r_u32(object + 0x22C);
     current = r_u32(state);
-    w_u32(0x8011F130, (uint32)choice);
+    gameplay_scratch = (uint32)choice;
     if ((sint32)current <= 0) {
         if (choice >= 751 && r_s16(state + 8) == 0) {
             w_u32(object + 0x88, 666);
@@ -528,20 +504,20 @@ void game_update_target_tracking_ai(uint32 object)
         w_u32(state, current - 1);
     }
     mode = r_s16(object + 0x262);
-    value = r_u32(0x80033D1C);
+    value = target_geometry.yaw;
     w_u16(object + (mode == 0 ? 0x254 : 0x250), value);
-    value = r_u32(0x80033D30);
+    value = target_geometry.pitch;
     current = r_u32(object + 0x190);
     w_u16(object + 0x252, value);
     if (current != 0) goto speed_ready;
-    distance = r_s32(0x80046174);
+    distance = (sint32)target_geometry.distance;
     if (distance > 40000) goto maximum_speed;
     if (distance >= 21001) {
         kind = r_u32(object + 4);
         w_u32(object + 0xE8, r_u32(0x8005369C + kind * 60));
         goto speed_ready;
     }
-    distance = r_s32(0x80052E6C);
+    distance = (sint32)target_geometry.yaw_magnitude;
     if (distance >= 801) {
         kind = r_u32(object + 4);
         limit = (uint32)(r_s32(0x8005369C + kind * 60) >> 2);
@@ -590,11 +566,11 @@ speed_ready:
     state = r_u32(object + 0x22C);
     current = (uint32)(sint32)r_s16(state + 8);
     if (current == 0) {
-        choice = r_s32(0x8011F130);
+        choice = (sint32)gameplay_scratch;
         if (choice >= 14) {
-            if (r_s32(0x80052E6C) < 1681) goto maneuver_selection;
-            if (r_s32(0x80033D24) >= 280) goto maneuver_selection;
-            if (r_s32(0x80053674) >= 280) goto maneuver_selection;
+            if ((sint32)target_geometry.yaw_magnitude < 1681) goto maneuver_selection;
+            if ((sint32)target_geometry.reverse_yaw_magnitude >= 280) goto maneuver_selection;
+            if ((sint32)target_geometry.pitch_magnitude >= 280) goto maneuver_selection;
             if (choice >= 25) goto maneuver_selection;
         }
         choice = random_between(30, 90);
@@ -625,7 +601,7 @@ maneuver_selection:
     choice = random_between(0, 100);
     state = r_u32(object + 0x22C);
     current = (uint32)(sint32)r_s16(state + 14);
-    w_u32(0x8011F130, (uint32)choice);
+    gameplay_scratch = (uint32)choice;
     if ((sint32)current < -75 && choice < 15) {
         w_u16(state + 14, 0);
         kind = r_u32(object + 4);
@@ -636,34 +612,34 @@ maneuver_selection:
         goto start_maneuver;
     }
     state = r_u32(object + 0x22C);
-    if (r_s16(state + 12) >= 301 && r_s32(0x80033D24) >= 1601) {
+    if (r_s16(state + 12) >= 301 && (sint32)target_geometry.reverse_yaw_magnitude >= 1601) {
         value = 9;
         goto immediate_maneuver;
     }
-    if (r_s32(0x80052E6C) >= 1681 &&
-        r_s32(0x80053674) < 240 &&
-        r_s32(0x80033D24) >= 1681 &&
-        r_s32(0x80046174) >= 26001) {
-        if (r_s32(0x8011F130) >= 50) return;
+    if ((sint32)target_geometry.yaw_magnitude >= 1681 &&
+        (sint32)target_geometry.pitch_magnitude < 240 &&
+        (sint32)target_geometry.reverse_yaw_magnitude >= 1681 &&
+        (sint32)target_geometry.distance >= 26001) {
+        if ((sint32)gameplay_scratch >= 50) return;
         value = 5;
         goto immediate_maneuver;
     }
     if ((r_u32(object + 0x114) & 0x100000) != 0 &&
-        r_s32(0x80052E6C) < 176 && r_s32(0x80053674) < 176) {
-        w_u32(object + 0x88, r_s32(0x8011F130) < 40 ? 6 : 1);
+        (sint32)target_geometry.yaw_magnitude < 176 && (sint32)target_geometry.pitch_magnitude < 176) {
+        w_u32(object + 0x88, (sint32)gameplay_scratch < 40 ? 6 : 1);
         ticks = (uint32)random_between(20, 60);
         goto start_maneuver;
     }
-    if (r_s32(0x80052E6C) < 1601) return;
-    if (r_s32(0x80053674) >= 160) return;
-    if (r_s32(0x80033D24) >= 120) return;
+    if ((sint32)target_geometry.yaw_magnitude < 1601) return;
+    if ((sint32)target_geometry.pitch_magnitude >= 160) return;
+    if ((sint32)target_geometry.reverse_yaw_magnitude >= 120) return;
     mode = r_s16(object + 0x262);
-    if (mode == 2 && r_s32(0x8011F130) < 8) {
+    if (mode == 2 && (sint32)gameplay_scratch < 8) {
         value = 5;
         goto immediate_maneuver;
     }
     if (mode != 1) return;
-    if (r_s32(0x8011F130) >= 4) return;
+    if ((sint32)gameplay_scratch >= 4) return;
     value = 5;
 immediate_maneuver:
     w_u32(object + 0x88, value);
@@ -744,11 +720,11 @@ void game_config_create_planet(const uint32 *arguments, uint32 first)
         if (size >= 80) {
             sun = (uint32)(sint32)r_s16(view + 24);
             value = (uint32)(sint32)r_s16(view + 26);
-            w_u32(0x800F15EC, sun);
-            w_u32(0x800F15F0, value);
-            w_u32(0x801193FC, (uint32)x);
-            w_u32(0x80119400, (uint32)y);
-            w_u32(0x80119404, (uint32)z);
+            sky_mesh.sun_type = sun;
+            sky_mesh.sun_size = value;
+            sky_mesh.sun_position.vx = x;
+            sky_mesh.sun_position.vy = y;
+            sky_mesh.sun_position.vz = z;
         }
         normalized = game_planet_divide((sint32)((uint32)x << 12), divisor);
         w_u16(view, (uint32)normalized);
@@ -795,7 +771,7 @@ void game_config_create_planet(const uint32 *arguments, uint32 first)
         w_u16(0x80107702 + offset + axis * 2, value);
     }
     length = (uint32)strlen(name);
-    w_u32(0x8011F130, length);
+    gameplay_scratch = length;
     /* Use the first-load character rule for cached short names */
     if (name[(sint32)length - (length < 5 ? 1 : 5)] == 'M') {
         offset = r_u32(0x800595C0) * 36;
@@ -825,23 +801,30 @@ static uint32 game_patch_subtract_checked(uint32 first, uint32 second, uint32 pc
     return first - second;
 }
 
-static uint32 game_patch_component(uint32 descriptor, uint32 camera, uint32 axis, const uint32 *weights)
+static uint32 game_patch_component(const VECTOR *descriptor, const VECTOR *camera_position, uint32 axis, const uint32 *weights)
 {
     static const uint32 delta_pc[3] = {0x800CF6DC, 0x800CF73C, 0x800CF790};
     static const uint32 camera_pc[3] = {0x800CF70C, 0x800CF760, 0x800CF7B4};
     static const uint32 add_pc[3] = {0x800CF71C, 0x800CF770, 0x800CF7C4};
-    uint32 origin, first, second, third, fourth, offset = axis * 4;
+    const sint32 *coordinate[4][3] = {
+        {&descriptor[0].vx, &descriptor[0].vy, &descriptor[0].vz},
+        {&descriptor[1].vx, &descriptor[1].vy, &descriptor[1].vz},
+        {&descriptor[2].vx, &descriptor[2].vy, &descriptor[2].vz},
+        {&descriptor[3].vx, &descriptor[3].vy, &descriptor[3].vz}
+    };
+    const sint32 *origin_component[3] = {&camera_position->vx, &camera_position->vy, &camera_position->vz};
+    uint32 origin, first, second, third, fourth;
     uint32 product_a, product_b, product_c, result;
     if (axis == 0) {
-        origin = r_u32(camera + 8);
-        first = r_u32(descriptor);
+        origin = (uint32)*origin_component[0];
+        first = (uint32)*coordinate[0][0];
     } else {
-        first = r_u32(descriptor + offset);
-        origin = r_u32(camera + 8 + offset);
+        first = (uint32)*coordinate[0][axis];
+        origin = (uint32)*origin_component[axis];
     }
-    second = r_u32(descriptor + 16 + offset);
-    third = r_u32(descriptor + 32 + offset);
-    fourth = r_u32(descriptor + 48 + offset);
+    second = (uint32)*coordinate[1][axis];
+    third = (uint32)*coordinate[2][axis];
+    fourth = (uint32)*coordinate[3][axis];
     second = game_patch_subtract_checked(second, first, delta_pc[axis]);
     third = game_patch_subtract_checked(third, first, delta_pc[axis] + 4);
     fourth = game_patch_subtract_checked(fourth, first, delta_pc[axis] + 8);
@@ -855,10 +838,9 @@ static uint32 game_patch_component(uint32 descriptor, uint32 camera, uint32 axis
     return game_patch_add_checked(result, (uint32)((sint32)product_c >> 8), add_pc[axis] + 8);
 }
 
-void game_render_interpolated_patch(uint32 descriptor, uint32 camera)
+void game_render_interpolated_patch(const VECTOR *descriptor, const VECTOR *camera_position)
 {
     uint32 sample, weights[3], x, y, z, screen, leading, depth;
-    uint32 screen_pointer = 0x80033D50, depth_pointer = 0x800510F8;
     uint32 leading_pointer = 0x800F2AC8, packet, table, bucket, difference;
     uint32 first_x, first_y, second_x, second_y;
     sint32 region_x, region_y, region_z;
@@ -867,9 +849,9 @@ void game_render_interpolated_patch(uint32 descriptor, uint32 camera)
         weights[0] = r_u32(0x800F8108 + sample * 4);
         weights[1] = r_u32(0x800F8150 + sample * 4);
         weights[2] = r_u32(0x800F8190 + sample * 4);
-        x = game_patch_component(descriptor, camera, 0, weights);
-        y = game_patch_component(descriptor, camera, 1, weights);
-        z = game_patch_component(descriptor, camera, 2, weights);
+        x = game_patch_component(descriptor, camera_position, 0, weights);
+        y = game_patch_component(descriptor, camera_position, 1, weights);
+        z = game_patch_component(descriptor, camera_position, 2, weights);
         x = (uint32)((sint32)x >> 2);
         y = (uint32)((sint32)y >> 2);
         z = (uint32)((sint32)z >> 2);
@@ -885,20 +867,16 @@ void game_render_interpolated_patch(uint32 descriptor, uint32 camera)
         leading = xport_gte_read_data(31);
         depth = xport_gte_read_data(19);
         w_u32(leading_pointer, leading);
-        w_u32(depth_pointer, depth << 4);
-        w_u32(screen_pointer, screen);
-        screen_pointer += 4;
-        depth_pointer += 4;
+        projection_workspace.depth[sample] = depth << 4;
+        geometry_workspace.screen[sample] = (sint32)screen;
         leading_pointer += 4;
     }
-    screen_pointer = 0x80033D50;
-    depth_pointer = 0x800510F8;
     for (sample = 0; sample < 15; ++sample) {
-        first_x = (uint32)(sint32)r_s16(screen_pointer);
-        first_y = (uint32)(sint32)r_s16(screen_pointer + 2);
-        second_x = (uint32)(sint32)r_s16(screen_pointer + 4);
-        second_y = (uint32)(sint32)r_s16(screen_pointer + 6);
-        depth = r_u32(depth_pointer);
+        first_x = (uint32)(sint32)geometry_workspace.points[sample].x;
+        first_y = (uint32)(sint32)geometry_workspace.points[sample].y;
+        second_x = (uint32)(sint32)geometry_workspace.points[sample + 1].x;
+        second_y = (uint32)(sint32)geometry_workspace.points[sample + 1].y;
+        depth = projection_workspace.depth[sample];
         packet = r_u32(0x80040690);
         w_u32(packet + 4, 0xFF00);
         w_u32(packet + 12, 0xFF00);
@@ -925,8 +903,6 @@ void game_render_interpolated_patch(uint32 descriptor, uint32 camera)
         packet = r_u32(0x80040690);
         packet = game_patch_add_checked(packet, 20, 0x800CF9A0);
         w_u32(0x80040690, packet);
-        screen_pointer += 4;
-        depth_pointer += 4;
     }
 }
 
@@ -936,13 +912,13 @@ void front_draw_secondary_briefing_text(void)
     uint32 layout[6];
     uint32 length = 0, row, count, text, extra;
     FUNCTION_MARKER(0x800ADACC, "FRONT.OVL");
-    w_u32(0x800FB870, 0xFD);
+    front_font.bank = 0xFD;
     while (r_u8(0x800BD42C + length) != 0)
         ++length;
     front_draw_colored_text_native((const char *)psx_addr(0x800BD42C, (size_t)length + 1), 46, 64, 0x808080);
     front_reset_text_emphasis();
     row = 1;
-    w_u32(0x800FB870, 0x53);
+    front_font.bank = 0x53;
     count = r_u32(0x800BD400);
     layout[0] = 46;
     layout[1] = 90;
@@ -981,24 +957,29 @@ sint32 texture_decode_tim_native(uint32 source, TEX_INFO *info)
     return 1;
 }
 
-void game_dispatch_object_hit(uint32 target, uint32 object, uint32 position, uint32 vector, uint32 other, uint32 projectile, uint32 kind, uint32 profile)
+void game_dispatch_object_hit(uint32 target, uint32 object, uint32 object_point, uint32 object_velocity, uint32 other, EFFECT *projectile, uint32 kind, DAMAGE_SOURCE damage_source)
 {
-    switch (target)
+    VECTOR *position, *vector;
+    if (target == 0x8002493C)
     {
-    case 0x8002493C:
         object_noop_second();
         return;
+    }
+    position = projectile ? &projectile->position : (VECTOR *)psx_addr(object_point, 12);
+    vector = projectile ? &projectile->velocity : (VECTOR *)psx_addr(object_velocity, 12);
+    switch (target)
+    {
     case 0x80079E5C:
-        game_handle_player_projectile_hit(object, position, vector, other, projectile, kind, profile);
+        game_handle_player_projectile_hit(object, position, other, projectile, kind, damage_source);
         return;
     case 0x8009FA2C:
-        game_handle_ship_hit_native(object, (VECTOR *)psx_addr(position, 12), (VECTOR *)psx_addr(vector, 12), other, projectile, kind, profile);
+        game_handle_ship_hit_native(object, position, vector, other, projectile, kind, damage_source);
         return;
     case 0x800BF5FC:
         game_handle_debris_hit(object, position, vector, other);
         return;
     case 0x800D8BE4:
-        game_handle_attached_model_hit_native(object, (VECTOR *)psx_addr(position, 12), (VECTOR *)psx_addr(vector, 12), other, projectile, kind, profile);
+        game_handle_attached_model_hit_native(object, position, vector, other, projectile, kind, damage_source);
         return;
     case 0x800E56CC:
         game_emit_ring_fragments(object, position, vector);

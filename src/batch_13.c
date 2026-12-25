@@ -6,8 +6,9 @@
 
 void front_request_options_audio(void)
 {
+    STREAM_REQUEST *current;
     uint32 root;
-    uint32 buffer;
+    STREAM_REQUEST *buffer;
     uint32 sectors;
     uint32 asset;
     uint32 position;
@@ -18,43 +19,35 @@ void front_request_options_audio(void)
     uint32 result;
     FUNCTION_MARKER(0x800A7C3C, "FRONT.OVL");
     root = r_u32(0x800FB0E8u);
-    buffer = r_u32(0x80041000u);
+    buffer = stream_slots.next_background;
     sectors = r_u32(root + 0x1C4u);
     asset = r_u32(root + 0x1CCu);
-    w_u32(buffer, 0u);
-    w_u32(r_u32(0x80041000u) + 4u, 0u);
-    buffer = r_u32(0x80041000u);
+    buffer->state = (uint32)(0u);
+    stream_slots.next_background->priority = (uint32)(0u);
+    buffer = stream_slots.next_background;
     position = root + 0x1C0u;
     shift = ((position + 3u) & 3u) * 8u;
     word = r_u32((position + 3u) & 0xFFFFFFFCu) << (24u - shift);
     shift = (position & 3u) * 8u;
     mask = 0xFFFFFFFFu >> shift;
     word = (word & ~mask) | (r_u32(position & 0xFFFFFFFCu) >> shift);
-    destination = buffer + 8u;
-    shift = ((destination + 3u) & 3u) * 8u;
-    mask = 0xFFFFFFFFu >> (24u - shift);
-    w_u32((destination + 3u) & 0xFFFFFFFCu,
-        (r_u32((destination + 3u) & 0xFFFFFFFCu) & ~mask) | (word >> (24u - shift)));
-    shift = (destination & 3u) * 8u;
-    mask = 0xFFFFFFFFu << shift;
-    w_u32(destination & 0xFFFFFFFCu,
-        (r_u32(destination & 0xFFFFFFFCu) & ~mask) | (word << shift));
+    memcpy(&buffer->position, &word, sizeof(word));
     result = (uint32)CdPosToInt((CdlLOC *)psx_addr(position, sizeof(CdlLOC)));
-    w_u32(r_u32(0x80041000u) + 28u, result);
-    w_u32(r_u32(0x80041000u) + 12u, sectors);
-    w_u32(r_u32(0x80041000u) + 20u, 0x800118FEu);
-    w_u32(r_u32(0x80041000u) + 24u, 75u);
-    w_u32(r_u32(0x80041000u) + 32u, asset);
-    w_u32(r_u32(0x80041000u) + 36u, 0u);
-    w_u32(r_u32(0x80041000u) + 40u, 0u);
-    w_u8(r_u32(0x80041000u) + 48u, 0u);
-    w_u32(r_u32(0x80041000u) + 44u, 0u);
-    buffer = r_u32(0x80041000u);
-    w_u32(0x80041EE8u, 0u);
-    w_u32(buffer, 3u);
-    result = r_u32(0x80040FF8u);
-    if (result == 0u || r_u32(result) == 0u)
-        w_u32(0x80040FE4u, 4u);
+    stream_slots.next_background->sector = (uint32)(result);
+    stream_slots.next_background->channel = (uint32)(sectors);
+    stream_slots.next_background->target_volume = (const uint16 *)(&audio_settings.voice);
+    stream_slots.next_background->fade_ticks = (uint32)(75u);
+    stream_slots.next_background->duration = (uint32)(asset);
+    stream_slots.next_background->elapsed = (uint32)(0u);
+    stream_slots.next_background->remaining = (uint32)(0u);
+    stream_slots.next_background->text[0] = (uint8)(0u);
+    stream_slots.next_background->carrier = (uint32)(0u);
+    buffer = stream_slots.next_background;
+    stream_control.stop_background = (uint32)(0u);
+    buffer->state = (uint32)(3u);
+    current = stream_slots.cur;
+    if (current == NULL || current->state == 0u)
+        stream_control.state = (uint32)(4u);
 }
 
 static const char *front_display_option_string(uint32 text)
@@ -78,17 +71,17 @@ void front_update_display_confirmation(void)
     uint32 current_width;
     uint32 choice;
     uint32 offset;
-    uint32 menu;
-    uint32 table;
-    uint32 callback;
+    const FRONT_NAVIGATION *menu;
+    const FRONT_NAV_ACTION *table;
+    const FRONT_CALLBACK *callback;
     uint32 value;
     sint32 seconds;
     sint32 screen;
     FUNCTION_MARKER(0x800A76E8, "FRONT.OVL");
-    mode = r_u32(0x800311C0u);
+    mode = video_standard;
     seconds = r_s32(0x800F6FE0u) / (mode != 0u ? 50 : 60);
     labels = r_u32(0x800F6F98u);
-    w_u32(0x800FB870u, 0x53u);
+    front_font.bank = 0x53u;
     second = r_u32(labels + 0x34u);
     first = r_u32(labels + 0x30u);
     sprintf(text, "%s%d%s", front_display_option_string(first), seconds, front_display_option_string(second));
@@ -101,43 +94,46 @@ void front_update_display_confirmation(void)
     layout[3] = r_u32(0x800F6FC8u) - current_width;
     layout[4] = 10u;
     front_draw_justified_text_native(text, layout);
-    choice = r_u16(0x8010D0DCu) - 31u;
+    choice = front_flow.selected_action - 31u;
     offset = (uint32)((sint32)(sint16)choice * 8);
-    if ((r_u32(0x80053684u) & 0x80u) != 0u) {
+    if ((frame_buttons.pressed & 0x80u) != 0u) {
         sound_play_sample_pitch(11u, 128u);
         sound_play_sample_pitch(11u, 128u);
-        menu = r_u32(0x8010DA70u);
-        table = r_u32(menu + 0x10u);
-        callback = r_u32(table + offset + 4u);
-        psx_dispatch_guest_call(callback, 0u, 0u, 0u, 0u);
-        front_store_screen_action(r_s16(0x80114264u), r_s16(0x8010D0DCu));
-        table = r_u32(r_u32(0x8010DA70u) + 0x10u);
-        screen = r_s16(0x80114264u);
-        value = r_u8(table + offset);
-        w_u16(0x800F312Au, (uint32)(screen != (sint32)value));
-        menu = r_u32(0x8010DA70u);
-        w_u16(0x800F3114u, 1u);
-        w_u16(0x800F3116u, 1u);
-        w_u16(0x800F3118u, 1u);
-        value = r_u8(r_u32(menu + 0x10u) + offset);
-        w_u16(0x800B737Cu, 1u);
+        menu = front_navigation_current;
+        table = menu->actions;
+        callback = table[offset / 8].callback;
+        if (callback->action != NULL)
+            callback->action();
+        else
+            (void)callback->value();
+        front_store_screen_action((sint16)front_flow.selected_screen, (sint16)front_flow.selected_action);
+        table = front_navigation_current->actions;
+        screen = (sint16)front_flow.selected_screen;
+        value = table[offset / 8].next_screen;
+        front_flow.screen_changed = (uint16)((uint32)(screen != (sint32)value));
+        menu = front_navigation_current;
+        front_flow.navigation_enabled = (uint16)(1u);
+        front_flow.accept_enabled = (uint16)(1u);
+        front_flow.transition_pending = (uint16)(1u);
+        value = menu->actions[offset / 8].next_screen;
+        front_flow.closing = (uint16)(1u);
         w_u32(0x800F6FE8u, 1u);
-        w_u16(0x80114264u, value);
+        front_flow.selected_screen = (uint16)(value);
     } else if (r_u32(0x800F6FE0u) == 0u) {
         sound_play_sample_pitch(11u, 128u);
         sound_play_sample_pitch(11u, 128u);
-        front_store_screen_action(r_s16(0x80114264u), 31);
-        menu = r_u32(0x8010DA70u);
-        screen = r_s16(0x80114264u);
-        value = r_u8(menu + 0x14u);
-        w_u16(0x800F312Au, (uint32)(screen != (sint32)value));
-        menu = r_u32(0x8010DA70u);
-        w_u16(0x800F3114u, 1u);
-        w_u16(0x800F3116u, 1u);
-        w_u16(0x800F3118u, 1u);
-        value = r_u8(menu + 0x14u);
-        w_u16(0x800B737Cu, 1u);
-        w_u16(0x80114264u, value);
+        front_store_screen_action((sint16)front_flow.selected_screen, 31);
+        menu = front_navigation_current;
+        screen = (sint16)front_flow.selected_screen;
+        value = menu->back_screen;
+        front_flow.screen_changed = (uint16)((uint32)(screen != (sint32)value));
+        menu = front_navigation_current;
+        front_flow.navigation_enabled = (uint16)(1u);
+        front_flow.accept_enabled = (uint16)(1u);
+        front_flow.transition_pending = (uint16)(1u);
+        value = menu->back_screen;
+        front_flow.closing = (uint16)(1u);
+        front_flow.selected_screen = (uint16)(value);
     }
     w_u32(0x800F6FE0u, r_u32(0x800F6FE0u) - 1u);
 }
@@ -159,151 +155,151 @@ void front_update_sound_options_menu(void)
     uint32 texture;
     uint32 text_x;
     FUNCTION_MARKER(0x800A7D94, "FRONT.OVL");
-    option = r_s16(0x8010D0DCu) - 31;
-    w_u32(0x800FB870u, 0x154u);
+    option = (sint16)front_flow.selected_action - 31;
+    front_font.bank = 0x154u;
     color = 0x404040u;
     if (option == 0) {
-        if (r_u32(0x800BD3D4u) != 0u) {
+        if (front_sound_options.previous_option != 0u) {
             base = r_u32(0x800FB0E8u);
             stream_request_position(base + 0x160u, r_u32(base + 0x164u), r_u32(base + 0x16Cu));
         }
         color = 0x808080u;
-        if ((r_u32(0x8004616Cu) & 0x8000u) != 0u) {
-            value = r_u32(0x800F2D6Cu);
+        if ((frame_buttons.held & 0x8000u) != 0u) {
+            value = front_sound_options.level[0];
             if ((sint32)value > 0)
-                w_u32(0x800F2D6Cu, value - 1u);
+                front_sound_options.level[0] = (uint32)(value - 1u);
         }
-        if ((r_u32(0x8004616Cu) & 0x2000u) != 0u) {
-            value = r_u32(0x800F2D6Cu);
+        if ((frame_buttons.held & 0x2000u) != 0u) {
+            value = front_sound_options.level[0];
             if ((sint32)value < 255)
-                w_u32(0x800F2D6Cu, value + 1u);
+                front_sound_options.level[0] = (uint32)(value + 1u);
         }
     }
     rectangle.x = 40;
     rectangle.y = 115;
     rectangle.w = 350;
     rectangle.h = 0;
-    front_draw_colored_text(r_u32(r_u32(0x800F2D58u)), 40u, 100u, color);
-    progress = (sint32)(r_u32(0x800F2D6Cu) * 1000u) / 255;
+    front_draw_colored_text_native(front_sound_options.labels[0], 40u, 100u, color);
+    progress = (sint32)(front_sound_options.level[0] * 1000u) / 255;
     front_draw_volume_bar(0x1B5u, &rectangle, color, progress);
     color = 0x404040u;
     if (option == 1) {
-        if (r_u32(0x800BD3D4u) != 1u)
+        if (front_sound_options.previous_option != 1u)
             stream_cancel_current();
         color = 0x808080u;
-        if ((r_u32(0x8004616Cu) & 0x8000u) != 0u) {
-            value = r_u32(0x800F2D70u);
+        if ((frame_buttons.held & 0x8000u) != 0u) {
+            value = front_sound_options.level[1];
             if ((sint32)value > 0) {
-                counter = r_u32(0x800BD3D8u);
-                w_u32(0x800F2D70u, value - 1u);
-                w_u32(0x800BD3D8u, counter + 1u);
+                counter = front_sound_options.effects_changes;
+                front_sound_options.level[1] = (uint32)(value - 1u);
+                front_sound_options.effects_changes = (uint32)(counter + 1u);
             }
         }
-        if ((r_u32(0x8004616Cu) & 0x2000u) != 0u) {
-            value = r_u32(0x800F2D70u);
+        if ((frame_buttons.held & 0x2000u) != 0u) {
+            value = front_sound_options.level[1];
             if ((sint32)value < 255) {
-                counter = r_u32(0x800BD3D8u);
-                w_u32(0x800F2D70u, value + 1u);
-                w_u32(0x800BD3D8u, counter + 1u);
+                counter = front_sound_options.effects_changes;
+                front_sound_options.level[1] = (uint32)(value + 1u);
+                front_sound_options.effects_changes = (uint32)(counter + 1u);
             }
         }
-        if (r_u32(0x800BD3D8u) == 15u) {
+        if (front_sound_options.effects_changes == 15u) {
             sound_play_sample_pitch(10u, 128u);
             sound_play_sample_pitch(10u, 128u);
             sound_play_sample_pitch(10u, 128u);
             sound_play_sample_pitch(10u, 128u);
-            w_u32(0x800BD3D8u, 0u);
+            front_sound_options.effects_changes = (uint32)(0u);
         }
     }
     rectangle.x = 40;
     rectangle.y = 165;
-    front_draw_colored_text(r_u32(r_u32(0x800F2D58u) + 4u), 40u, 150u, color);
-    progress = (sint32)(r_u32(0x800F2D70u) * 1000u) / 255;
+    front_draw_colored_text_native(front_sound_options.labels[1], 40u, 150u, color);
+    progress = (sint32)(front_sound_options.level[1] * 1000u) / 255;
     front_draw_volume_bar(0x1B5u, &rectangle, color, progress);
     color = 0x404040u;
     if (option == 2) {
-        if (r_u32(0x800BD3D4u) != 2u)
+        if (front_sound_options.previous_option != 2u)
             front_request_options_audio();
         color = 0x808080u;
-        if ((r_u32(0x8004616Cu) & 0x8000u) != 0u) {
-            value = r_u32(0x800F2D74u);
+        if ((frame_buttons.held & 0x8000u) != 0u) {
+            value = front_sound_options.level[2];
             if ((sint32)value > 0)
-                w_u32(0x800F2D74u, value - 1u);
+                front_sound_options.level[2] = (uint32)(value - 1u);
         }
-        if ((r_u32(0x8004616Cu) & 0x2000u) != 0u) {
-            value = r_u32(0x800F2D74u);
+        if ((frame_buttons.held & 0x2000u) != 0u) {
+            value = front_sound_options.level[2];
             if ((sint32)value < 255)
-                w_u32(0x800F2D74u, value + 1u);
+                front_sound_options.level[2] = (uint32)(value + 1u);
         }
     }
     rectangle.x = 40;
     rectangle.y = 215;
-    front_draw_colored_text(r_u32(r_u32(0x800F2D58u) + 8u), 40u, 200u, color);
-    progress = (sint32)(r_u32(0x800F2D74u) * 1000u) / 255;
+    front_draw_colored_text_native(front_sound_options.labels[2], 40u, 200u, color);
+    progress = (sint32)(front_sound_options.level[2] * 1000u) / 255;
     front_draw_volume_bar(0x1B5u, &rectangle, color, progress);
     color = 0x404040u;
     if (option == 3) {
-        if (r_u32(0x800BD3D4u) != 3u)
+        if (front_sound_options.previous_option != 3u)
             stream_cancel_current();
         color = 0x808080u;
         for (direction = 0u; direction < 2u; ++direction) {
-            if ((r_u32(0x80053684u) & (direction == 0u ? 0x8000u : 0x2000u)) == 0u)
+            if ((frame_buttons.pressed & (direction == 0u ? 0x8000u : 0x2000u)) == 0u)
                 continue;
-            value = r_u32(0x800F2D78u);
+            value = front_sound_options.output_index;
             if (direction == 0u ? (sint32)value <= 0 : (sint32)value >= 2)
                 continue;
-            base = r_u32(0x800F3130u);
-            w_u32(0x800F2D78u, direction == 0u ? value - 1u : value + 1u);
+            base = sound_frontend.voice[0];
+            front_sound_options.output_index = (uint32)(direction == 0u ? value - 1u : value + 1u);
             sound_stop_voice(base);
             sound_tick();
-            sound_stop_voice(r_u32(0x800F3134u));
+            sound_stop_voice(sound_frontend.voice[1]);
             sound_tick();
-            value = r_u32(0x800F2D78u);
+            value = front_sound_options.output_index;
             if (value <= 2u) {
                 mode = 1u << value;
-                w_u16(0x80011900u, mode);
+                audio_settings.output = (uint16)(mode);
                 sound_select_mode(mode);
             }
-            sample = r_u32(0x80042970u);
-            flags = r_u32(0x800313A0u);
+            sample = (uint32)sound_sample_handles[6];
+            flags = sound_control.default_flags;
             voice = sound_reserve_voice((sint32)sample, 50u, 15, 15, 0x100u, flags);
-            sample = r_u32(0x80042970u);
-            flags = r_u32(0x800313A0u);
-            w_u32(0x800F3130u, (uint32)voice);
+            sample = (uint32)sound_sample_handles[6];
+            flags = sound_control.default_flags;
+            sound_frontend.voice[0] = (uint32)((uint32)voice);
             voice = sound_reserve_voice((sint32)sample, 50u, 15, 15, 0x89u, flags);
-            w_u32(0x800F3134u, (uint32)voice);
+            sound_frontend.voice[1] = (uint32)((uint32)voice);
             sound_play_sample_pitch(10u, 128u);
             sound_play_sample_pitch(10u, 128u);
         }
     }
-    w_u32(0x800FB870u, 0x154u);
+    front_font.bank = 0x154u;
     rectangle.y = 250;
     rectangle.x = 40;
     rectangle.w = 100;
-    front_draw_colored_text(r_u32(r_u32(0x800F2D58u) + 12u), 40u, 250u, color);
-    text_x = r_u32(0x800F2D7Cu);
-    w_u32(0x800FB870u, 0xFDu);
+    front_draw_colored_text_native(front_sound_options.labels[3], 40u, 250u, color);
+    text_x = front_sound_options.text_x[0];
+    front_font.bank = 0xFDu;
     rectangle.y = (sint16)((uint16)rectangle.y + 15u);
-    front_draw_colored_text(r_u32(r_u32(0x800F2D58u) + 0x14u), text_x, (uint32)((sint32)rectangle.y + 4), color);
-    texture = r_u32(0x800F2D78u) == 0u ? 0x1B5u : 0x1B8u;
+    front_draw_colored_text_native(front_sound_options.labels[5], text_x, (uint32)((sint32)rectangle.y + 4), color);
+    texture = front_sound_options.output_index == 0u ? 0x1B5u : 0x1B8u;
     front_draw_left_frame(texture, &rectangle, color);
-    text_x = r_u32(0x800F2D80u);
+    text_x = front_sound_options.text_x[1];
     rectangle.x = 165;
-    front_draw_colored_text(r_u32(r_u32(0x800F2D58u) + 0x18u), text_x, (uint32)((sint32)rectangle.y + 4), color);
-    texture = r_u32(0x800F2D78u) == 1u ? 0x1AFu : 0x1B2u;
+    front_draw_colored_text_native(front_sound_options.labels[6], text_x, (uint32)((sint32)rectangle.y + 4), color);
+    texture = front_sound_options.output_index == 1u ? 0x1AFu : 0x1B2u;
     front_draw_middle_frame(texture, &rectangle, color);
-    text_x = r_u32(0x800F2D84u);
+    text_x = front_sound_options.text_x[2];
     rectangle.x = 290;
-    front_draw_colored_text(r_u32(r_u32(0x800F2D58u) + 0x1Cu), text_x, (uint32)((sint32)rectangle.y + 4), color);
-    texture = r_u32(0x800F2D78u) == 2u ? 0x1AFu : 0x1B2u;
+    front_draw_colored_text_native(front_sound_options.labels[7], text_x, (uint32)((sint32)rectangle.y + 4), color);
+    texture = front_sound_options.output_index == 2u ? 0x1AFu : 0x1B2u;
     front_draw_right_frame(texture, &rectangle, color);
-    value = r_u32(0x800F2D6Cu) << 7;
-    base = r_u32(0x800F2D70u);
-    w_u16(0x800118FAu, value);
+    value = front_sound_options.level[0] << 7;
+    base = front_sound_options.level[1];
+    audio_settings.music = (uint16)(value);
     sound_set_level(base);
-    value = r_u32(0x800F2D74u);
-    w_u32(0x800BD3D4u, (uint32)option);
-    w_u16(0x800118FEu, value << 7);
+    value = front_sound_options.level[2];
+    front_sound_options.previous_option = (uint32)((uint32)option);
+    audio_settings.voice = (uint16)(value << 7);
 }
 
 void front_snapshot_display_options(void)
@@ -317,11 +313,11 @@ void front_snapshot_display_options(void)
     first = r_u32(0x800F6F9Cu);
     second = r_u32(0x800F6FACu);
     third = r_u32(0x800F6FB0u);
-    mode = r_u32(0x800311C0u);
+    mode = video_standard;
     selected_mode = r_u32(0x800F6FBCu);
-    w_u16(0x800118F4u, first);
-    w_u16(0x800118F8u, second);
-    w_u16(0x800118F6u, third);
+    display_options.view_mode = (uint16)first;
+    display_options.messages = (uint16)second;
+    display_options.chapter_movies = (uint16)third;
     w_u32(0x800F6FE4u, mode);
     if (selected_mode != 0u)
         front_select_pal_display();
@@ -339,11 +335,11 @@ void front_initialize_display_confirmation(void)
     uint32 second;
     uint32 width;
     FUNCTION_MARKER(0x800A7670, "FRONT.OVL");
-    mode = r_u32(0x800311C0u);
-    w_u16(0x800F3114u, 0u);
+    mode = video_standard;
+    front_flow.navigation_enabled = (uint16)(0u);
     w_u32(0x800F6FE0u, mode != 0u ? 750u : 900u);
     labels = r_u32(0x800F6F98u);
-    w_u32(0x800FB870u, 0x53u);
+    front_font.bank = 0x53u;
     first = r_u32(labels + 0x30u);
     second = r_u32(labels + 0x34u);
     sprintf(text, "%s000%s", front_display_option_string(first), front_display_option_string(second));
@@ -369,7 +365,7 @@ void front_initialize_sound_options_menu(void)
     sint32 effects;
     sint32 voice;
     sint32 output;
-    uint32 labels;
+    const char *const *labels;
     uint32 width;
     uint32 half_width;
     uint32 base;
@@ -377,234 +373,45 @@ void front_initialize_sound_options_menu(void)
     FUNCTION_MARKER(0x800A7A40, "FRONT.OVL");
     front_configure_layer(1u, 1u, 0xA8u);
     stream_clear_queue();
-    w_u32(0x800F2D58u, 0x800F2934u);
-    music = r_s16(0x800118FAu);
-    effects = r_s16(0x800118FCu);
-    voice = r_s16(0x800118FEu);
-    output = r_s16(0x80011900u);
-    w_u32(0x800F2D5Cu, (uint32)music);
-    w_u32(0x800F2D60u, (uint32)effects);
-    w_u32(0x800F2D64u, (uint32)voice);
-    w_u32(0x800F2D68u, (uint32)output);
-    w_u32(0x800F2D6Cu, (uint32)(music / 128));
-    w_u32(0x800F2D70u, (uint32)effects);
-    w_u32(0x800F2D74u, (uint32)(voice / 128));
+    front_sound_options.labels = front_sound_option_text;
+    music = (sint16)audio_settings.music;
+    effects = (sint16)audio_settings.effects;
+    voice = (sint16)audio_settings.voice;
+    output = (sint16)audio_settings.output;
+    front_sound_options.saved[0] = (uint32)((uint32)music);
+    front_sound_options.saved[1] = (uint32)((uint32)effects);
+    front_sound_options.saved[2] = (uint32)((uint32)voice);
+    front_sound_options.saved[3] = (uint32)((uint32)output);
+    front_sound_options.level[0] = (uint32)((uint32)(music / 128));
+    front_sound_options.level[1] = (uint32)((uint32)effects);
+    front_sound_options.level[2] = (uint32)((uint32)(voice / 128));
     if (output == 1)
-        w_u32(0x800F2D78u, 0u);
+        front_sound_options.output_index = (uint32)(0u);
     else if (output == 2)
-        w_u32(0x800F2D78u, 1u);
+        front_sound_options.output_index = (uint32)(1u);
     else if (output == 4)
-        w_u32(0x800F2D78u, 2u);
-    labels = r_u32(0x800F2D58u);
-    w_u32(0x800FB870u, 0xFDu);
-    width = front_text_width(r_u32(labels + 0x14u));
+        front_sound_options.output_index = (uint32)(2u);
+    labels = front_sound_options.labels;
+    front_font.bank = 0xFDu;
+    width = front_text_width_native(labels[5]);
     half_width = (uint32)((sint32)(width + (width >> 31)) >> 1);
-    labels = r_u32(0x800F2D58u);
-    w_u32(0x800F2D7Cu, 90u - half_width);
-    width = front_text_width(r_u32(labels + 0x18u));
+    labels = front_sound_options.labels;
+    front_sound_options.text_x[0] = (uint32)(90u - half_width);
+    width = front_text_width_native(labels[6]);
     half_width = (uint32)((sint32)(width + (width >> 31)) >> 1);
-    labels = r_u32(0x800F2D58u);
-    w_u32(0x800F2D80u, 215u - half_width);
-    width = front_text_width(r_u32(labels + 0x1Cu));
+    labels = front_sound_options.labels;
+    front_sound_options.text_x[1] = (uint32)(215u - half_width);
+    width = front_text_width_native(labels[7]);
     half_width = (uint32)((sint32)(width + (width >> 31)) >> 1);
-    w_u32(0x800F2D84u, 340u - half_width);
+    front_sound_options.text_x[2] = (uint32)(340u - half_width);
     disc_wait_stream();
-    screen = r_s16(0x8010D0DCu);
+    screen = (sint16)front_flow.selected_action;
     if (screen == 31) {
         base = r_u32(0x800FB0E8u);
         stream_request_position(base + 0x160u, r_u32(base + 0x164u), r_u32(base + 0x16Cu));
     } else if (screen == 33) {
         front_request_options_audio();
     }
-}
-
-void front_select_pal_display(void)
-{
-    DISPENV current;
-    DISPENV saved;
-    PSX_RECT rectangle;
-    uint32 x;
-    uint32 y;
-    uint32 previous_x;
-    uint32 previous_y;
-    uint32 counter;
-    uint32 total;
-    uint32 mode;
-    uint32 object;
-    uint32 word;
-    uint32 index;
-    sint32 elapsed;
-    sint32 divisor;
-    sint32 quotient;
-    sint32 position;
-    FUNCTION_MARKER(0x800A6F04, "FRONT.OVL");
-    if (r_u32(0x800311C0u) != 0u)
-        return;
-    x = r_u32(0x80010564u);
-    y = r_u32(0x80010568u);
-    previous_x = r_u32(0x8001056Cu);
-    previous_y = r_u32(0x80010570u);
-    w_u32(0x80010574u, x);
-    w_u32(0x80010578u, y);
-    w_u32(0x80010564u, previous_x);
-    w_u32(0x80010568u, previous_y);
-    if (!gpu_get_display_env(&current))
-        abort();
-    VSync(0);
-    SetDispMask(0);
-    for (index = 0u; index < 3u; ++index) {
-        PutDrawEnv((DRAWENV *)psx_addr(0x800FB878u, sizeof(DRAWENV)));
-        front_swap_render_buffers();
-        DrawSync(0);
-        VSync(0);
-    }
-    saved = current;
-    current.screen.h = 240;
-    PutDispEnv(&current);
-    VSync(0);
-    rectangle.x = 0;
-    rectangle.y = 0;
-    rectangle.w = 640;
-    rectangle.h = 512;
-    ClearImage(&rectangle, 0u, 0u, 0u);
-    DrawSync(0);
-    VSync(0);
-    rectangle.x = 0;
-    rectangle.y = 511;
-    rectangle.w = 640;
-    rectangle.h = 2;
-    ClearImage(&rectangle, 0u, 0u, 0u);
-    DrawSync(0);
-    VSync(0);
-    VSync(0);
-    counter = (uint32)VSync(-1);
-    elapsed = (sint32)(counter - r_u32(0x800F3124u));
-    divisor = r_s16(0x800F3128u);
-    if (divisor == 0 || (elapsed == (sint32)0x80000000u && divisor == -1))
-        abort();
-    quotient = elapsed / divisor;
-    total = r_u32(0x800F3120u);
-    w_u32(0x800F30F4u, counter);
-    w_u32(0x800F3124u, counter);
-    w_u16(0x800F3128u, 50u);
-    w_u32(0x800311C0u, 1u);
-    w_u32(0x800F3120u, total + (uint32)quotient);
-    system_set_video_mode(1);
-    VSync(0);
-    x = r_u32(0x80010564u);
-    y = r_u32(0x80010568u);
-    mode = r_u32(0x800311C0u);
-    saved.screen.h = 256;
-    saved.disp.h = 512;
-    saved.screen.x = (sint16)x;
-    saved.screen.y = (sint16)y;
-    saved.pad0 = (uint8)mode;
-    PutDispEnv(&saved);
-    for (index = 0u; index < 20u; index += 4u) {
-        memcpy(&word, (const uint8 *)&saved + index, 4u);
-        w_u32(0x800FB8D8u + index, word);
-    }
-    object = r_u32(0x8010D0E0u);
-    for (index = 0u; index < 30u; ++index)
-        VSync(0);
-    front_initialize_background();
-    while (object != 0u) {
-        position = r_s16(object + 0x1Au);
-        if (position > 400)
-            w_u16(object + 0x1Au, (uint32)position + 32u);
-        object = r_u32(object + 0x10u);
-    }
-    SetDispMask(1);
-}
-
-void front_select_ntsc_display(void)
-{
-    DISPENV current;
-    DISPENV saved;
-    PSX_RECT rectangle;
-    uint32 x;
-    uint32 y;
-    uint32 previous_x;
-    uint32 previous_y;
-    uint32 counter;
-    uint32 total;
-    uint32 mode;
-    uint32 object;
-    uint32 word;
-    uint32 index;
-    sint32 elapsed;
-    sint32 divisor;
-    sint32 quotient;
-    sint32 position;
-    FUNCTION_MARKER(0x800A729C, "FRONT.OVL");
-    if (r_u32(0x800311C0u) == 0u)
-        return;
-    x = r_u32(0x80010564u);
-    y = r_u32(0x80010568u);
-    previous_x = r_u32(0x80010574u);
-    previous_y = r_u32(0x80010578u);
-    w_u32(0x8001056Cu, x);
-    w_u32(0x80010570u, y);
-    w_u32(0x80010564u, previous_x);
-    w_u32(0x80010568u, previous_y);
-    if (!gpu_get_display_env(&current))
-        abort();
-    VSync(0);
-    SetDispMask(0);
-    for (index = 0u; index < 3u; ++index) {
-        PutDrawEnv((DRAWENV *)psx_addr(0x800FB878u, sizeof(DRAWENV)));
-        front_swap_render_buffers();
-        DrawSync(0);
-        VSync(0);
-    }
-    saved = current;
-    current.screen.h = 240;
-    PutDispEnv(&current);
-    VSync(0);
-    rectangle.x = 0;
-    rectangle.y = 0;
-    rectangle.w = 640;
-    rectangle.h = 512;
-    ClearImage(&rectangle, 0u, 0u, 0u);
-    DrawSync(0);
-    VSync(0);
-    VSync(0);
-    counter = (uint32)VSync(-1);
-    elapsed = (sint32)(counter - r_u32(0x800F3124u));
-    divisor = r_s16(0x800F3128u);
-    if (divisor == 0 || (elapsed == (sint32)0x80000000u && divisor == -1))
-        abort();
-    quotient = elapsed / divisor;
-    total = r_u32(0x800F3120u);
-    w_u32(0x800F30F4u, counter);
-    w_u32(0x800F3124u, counter);
-    w_u32(0x800311C0u, 0u);
-    w_u16(0x800F3128u, 60u);
-    w_u32(0x800F3120u, total + (uint32)quotient);
-    system_set_video_mode(0);
-    VSync(0);
-    x = r_u32(0x80010564u);
-    y = r_u32(0x80010568u);
-    mode = r_u32(0x800311C0u);
-    saved.screen.x = (sint16)x;
-    saved.screen.y = (sint16)y;
-    saved.pad0 = (uint8)mode;
-    PutDispEnv(&saved);
-    for (index = 0u; index < 20u; index += 4u) {
-        memcpy(&word, (const uint8 *)&saved + index, 4u);
-        w_u32(0x800FB8D8u + index, word);
-    }
-    for (index = 0u; index < 30u; ++index)
-        VSync(0);
-    front_initialize_background();
-    object = r_u32(0x8010D0E0u);
-    while (object != 0u) {
-        position = r_s16(object + 0x1Au);
-        if (position > 400)
-            w_u16(object + 0x1Au, (uint32)position - 32u);
-        object = r_u32(object + 0x10u);
-    }
-    SetDispMask(1);
 }
 
 void front_noop_5700(void)
@@ -625,45 +432,7 @@ void front_noop_6bb0(void)
 void front_clear_password_confirmation(void)
 {
     FUNCTION_MARKER(0x800A6BB8, "FRONT.OVL");
-    w_u16(0x800F3114u, 0u);
-}
-
-void front_apply_named_code(sint32 index)
-{
-    FUNCTION_MARKER(0x800AC58C, "FRONT.OVL");
-    switch ((uint32)index) {
-    case 0u:
-        w_u8(0x80011934u, 1u);
-        break;
-    case 1u:
-        w_u8(0x80011935u, 1u);
-        break;
-    case 2u:
-        w_u8(0x80011936u, 1u);
-        break;
-    case 3u:
-        w_u8(0x80011937u, 1u);
-        break;
-    case 4u:
-        w_u8(0x80011934u, 0u);
-        w_u8(0x80011935u, 0u);
-        w_u8(0x80011936u, 0u);
-        w_u8(0x80011937u, 0u);
-        break;
-    default:
-        break;
-    }
-}
-
-void front_apply_confirmed_password(void)
-{
-    sint32 index;
-    FUNCTION_MARKER(0x800A6BC8, "FRONT.OVL");
-    index = r_s16(0x800FB7EAu);
-    if (index >= 0)
-        front_apply_named_code(index);
-    else
-        front_apply_settings_code();
+    front_flow.navigation_enabled = (uint16)(0u);
 }
 
 void front_commit_screen_position(void)
@@ -674,15 +443,15 @@ void front_commit_screen_position(void)
     FUNCTION_MARKER(0x800A6C04, "FRONT.OVL");
     x = r_u32(0x800F6FCCu);
     y = r_u32(0x800F6FD0u);
-    mode = r_u32(0x800311C0u);
-    w_u32(0x80010564u, x);
-    w_u32(0x80010568u, y);
+    mode = video_standard;
+    video_origin.x = (sint32)(x);
+    video_origin.y = (sint32)(y);
     if (mode != 0u) {
-        w_u32(0x8001056Cu, x);
-        w_u32(0x80010570u, y);
+        video_saved_origin[VIDEO_PAL].x = (sint32)(x);
+        video_saved_origin[VIDEO_PAL].y = (sint32)(y);
     } else {
-        w_u32(0x80010574u, x);
-        w_u32(0x80010578u, y);
+        video_saved_origin[VIDEO_NTSC].x = (sint32)(x);
+        video_saved_origin[VIDEO_NTSC].y = (sint32)(y);
     }
 }
 
@@ -698,11 +467,11 @@ void front_initialize_screen_position_menu(void)
     front_configure_layer(1u, 1u, 0xA8u);
     w_u16(0x800F6FD8u, 30u);
     w_u16(0x800F6FD4u, 30u);
-    x = r_u32(0x80010564u);
-    y = r_u32(0x80010568u);
+    x = (uint32)video_origin.x;
+    y = (uint32)video_origin.y;
     labels = r_u32(0x800F6F98u);
     w_u16(0x800F6FD6u, 8u);
-    w_u32(0x800FB870u, 0x53u);
+    front_font.bank = 0x53u;
     w_u32(0x800F6FCCu, x);
     w_u32(0x800F6FD0u, y);
     width = front_text_width(r_u32(labels + 0x38u));
@@ -723,9 +492,9 @@ void front_update_screen_position_menu(void)
         abort();
     labels = r_u32(0x800F6F98u);
     text_x = r_u32(0x800F6FC8u);
-    w_u32(0x800FB870u, 0x53u);
+    front_font.bank = 0x53u;
     front_draw_colored_text(r_u32(labels + 0x38u), text_x, 200u, 0x808080u);
-    buttons = r_u32(0x80053684u);
+    buttons = frame_buttons.pressed;
     repeat = buttons;
     if (buttons == 0u) {
         value = r_u16(0x800F6FD4u) - 1u;
@@ -733,7 +502,7 @@ void front_update_screen_position_menu(void)
         repeat = 0u;
         if ((uint16)value == 0u) {
             value = r_u16(0x800F6FD6u);
-            repeat = r_u32(0x8004616Cu);
+            repeat = frame_buttons.held;
             w_u16(0x800F6FD4u, value);
         }
     } else {
@@ -762,126 +531,6 @@ void front_update_screen_position_menu(void)
     environment.screen.x = (sint16)r_u32(0x800F6FCCu);
     environment.screen.y = (sint16)r_u32(0x800F6FD0u);
     PutDispEnv(&environment);
-}
-
-static const char *front_password_string(void)
-{
-    uint32 length = 0u;
-    while (r_u8(0x800FB7D0u + length) != 0u)
-        ++length;
-    return (const char *)psx_addr(0x800FB7D0u, (size_t)length + 1u);
-}
-
-void front_initialize_password_menu(void)
-{
-    PSX_RECT rectangle;
-    uint32 length;
-    uint32 result;
-    uint32 value;
-    FUNCTION_MARKER(0x800A6760, "FRONT.OVL");
-    front_configure_layer(1u, 1u, 0xA8u);
-    if (r_s16(0x800F3114u) != 0) {
-        length = 0u;
-        while (r_u8(0x800FB220u + length) != 0u)
-            ++length;
-        strcpy((char *)psx_addr(0x800FB7D0u, (size_t)length + 1u), (const char *)psx_addr(0x800FB220u, (size_t)length + 1u));
-    }
-    if (strcmp(front_password_string(), "lZaampyIODg?Pt7e") == 0)
-        w_u8(0x800FB7D0u, 0u);
-    w_u32(0x800FB7F4u, 0x800F289Cu);
-    w_u16(0x800FB7EAu, 0xFFFFu);
-    length = (uint32)strlen(front_password_string());
-    w_u16(0x800FB7E8u, length);
-    rectangle.x = 80;
-    rectangle.y = 200;
-    rectangle.w = 280;
-    rectangle.h = 20;
-    front_initialize_character_picker(0xFDu, &rectangle, 0x800BD390u);
-    result = front_decode_settings_code(front_password_string());
-    w_u16(0x800FB7ECu, result);
-    if ((sint16)result == 1) {
-        value = r_u8(0x8010D0F1u);
-        w_u8(0x800F2FA9u, 0u);
-        w_u16(0x800FB7F0u, value);
-    } else {
-        w_u8(0x800F2FA9u, 1u);
-    }
-    w_u16(0x800FB7EEu, r_u16(0x800F3114u));
-}
-
-void front_update_password_menu(void)
-{
-    PSX_RECT rectangle;
-    uint32 labels;
-    uint32 key;
-    uint32 value;
-    uint32 result;
-    uint32 text;
-    sint32 length;
-    sint32 named;
-    sint32 index;
-    FUNCTION_MARKER(0x800A68A8, "FRONT.OVL");
-    labels = r_u32(0x800FB7F4u);
-    w_u32(0x800FB870u, 0xFDu);
-    rectangle.x = 40;
-    rectangle.y = 130;
-    rectangle.w = 120;
-    rectangle.h = 10;
-    front_draw_colored_text(r_u32(labels), 48u, 134u, 0x808080u);
-    front_draw_colored_text(0x800FB7D0u, 164u, 136u, 0x808080u);
-    front_draw_text_entry_frame(0x1B8u, &rectangle, 0x808080u);
-    if (r_s16(0x800FB7EEu) == 0) {
-        key = front_update_character_picker();
-        if ((uint8)key == 8u) {
-            length = r_s16(0x800FB7E8u);
-            if (length <= 0)
-                return;
-            value = (uint32)length - 1u;
-        } else if ((uint8)key == 13u) {
-            w_u16(0x800F3114u, 1u);
-            w_u16(0x800FB7EEu, 1u);
-            value = (uint32)strlen(front_password_string());
-            strcpy((char *)psx_addr(0x800BD378u, (size_t)value + 1u), front_password_string());
-            named = front_find_named_code(front_password_string());
-            w_u16(0x800FB7EAu, (uint32)named);
-            if ((sint16)named == -1) {
-                result = front_decode_settings_code(front_password_string());
-                value = r_u8(0x8010D0F1u);
-                w_u16(0x800FB7ECu, result);
-                w_u16(0x800FB7F0u, value);
-            } else {
-                w_u16(0x800FB7ECu, 1u);
-            }
-            w_u8(0x800F2FA9u, r_s16(0x800FB7ECu) == 1 ? 0u : 1u);
-            return;
-        } else {
-            if ((uint8)key == 0u)
-                return;
-            length = r_s16(0x800FB7E8u);
-            if (length >= 22)
-                return;
-            w_u8(0x800FB7D0u + (uint32)length, key);
-            value = r_u16(0x800FB7E8u) + 1u;
-        }
-        w_u16(0x800FB7E8u, value);
-        w_u8(0x800FB7D0u + (uint32)(sint32)(sint16)value, 0u);
-        return;
-    }
-    if (r_s16(0x800FB7ECu) == 1) {
-        named = r_s16(0x800FB7EAu);
-        if (named == -1) {
-            index = r_s16(0x800FB7F0u);
-            if (index < 90)
-                text = r_u32(0x800F2468u + (uint32)index * 4u);
-            else
-                text = r_u32(0x800F2350u + (uint32)index * 4u);
-        } else {
-            text = r_u32(0x800F2D0Cu + (uint32)named * 4u);
-        }
-    } else {
-        text = r_u32(r_u32(0x800FB7F4u) + 8u);
-    }
-    front_draw_colored_text(text, 46u, 64u, 0x808080u);
 }
 
 void front_draw_mission_briefing(void)
@@ -951,7 +600,7 @@ void front_draw_mission_briefing(void)
         next += 12u;
         w_u32(0x801132B8u, next);
     }
-    if (r_s16(0x800F311Au) == 1) {
+    if ((sint16)front_flow.menu_transition == 1) {
         current = r_s16(0x800F3160u);
         if (current > 0) {
             step = r_u16(0x800F3162u);
@@ -998,11 +647,11 @@ void front_reset_mission_briefing(void)
     else
         w_u32(0x800BD374u, 0u);
     front_configure_layer(0u, 0u, 0xA9u);
-    transition = r_s16(0x800F311Au);
+    transition = (sint16)front_flow.menu_transition;
     w_u32(0x800BD370u, 1u);
     if (transition == 0) {
         size = r_u16(0x800F3102u);
-        w_u16(0x800F311Au, 1u);
+        front_flow.menu_transition = (uint16)(1u);
         w_u16(0x800F3160u, size >> 1);
         w_u16(0x800F3162u, size / 40u);
         w_u16(0x800F3164u, size / 15u);
@@ -1015,24 +664,24 @@ void front_initialize_mission_briefing(void)
     uint32 record;
     uint32 base;
     FUNCTION_MARKER(0x800A5380, "FRONT.OVL");
-    w_u16(0x800F3118u, 0u);
+    front_flow.transition_pending = (uint16)(0u);
     front_configure_layer(1u, 0xFFFFFFFFu, 0xA8u);
     state = r_u32(0x800BD370u);
     w_u32(0x800BD374u, 1u);
     w_u32(0x80113218u, state);
     if (state == 0u) {
-        w_u32(0x800FB0F8u, r_u32(0x800311C0u) != 0u ? 550u : 660u);
-        if (r_s16(0x8005960Cu) < 2 && r_s16(0x8005960Eu) < 2)
+        w_u32(0x800FB0F8u, video_standard != 0u ? 550u : 660u);
+        if ((sint16)campaign_progress.checkpoint.chapter < 2 && (sint16)campaign_progress.checkpoint.mission < 2)
             record = 0x1C0u;
         else
             record = 0x610u;
         base = r_u32(0x800FB0E8u);
-        stream_request_segments(base + record, r_u32(base + record + 4u), r_u32(base + record + 12u), 0x800118FEu, 1, 0u, NULL);
+        stream_request_segments(base + record, r_u32(base + record + 4u), r_u32(base + record + 12u), &audio_settings.voice, 1, 0u, NULL);
     }
-    if (r_u32(0x80011928u) == 0u)
-        w_u8(0x800F2FABu, 1u);
-    if (r_u8(0x80011935u) == 0u)
-        w_u8(0x800F2FACu, 2u);
+    if (campaign_stats.ticks == 0u)
+        front_menu.action_state[3] = (uint8)(1u);
+    if (cheat_enabled[1] == 0u)
+        front_menu.action_state[4] = (uint8)(2u);
     front_reset_mission_briefing();
 }
 
@@ -1048,7 +697,7 @@ void front_update_mission_briefing(void)
             w_u32(0x800FB0F8u, timer);
             if (timer == 0u) {
                 base = r_u32(0x800FB0E8u);
-                stream_request_segments(base + 0x5F8u, r_u32(base + 0x5FCu), r_u32(base + 0x604u), 0x800118FEu, 1, 0u, NULL);
+                stream_request_segments(base + 0x5F8u, r_u32(base + 0x5FCu), r_u32(base + 0x604u), &audio_settings.voice, 1, 0u, NULL);
             }
         }
     }
@@ -1064,13 +713,13 @@ void front_select_mission_briefing_text(void)
     uint32 offset;
     sint32 mode;
     FUNCTION_MARKER(0x800A5548, "FRONT.OVL");
-    if (r_s16(0x8005960Cu) >= 91)
+    if ((sint16)campaign_progress.checkpoint.chapter >= 91)
         w_u32(0x800F3150u, 1u);
     if (r_u32(0x800F3150u) == 1u) {
         offset = 0x24u;
     } else {
-        mode = r_s16(0x800595F8u);
-        if (mode >= 2 || (mode == 1 && r_s16(0x800595FAu) >= 2))
+        mode = (sint16)campaign_progress.current.chapter;
+        if (mode >= 2 || (mode == 1 && (sint16)campaign_progress.current.mission >= 2))
             offset = 0x20u;
         else
             offset = 0x1Cu;
@@ -1083,18 +732,19 @@ void front_select_mission_briefing_text(void)
         ++length;
     strcpy((char *)psx_addr(destination, (size_t)length + 1u), (const char *)psx_addr(source, (size_t)length + 1u));
     front_reset_mission_briefing();
-    if (r_u32(0x80011928u) == 0u)
-        w_u8(0x800F2FA9u, 1u);
+    if (campaign_stats.ticks == 0u)
+        front_menu.action_state[1] = (uint8)(1u);
 }
 
-static void front_draw_control_axis_marker_owner(const uint8 *marker, uint32 guest_marker, uint32 phase)
+void front_draw_control_axis_marker(const CONTROL_AXIS_MARKER *marker, uint32 phase)
 {
     uint32 factor;
     uint32 red;
     uint32 green;
     uint32 blue;
     uint32 packet;
-    uint32 atlas;
+    POLY_FT4 *quad;
+    const ATLAS_ENTRY *atlas;
     uint32 shift;
     uint32 width;
     uint32 height;
@@ -1107,88 +757,79 @@ static void front_draw_control_axis_marker_owner(const uint8 *marker, uint32 gue
     uint16 clut;
     uint16 page;
     FUNCTION_MARKER(0x800A4734, "FRONT.OVL");
-    if (r_u8(0x8011328Eu) == 1u)
+    if (front_control_view.device_changed == 1u)
         return;
     factor = phase & 63u;
     if (factor > 32u)
         factor = 64u - factor;
-    red = ((marker ? marker[0] : r_u8(guest_marker)) * factor) >> 5;
-    green = ((marker ? marker[1] : r_u8(guest_marker + 1u)) * factor) >> 5;
-    blue = ((marker ? marker[2] : r_u8(guest_marker + 2u)) * factor) >> 5;
+    red = (marker->red * factor) >> 5;
+    green = (marker->green * factor) >> 5;
+    blue = (marker->blue * factor) >> 5;
     packet = r_u32(0x801132B8u);
-    atlas = 0x8004EB70u + ((uint32)(sint16)(marker ? xport_load_le16(marker + 8u) : r_u16(guest_marker + 8u)) << 4);
-    depth = r_s16(atlas + 12u);
-    width = (uint32)r_s16(atlas + 8u);
-    height = (uint32)r_s16(atlas + 10u) - 1u;
+    atlas = &texture_atlas[marker->texture];
+    depth = atlas->depth;
+    width = (uint32)atlas->width;
+    height = (uint32)atlas->height - 1u;
     shift = (2u - (uint32)depth) & 31u;
     width = (width << shift) - 1u;
-    SetPolyFT4((POLY_FT4 *)psx_addr(packet, 40u));
-    w_u8(packet + 7u, r_u8(packet + 7u) | 2u);
-    w_u16(packet + 8u, marker ? xport_load_le16(marker + 4u) : r_u16(guest_marker + 4u));
-    w_u16(packet + 10u, marker ? xport_load_le16(marker + 6u) : r_u16(guest_marker + 6u));
-    w_u16(packet + 16u, (marker ? xport_load_le16(marker + 4u) : r_u16(guest_marker + 4u)) + width);
-    w_u16(packet + 18u, marker ? xport_load_le16(marker + 6u) : r_u16(guest_marker + 6u));
-    w_u16(packet + 24u, marker ? xport_load_le16(marker + 4u) : r_u16(guest_marker + 4u));
-    w_u16(packet + 26u, (marker ? xport_load_le16(marker + 6u) : r_u16(guest_marker + 6u)) + height);
-    w_u16(packet + 32u, (marker ? xport_load_le16(marker + 4u) : r_u16(guest_marker + 4u)) + width);
-    w_u16(packet + 34u, (marker ? xport_load_le16(marker + 6u) : r_u16(guest_marker + 6u)) + height);
-    w_u8(packet + 12u, (r_u16(atlas) & 63u) << shift);
-    w_u8(packet + 13u, r_u16(atlas + 2u));
-    first = r_u8(packet + 12u);
-    second = r_u8(packet + 13u);
-    w_u8(packet + 20u, first + width);
-    first = r_u8(packet + 12u);
-    w_u8(packet + 29u, second + height);
-    second = r_u8(packet + 13u);
-    third = r_u8(packet + 20u);
-    fourth = r_u8(packet + 29u);
-    w_u8(packet + 28u, first);
-    w_u8(packet + 21u, second);
-    w_u8(packet + 36u, third);
-    w_u8(packet + 37u, fourth);
-    if ((marker ? marker[10] : r_u8(guest_marker + 10u)) != 0u) {
-        first = r_u8(packet + 12u);
-        second = r_u8(packet + 20u);
-        third = r_u8(packet + 36u);
-        w_u8(packet + 20u, first);
-        fourth = r_u8(packet + 28u);
-        w_u8(packet + 12u, second);
-        w_u8(packet + 28u, third);
-        w_u8(packet + 36u, fourth);
+    quad = (POLY_FT4 *)psx_addr(packet, sizeof(POLY_FT4));
+    SetPolyFT4(quad);
+    SetSemiTrans(quad, 1);
+    quad->p[0].xy.x = (sint16)(marker->x);
+    quad->p[0].xy.y = (sint16)(marker->y);
+    quad->p[1].xy.x = (sint16)((marker->x) + width);
+    quad->p[1].xy.y = (sint16)(marker->y);
+    quad->p[2].xy.x = (sint16)(marker->x);
+    quad->p[2].xy.y = (sint16)((marker->y) + height);
+    quad->p[3].xy.x = (sint16)((marker->x) + width);
+    quad->p[3].xy.y = (sint16)((marker->y) + height);
+    quad->p[0].uv.u = (uint8)(((uint16)atlas->x & 63u) << shift);
+    quad->p[0].uv.v = (uint8)((uint16)atlas->y);
+    first = quad->p[0].uv.u;
+    second = quad->p[0].uv.v;
+    quad->p[1].uv.u = (uint8)(first + width);
+    first = quad->p[0].uv.u;
+    quad->p[2].uv.v = (uint8)(second + height);
+    second = quad->p[0].uv.v;
+    third = quad->p[1].uv.u;
+    fourth = quad->p[2].uv.v;
+    quad->p[2].uv.u = (uint8)(first);
+    quad->p[1].uv.v = (uint8)(second);
+    quad->p[3].uv.u = (uint8)(third);
+    quad->p[3].uv.v = (uint8)(fourth);
+    if (marker->flip_x != 0u) {
+        first = quad->p[0].uv.u;
+        second = quad->p[1].uv.u;
+        third = quad->p[3].uv.u;
+        quad->p[1].uv.u = (uint8)(first);
+        fourth = quad->p[2].uv.u;
+        quad->p[0].uv.u = (uint8)(second);
+        quad->p[2].uv.u = (uint8)(third);
+        quad->p[3].uv.u = (uint8)(fourth);
     }
-    if ((marker ? marker[11] : r_u8(guest_marker + 11u)) != 0u) {
-        first = r_u8(packet + 13u);
-        second = r_u8(packet + 29u);
-        third = r_u8(packet + 37u);
-        w_u8(packet + 29u, first);
-        fourth = r_u8(packet + 21u);
-        w_u8(packet + 13u, second);
-        w_u8(packet + 21u, third);
-        w_u8(packet + 37u, fourth);
+    if (marker->flip_y != 0u) {
+        first = quad->p[0].uv.v;
+        second = quad->p[2].uv.v;
+        third = quad->p[3].uv.v;
+        quad->p[2].uv.v = (uint8)(first);
+        fourth = quad->p[1].uv.v;
+        quad->p[0].uv.v = (uint8)(second);
+        quad->p[1].uv.v = (uint8)(third);
+        quad->p[3].uv.v = (uint8)(fourth);
     }
-    clut = GetClut(r_s16(atlas + 4u), r_s16(atlas + 6u));
-    w_u16(packet + 14u, clut);
-    page = GetTPage(depth, 1, r_s16(atlas), r_s16(atlas + 2u));
-    w_u16(packet + 22u, page);
-    w_u8(packet + 4u, red);
-    w_u8(packet + 5u, green);
-    w_u8(packet + 6u, blue);
+    clut = GetClut(atlas->clut_x, atlas->clut_y);
+    quad->p[0].attr = (uint16)(clut);
+    page = GetTPage(depth, 1, atlas->x, atlas->y);
+    quad->p[1].attr = (uint16)(page);
+    quad->rgbc.r = (uint8)(red);
+    quad->rgbc.g = (uint8)(green);
+    quad->rgbc.b = (uint8)(blue);
     table = r_u32(0x801132BCu);
     w_u32(0x801132B8u, packet + 40u);
-    AddPrim(psx_addr(table, 4u), psx_addr(packet, 40u));
+    AddPrim(psx_addr(table, 4u), quad);
 }
 
-void front_draw_control_axis_marker(uint32 marker, uint32 phase)
-{
-    front_draw_control_axis_marker_owner(NULL, marker, phase);
-}
-
-void front_draw_control_axis_marker_native(const uint8 *marker, uint32 phase)
-{
-    front_draw_control_axis_marker_owner(marker, 0u, phase);
-}
-
-static uint32 front_prepare_control_axis_marker_owner(uint8 *marker, uint32 guest_marker, uint32 index)
+uint32 front_prepare_control_axis_marker(CONTROL_AXIS_MARKER *marker, uint32 index)
 {
     uint32 mode;
     uint32 type;
@@ -1197,9 +838,9 @@ static uint32 front_prepare_control_axis_marker_owner(uint8 *marker, uint32 gues
     uint32 offset = 0u;
     uint32 value;
     FUNCTION_MARKER(0x800A49FC, "FRONT.OVL");
-    mode = r_u8(0x8011327Fu);
+    mode = front_control_view.calibration_step;
     if (mode <= 2u) {
-        type = r_u8(0x8004EA29u);
+        type = controllers.current[0].type;
         if (mode == 0u) {
             if (type == 0x53u)
                 table = 0x800BD304u;
@@ -1219,50 +860,18 @@ static uint32 front_prepare_control_axis_marker_owner(uint8 *marker, uint32 gues
         if (table != 0u)
             source = table + (index & 255u) * 8u;
     }
-    if (r_u8(0x8011327Eu) == 1u)
+    if (front_control_view.axis_pair == 1u)
         offset = r_u16(source + 4u);
-    if (marker) {
-        marker[2] = 128u;
-        marker[1] = 128u;
-        marker[0] = 0u;
-        xport_store_le16(marker + 8u, 0x1E3u);
-    } else {
-        w_u8(guest_marker + 2u, 128u);
-        w_u8(guest_marker + 1u, 128u);
-        w_u8(guest_marker, 0u);
-        w_u16(guest_marker + 8u, 0x1E3u);
-    }
+    marker->blue = 128u;
+    marker->green = 128u;
+    marker->red = 0u;
+    marker->texture = 483;
     value = r_u16(source) + offset;
-    if (marker)
-        xport_store_le16(marker + 4u, value);
-    else
-        w_u16(guest_marker + 4u, value);
-    value = r_u16(source + 2u);
-    if (marker)
-        xport_store_le16(marker + 6u, value);
-    else
-        w_u16(guest_marker + 6u, value);
-    value = r_u8(source + 6u);
-    if (marker)
-        marker[10] = (uint8)value;
-    else
-        w_u8(guest_marker + 10u, value);
-    value = r_u8(source + 7u);
-    if (marker)
-        marker[11] = (uint8)value;
-    else
-        w_u8(guest_marker + 11u, value);
-    return value;
-}
-
-uint32 front_prepare_control_axis_marker(uint32 marker, uint32 index)
-{
-    return front_prepare_control_axis_marker_owner(NULL, marker, index);
-}
-
-uint32 front_prepare_control_axis_marker_native(uint8 *marker, uint32 index)
-{
-    return front_prepare_control_axis_marker_owner(marker, 0u, index);
+    marker->x = (uint16)value;
+    marker->y = r_u16(source + 2u);
+    marker->flip_x = r_u8(source + 6u);
+    marker->flip_y = r_u8(source + 7u);
+    return marker->flip_y;
 }
 
 void front_draw_control_axis_mode(void)
@@ -1271,66 +880,67 @@ void front_draw_control_axis_mode(void)
     uint32 mode;
     uint32 offset;
     FUNCTION_MARKER(0x800A4B64, "FRONT.OVL");
-    type = r_u8(0x8004EA29u);
-    w_u32(0x800FB870u, 0xFDu);
+    type = controllers.current[0].type;
+    front_font.bank = 0xFDu;
     if (type != 0x53u && type != 0x73u)
         return;
-    mode = r_u8(0x8011327Eu);
+    mode = front_control_view.axis_pair;
     if (mode > 1u)
         return;
     offset = type == 0x53u ? 0x44u : 0x3Cu;
-    front_draw_colored_text(r_u32(r_u32(0x80113270u) + offset + mode * 4u), 46u, 100u, 0x808080u);
+    front_draw_colored_text_native(front_control_labels[offset / 4u + mode], 46u, 100u, 0x808080u);
 }
 
 void front_draw_centered_control_label(uint32 y, uint32 index, uint32 color)
 {
     uint32 offset;
-    uint32 text;
+    const char *text;
     uint32 width;
     uint32 half_width;
     FUNCTION_MARKER(0x800A4C6C, "FRONT.OVL");
     offset = (uint32)((sint32)(sint16)index * 4);
-    w_u32(0x800FB870u, 0xFDu);
-    text = r_u32(r_u32(0x80113270u) + offset);
-    width = front_text_width(text);
-    text = r_u32(r_u32(0x80113270u) + offset);
+    front_font.bank = 0xFDu;
+    text = front_control_labels[offset / 4u];
+    width = front_text_width_native(text);
+    text = front_control_labels[offset / 4u];
     half_width = (uint32)((sint32)(width + (width >> 31)) >> 1);
-    front_draw_colored_text(text, 320u - half_width, (uint32)(sint32)(sint16)y, (uint32)(sint32)(sint16)color);
+    front_draw_colored_text_native(text, 320u - half_width, (uint32)(sint32)(sint16)y, (uint32)(sint32)(sint16)color);
 }
 
 uint32 front_control_calibration_buttons(void)
 {
     uint32 type;
     FUNCTION_MARKER(0x800A4D04, "FRONT.OVL");
-    type = r_u8(0x8004EA29u);
+    type = controllers.current[0].type;
     if (type == 0x73u)
-        return r_u32(0x80053684u) & 15u;
+        return frame_buttons.pressed & 15u;
     if (type == 0x53u)
-        return r_u32(0x80053684u) & 0x40u;
+        return frame_buttons.pressed & 0x40u;
     return 0u;
 }
 
 void front_initialize_control_axis_calibration(void)
 {
-    uint32 bindings;
+    const CONTROLLER_BINDINGS *bindings;
     uint32 type;
     sint32 preset;
     FUNCTION_MARKER(0x800A4440, "FRONT.OVL");
     front_configure_layer(0u, 0xFFFFFFFFu, 0xA9u);
     front_configure_layer(1u, 1u, 0xA8u);
-    bindings = r_u32(0x800313C4u);
-    type = r_u8(0x8004EA29u);
-    w_u16(0x800F3116u, 0u);
-    w_u8(0x8011328Eu, 0u);
-    w_u8(0x8011327Fu, 1u);
-    w_u8(0x80113280u, 0u);
-    w_u8(0x80113287u, 0u);
-    w_u8(0x8011327Eu, 0u);
-    w_u32(0x80113268u, bindings);
+    bindings = controllers.active;
+    type = controllers.current[0].type;
+    front_flow.accept_enabled = (uint16)(0u);
+    front_control_view.device_changed = 0u;
+    front_control_view.calibration_step = 1u;
+    front_control_view.samples[0].captured = 0u;
+    front_control_view.samples[1].captured = 0u;
+    front_control_view.axis_pair = 0u;
+    front_control_view.calibrating = bindings;
     if (type == 0x53u) {
-        preset = r_s16(bindings + 0x2Eu);
+        XASSERT(bindings != NULL);
+        preset = (sint16)bindings->preset;
         if (preset == 0 || preset == 2)
-            w_u8(0x8011327Eu, 1u);
+            front_control_view.axis_pair = 1u;
     }
 }
 
@@ -1338,22 +948,22 @@ void front_apply_control_axis_calibration(void)
 {
     uint32 limit;
     uint32 group;
-    uint32 record;
-    uint32 destination;
+    const CALIBRATION_PAIR *record;
+    CONTROLLER_AXIS *axes;
     uint32 x;
     uint32 y;
     sint32 span_x;
     sint32 span_y;
     sint32 extent;
     FUNCTION_MARKER(0x800A44F0, "FRONT.OVL");
-    limit = r_u8(0x8004EA29u) == 0x53u ? 16u : 25u;
+    limit = controllers.current[0].type == 0x53u ? 16u : 25u;
     for (group = 0u; group < 2u; ++group) {
-        record = 0x80113280u + group * 7u;
-        if (r_u8(record) == 0u)
+        record = &front_control_view.samples[group];
+        if (record->captured == 0u)
             continue;
-        x = r_u8(record + 3u);
-        y = r_u8(record + 4u);
-        extent = (sint32)r_u8(record + 5u) - (sint32)x;
+        x = record->center_x;
+        y = record->center_y;
+        extent = (sint32)record->last_x - (sint32)x;
         if (extent < 0)
             extent = -extent;
         span_x = (sint32)limit - (sint32)x;
@@ -1362,36 +972,38 @@ void front_apply_control_axis_calibration(void)
         if ((uint8)extent < (uint8)span_x)
             span_x = extent;
         span_y = (sint32)limit - (sint32)y;
-        extent = (sint32)r_u8(record + 6u) - (sint32)y;
+        extent = (sint32)record->last_y - (sint32)y;
         if (span_y < 0)
             span_y = -span_y;
         if (extent < 0)
             extent = -extent;
         if ((uint8)extent < (uint8)span_y)
             span_y = extent;
-        destination = group == 0u ? 0x27u : 0x1Fu;
-        w_u8(r_u32(0x800313C4u) + destination + 1u, limit);
-        w_u8(r_u32(0x800313C4u) + destination, x);
-        w_u8(r_u32(0x800313C4u) + destination + 2u, (uint32)span_x);
-        w_u8(r_u32(0x800313C4u) + destination + 5u, limit);
-        w_u8(r_u32(0x800313C4u) + destination + 4u, y);
-        w_u8(r_u32(0x800313C4u) + destination + 6u, (uint32)span_y);
+        XASSERT(controllers.active != NULL);
+        axes = &controllers.active->axis[group == 0 ? 2 : 0];
+        axes[0].dead_zone = (uint8)limit;
+        axes[0].center = (uint8)x;
+        axes[0].limit = (uint8)span_x;
+        axes[1].dead_zone = (uint8)limit;
+        axes[1].center = (uint8)y;
+        axes[1].limit = (uint8)span_y;
     }
 }
 
 void front_initialize_control_preset_menu(void)
 {
-    uint32 bindings;
+    const CONTROLLER_BINDINGS *bindings;
     uint32 preset;
     FUNCTION_MARKER(0x800A3AE0, "FRONT.OVL");
     front_configure_layer(0u, 4u, 0xA9u);
     front_configure_layer(1u, 1u, 0xA8u);
-    bindings = r_u32(0x800313C4u);
-    w_u16(0x8011327Cu, 0u);
-    w_u8(0x8011328Eu, 0u);
-    preset = r_u16(bindings + 0x2Eu);
-    w_u8(0x800313D4u, 0u);
-    w_u16(0x80113276u, preset);
+    bindings = controllers.active;
+    front_control_view.preset_motion = 0u;
+    front_control_view.device_changed = 0u;
+    XASSERT(bindings != NULL);
+    preset = bindings->preset;
+    controllers.disconnected = 0u;
+    front_control_view.preset = (uint16)(preset);
 }
 
 void front_enable_control_model_draw(uint32 object)
@@ -1420,7 +1032,7 @@ void front_create_control_viewer_objects(void)
     w_u32(object + 0x10u, 0u);
     w_u32(0x80040C94u, object);
     object = front_create_model_object(0, 0u, 0u, 0u, 0u);
-    value = r_u32(0x800311B8u);
+    value = frame_number;
     w_u32(object + 0x3Cu, 0x8002493Cu);
     w_u32(object + 0x68u, 0u);
     w_u32(0x800BC6CCu, 0u);
@@ -1453,28 +1065,34 @@ uint32 front_prepare_control_model_bundle(const char *name)
 {
     uint32 row;
     sint32 column;
-    uint32 models;
     uint32 result;
     FUNCTION_MARKER(0x800AE4E0, "FRONT.OVL");
     w_u32(0x80031454u, 0u);
     for (row = 0u; row < 64u; ++row) {
         for (column = 31; column >= 0; --column)
+        {
             w_u16(0x80057B50u + row * 64u + (uint32)column * 2u, 0u);
+        }
     }
     for (column = 0; column < 6; ++column)
+    {
         w_u16(0x80042946u + (uint32)column * 2u, 640u);
+    }
     for (column = 0; column < 10; ++column) {
         table_clear_column((uint32)column);
         table_clear_column((uint32)column + 16u);
     }
     for (column = 21; column <= 27; ++column)
+    {
         table_clear_column((uint32)column);
+    }
     front_allocate_model_tables();
-    models = r_u32(0x80046178u);
-    for (column = 54; column >= 0; --column)
-        w_u32(models + (uint32)column * 132u, 0u);
+    for (column = FRONT_MODEL_CAPACITY - 1; column >= 0; --column)
+    {
+        model_table.records[(uint32)column].mesh = 0;
+    }
     result = front_load_model_bundle(name);
-    w_u32(0x800BC6D8u, result);
+    front_preview.first_model = result;
     return result;
 }
 
@@ -1485,20 +1103,20 @@ void front_initialize_control_viewer(void)
     front_configure_layer(0u, 0u, 0xA9u);
     front_configure_layer(1u, 3u, 0xA8u);
     if (r_u8(0x800BC810u) == 0u) {
-        w_u32(0x8003119Cu, 320u);
+        video_view.width = (uint32)(320u);
         w_u32(0x800F6F98u, 8u);
         front_prepare_control_model_bundle("PADS.BND");
         front_create_control_viewer_objects();
         w_u32(0x800F6FD0u, 300u);
-        w_u16(0x8011327Au, 400u);
+        front_control_view.diagram_offset = 400u;
         w_u32(0x800F6FCCu, 320u);
-        w_u32(0x80113230u, 0u);
-        w_u32(0x800BC6E4u, 1000u);
+        front_control_view.selected = NULL;
+        front_projection_distance = 1000u;
     }
-    type = r_u8(0x8004EA29u);
+    type = controllers.current[0].type;
     w_u8(0x800BC810u, 0u);
-    w_u8(0x800F2FA9u, type == 0x53u || type == 0x73u ? 0u : 1u);
-    w_u32(0x80113270u, 0x800F2818u);
+    front_menu.action_state[1] = (uint8)(type == 0x53u || type == 0x73u ? 0u : 1u);
+    front_control_labels = front_control_label_text;
     front_select_control_viewer_device();
 }
 
@@ -1521,7 +1139,7 @@ uint32 front_update_control_viewer_objects(void)
     uint32 rotated;
     uint32 callback;
     FUNCTION_MARKER(0x800A3E3C, "FRONT.OVL");
-    object = r_u32(0x8005367Cu);
+    object = object_pool.active_head;
     while (object != 0u) {
         value = r_u8(object + 0x26Cu) - 1u;
         w_u8(object + 0x26Cu, value);
@@ -1567,7 +1185,7 @@ uint32 front_update_control_viewer_animation(void)
     sint32 divisor;
     sint32 numerator;
     FUNCTION_MARKER(0x800A3418, "FRONT.OVL");
-    state = r_s16(0x80113278u);
+    state = (sint16)front_control_view.animation;
     if (state == 2) {
         object = r_u32(0x800F6F9Cu);
         value = r_u32(object + 0x20u);
@@ -1576,35 +1194,35 @@ uint32 front_update_control_viewer_animation(void)
         object = r_u32(0x800F6F9Cu);
         if (r_s32(object + 0x20u) >= 4096)
             w_u32(object + 0x20u, 4096u);
-        value = r_u32(0x800BC6E4u);
+        value = front_projection_distance;
         delta = (sint32)(0x55Fu - value) / 10;
         value += (uint32)delta;
-        w_u32(0x800BC6E4u, value);
+        front_projection_distance = value;
         if ((sint32)value >= 1250)
-            w_u32(0x800BC6E4u, 1250u);
+            front_projection_distance = 1250u;
         object = r_u32(0x800F6F9Cu);
-        if (r_u32(object + 0x20u) == 4096u && r_u32(0x800BC6E4u) == 1250u) {
-            w_u16(0x80113278u, 3u);
-            w_u32(0x800F2D50u, 15u);
+        if (r_u32(object + 0x20u) == 4096u && front_projection_distance == 1250u) {
+            front_control_view.animation = 3u;
+            front_control_view.animation_delay = 15u;
         }
     } else if (state == 3) {
-        value = r_u32(0x800F2D50u);
-        w_u32(0x800F2D50u, value - 1u);
+        value = front_control_view.animation_delay;
+        front_control_view.animation_delay = value - 1u;
         if ((sint32)value <= 0)
-            w_u16(0x80113278u, 4u);
+            front_control_view.animation = 4u;
     } else if (state == 4) {
-        value = r_u32(0x800BC6E4u) - 16u;
-        w_u32(0x800BC6E4u, value);
+        value = front_projection_distance - 16u;
+        front_projection_distance = value;
         if ((sint32)value < 1001) {
-            w_u32(0x800BC6E4u, 1000u);
-            w_u16(0x80113278u, 5u);
+            front_projection_distance = 1000u;
+            front_control_view.animation = 5u;
         }
     } else if (state == 5) {
-        value = r_u16(0x8011327Au) - 26u;
-        w_u16(0x8011327Au, value);
+        value = front_control_view.diagram_offset - 26u;
+        front_control_view.diagram_offset = (uint16)(value);
         if ((sint16)value <= 0) {
-            w_u16(0x8011327Au, 0u);
-            w_u16(0x80113278u, 0u);
+            front_control_view.diagram_offset = 0u;
+            front_control_view.animation = 0u;
         }
     }
     front_update_control_viewer_objects();
@@ -1612,7 +1230,7 @@ uint32 front_update_control_viewer_animation(void)
     if (r_u32(object + 0xA8u) == 0u) {
         matrix_set_identity(r_u32(0x800F6F9Cu) + 0x11Cu);
         front_apply_object_rotation(r_u32(0x800F6F9Cu));
-        divisor = r_s32(0x800BD35Cu);
+        divisor = front_control_view.rotation_divisor;
         for (row = 0u; row < 3u; ++row) {
             for (column = 0u; column < 3u; ++column) {
                 element = r_u32(0x800F6F9Cu) + 0x11Cu + row * 6u + column * 2u;
@@ -1624,76 +1242,155 @@ uint32 front_update_control_viewer_animation(void)
         }
     }
     camera_dispatch();
-    w_u16(0x8003506Eu, 0u);
-    w_u16(0x8003506Cu, 0u);
-    w_u16(0x8003506Au, 0u);
-    w_u16(0x80035066u, 0u);
-    w_u16(0x80035064u, 0u);
-    w_u16(0x80035062u, 0u);
-    w_u16(0x80035070u, 0x200u);
-    w_u16(0x80035068u, 0x200u);
-    w_u16(0x80035060u, 0x200u);
-    w_u32(0x80035074u, 0u);
-    w_u32(0x80035078u, 0u);
-    w_u32(0x8003507Cu, 0u);
+    camera_state.view.m[2][1] = 0;
+    camera_state.view.m[2][0] = 0;
+    camera_state.view.m[1][2] = 0;
+    camera_state.view.m[1][0] = 0;
+    camera_state.view.m[0][2] = 0;
+    camera_state.view.m[0][1] = 0;
+    camera_state.view.m[2][2] = 0x200;
+    camera_state.view.m[1][1] = 0x200;
+    camera_state.view.m[0][0] = 0x200;
+    camera_state.view.t[0] = 0;
+    camera_state.view.t[1] = 0;
+    camera_state.view.t[2] = 0;
     return front_draw_viewer_objects();
 }
+
+static const CONTROLLER_BINDINGS digital_presets[PAD_PRESET_COUNT] = {
+    {
+        {0x8000, 0x2000, 0x1000, 0x4000, 1, 2, 4, 8, 128, 64, 16, 32, 1, 2, 0},
+        {{0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}}, 0
+    },
+    {
+        {0x8000, 0x2000, 0x1000, 0x4000, 4, 8, 1, 2, 128, 64, 16, 32, 4, 8, 0},
+        {{0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}}, 0
+    },
+    {
+        {0x8000, 0x2000, 0x1000, 0x4000, 4, 1, 8, 2, 128, 64, 16, 32, 4, 1, 0},
+        {{0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}}, 0
+    },
+    {
+        {0x8000, 0x2000, 0x1000, 0x4000, 1, 2, 4, 8, 32, 64, 16, 128, 1, 2, 0},
+        {{0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}}, 0
+    },
+    {
+        {0x8000, 0x2000, 0x1000, 0x4000, 128, 32, 64, 16, 2, 8, 1, 4, 128, 64, 0},
+        {{0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}}, 0
+    },
+    {
+        {0, 0, 0x1000, 0x4000, 0x8000, 0x2000, 4, 1, 128, 64, 16, 32, 8, 2, 0},
+        {{0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}}, 0
+    },
+};
+
+static const CONTROLLER_BINDINGS dual_analog_presets[PAD_PRESET_COUNT] = {
+    {
+        {0, 0, 0, 0, 1, 2, 4, 8, 32, 64, 16, 128, 1, 2, 0},
+        {{0, 0, 0, 0}, {0, 0, 0, 0}, {2, 0, 0, 0}, {1, 0, 0, 0}}, 0
+    },
+    {
+        {0, 0, 0, 0, 4, 8, 1, 2, 32, 64, 16, 128, 4, 8, 0},
+        {{0, 0, 0, 0}, {0, 0, 0, 0}, {2, 0, 0, 0}, {1, 0, 0, 0}}, 0
+    },
+    {
+        {0, 0, 0, 0, 4, 1, 8, 2, 32, 64, 16, 128, 4, 1, 0},
+        {{0, 0, 0, 0}, {0, 0, 0, 0}, {2, 0, 0, 0}, {1, 0, 0, 0}}, 0
+    },
+    {
+        {0, 0, 0, 0, 0, 0, 0, 0, 2, 8, 1, 4, 0x200, 0x400, 0},
+        {{3, 0, 0, 0}, {4, 0, 0, 0}, {2, 0, 0, 0}, {1, 0, 0, 0}}, 0
+    },
+    {
+        {0, 0, 0, 0, 1, 2, 0, 0, 0x200, 8, 0x400, 4, 1, 2, 0},
+        {{0, 0, 0, 0}, {4, 0, 0, 0}, {2, 0, 0, 0}, {1, 0, 0, 0}}, 0
+    },
+    {
+        {0, 0, 0, 0, 0, 0, 0, 0, 2, 8, 1, 4, 0x200, 0x400, 0},
+        {{2, 0, 0, 0}, {1, 0, 0, 0}, {3, 0, 0, 0}, {4, 0, 0, 0}}, 0
+    },
+};
+
+static const CONTROLLER_BINDINGS flight_stick_presets[PAD_PRESET_COUNT] = {
+    {
+        {0, 0, 0, 0, 0x8000, 0x2000, 2, 8, 16, 128, 32, 64, 0x5000, 0x5000, 0},
+        {{2, 0, 0, 0}, {1, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}}, 0
+    },
+    {
+        {0, 0, 0, 0, 64, 32, 16, 128, 2, 1, 8, 4, 64, 32, 0},
+        {{0, 0, 0, 0}, {0, 0, 0, 0}, {2, 0, 0, 0}, {1, 0, 0, 0}}, 0
+    },
+    {
+        {0, 0, 0, 0, 0x8000, 0x2000, 0x4000, 0x1000, 8, 128, 2, 64, 16, 32, 0},
+        {{2, 0, 0, 0}, {1, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}}, 0
+    },
+    {
+        {0, 0, 0, 0, 0, 0, 0, 0, 64, 128, 8, 1, 0x5000, 0x5000, 0},
+        {{2, 0, 0, 0}, {1, 0, 0, 0}, {3, 0, 0, 0}, {4, 0, 0, 0}}, 0
+    },
+    {
+        {0, 0, 0, 0, 0, 0, 4, 1, 16, 128, 32, 64, 0x5000, 0x5000, 0},
+        {{2, 0, 0, 0}, {1, 0, 0, 0}, {3, 0, 0, 0}, {0, 0, 0, 0}}, 0
+    },
+    {
+        {0, 0, 0, 0, 0, 0, 4, 8, 16, 128, 32, 64, 0x5000, 0x5000, 0},
+        {{2, 0, 0, 0}, {1, 0, 0, 0}, {3, 0, 0, 0}, {0, 0, 0, 0}}, 0
+    },
+};
 
 void front_select_control_viewer_device(void)
 {
     uint32 object;
-    uint32 selected;
-    uint32 active;
+    CONTROLLER_BINDINGS *active;
     uint32 type;
     FUNCTION_MARKER(0x800A31A8, "FRONT.OVL");
-    if (r_u8(0x8004EA28u) != 0u) {
+    if (controllers.current[0].status != 0u) {
         object = r_u32(0x800F6F9Cu);
-        w_u16(0x80113274u, 0xFFFFu);
-        w_u16(0x80113278u, 1u);
-        w_u32(0x80113230u, 0u);
+        front_control_view.device_type = 0xFFFFu;
+        front_control_view.animation = 1u;
+        front_control_view.selected = NULL;
         w_u32(object + 0xA8u, 0xFFFFFFFFu);
-        w_u16(0x8011327Au, 400u);
+        front_control_view.diagram_offset = 400u;
         return;
     }
-    selected = r_u32(0x80113230u);
-    active = r_u32(0x800313C4u);
-    if (selected == active)
+    active = controllers.active;
+    if (front_control_view.selected == active)
         return;
-    w_u32(0x80113230u, active);
-    type = r_u8(0x8004EA29u);
-    w_u16(0x80113278u, 2u);
-    w_u32(0x800BC6E4u, 250u);
-    w_u16(0x8011327Au, 400u);
-    w_u16(0x80113274u, type);
-    if (active != 0u)
-        w_u16(0x80113276u, r_u16(r_u32(0x80113230u) + 0x2Eu));
+    front_control_view.selected = active;
+    type = controllers.current[0].type;
+    front_control_view.animation = 2u;
+    front_projection_distance = 250u;
+    front_control_view.diagram_offset = 400u;
+    front_control_view.device_type = (uint16)(type);
+    if (active != NULL)
+        front_control_view.preset = active->preset;
     w_u32(r_u32(0x800F6F9Cu) + 0x20u, 0u);
-    type = r_u8(0x8004EA29u);
+    type = controllers.current[0].type;
     if (type == 0x41u) {
         w_u32(r_u32(0x800F6F9Cu) + 0xA8u, 1u);
         w_u32(r_u32(0x800F6F9Cu) + 0x24u, 0x500u);
         w_u32(r_u32(0x800F6F9Cu) + 0x10u, 0x1E37u);
         w_u32(r_u32(0x800F6F9Cu) + 0x0Cu, 0u);
-        w_u32(0x80113264u, 0x800BC81Cu);
-        w_u32(0x8011326Cu, 0x800BCB7Cu);
+        front_control_view.presets = digital_presets;
+        front_control_diagram = front_control_diagrams[0];
     } else if (type == 0x53u) {
         w_u32(r_u32(0x800F6F9Cu) + 0xA8u, 0u);
         w_u32(r_u32(0x800F6F9Cu) + 0x24u, 0x200u);
         w_u32(r_u32(0x800F6F9Cu) + 0x10u, 0x2AF8u);
         w_u32(r_u32(0x800F6F9Cu) + 0x0Cu, 20u);
-        w_u32(0x80113264u, 0x800BCA5Cu);
-        w_u32(0x8011326Cu, 0x800BD07Cu);
+        front_control_view.presets = flight_stick_presets;
+        front_control_diagram = front_control_diagrams[2];
     } else if (type == 0x73u) {
         w_u32(r_u32(0x800F6F9Cu) + 0xA8u, 2u);
         w_u32(r_u32(0x800F6F9Cu) + 0x24u, 0x500u);
         w_u32(r_u32(0x800F6F9Cu) + 0x10u, 0x1E37u);
         w_u32(r_u32(0x800F6F9Cu) + 0x0Cu, 0u);
-        w_u32(0x80113264u, 0x800BC93Cu);
-        w_u32(0x8011326Cu, 0x800BCDFCu);
+        front_control_view.presets = dual_analog_presets;
+        front_control_diagram = front_control_diagrams[1];
     } else {
         object = r_u32(0x800F6F9Cu);
-        w_u32(0x80113264u, 0u);
-        w_u32(0x8011326Cu, 0u);
+        front_control_view.presets = NULL;
+        front_control_diagram = NULL;
         w_u32(object + 0xA8u, 0xFFFFFFFFu);
     }
 }
@@ -1714,7 +1411,7 @@ void front_reset_card_action(void)
     first_changes = r_u32(0x800F2D98u);
     second_changes = r_u32(0x800F2D9Cu);
     w_u32(0x8010D130u, 0u);
-    w_u16(0x800F3114u, 0u);
+    front_flow.navigation_enabled = (uint16)(0u);
     w_u32(0x8010D148u, first_changes);
     w_u32(0x8010D14Cu, second_changes);
 }
@@ -1739,8 +1436,8 @@ void front_commit_loaded_settings(void)
 {
     FUNCTION_MARKER(0x800A2644, "FRONT.OVL");
     if (r_u32(0x8010D124u) != 0u) {
-        front_restore_settings(0x8010D578u);
-        front_snapshot_settings(0x80010258u);
+        front_restore_settings(&front_settings.loaded);
+        front_snapshot_settings();
     }
     w_u32(0x8010D124u, 0u);
 }
@@ -1766,7 +1463,7 @@ void front_update_card_delete_menu(void)
     if (r_u32(0x8010D130u) != 0u) {
         port = r_u32(0x8010D11Cu);
         if (r_u8(0x800F2D8Cu + port) == 2u || r_u32(0x8010D148u + port * 4u) != r_u32(0x800F2D98u + port * 4u)) {
-            w_u16(0x800F3118u, 1u);
+            front_flow.transition_pending = (uint16)(1u);
             w_u32(0x8010D130u, 0xFFFFFFFFu);
             w_u32(0x800F2D48u, 120u);
         }
@@ -1780,15 +1477,15 @@ void front_update_card_delete_menu(void)
         front_configure_layer(0u, 5u, 0xA9u);
         front_configure_layer(1u, 1u, 0xA8u);
         timer = r_u32(0x800F2D48u);
-        w_u32(0x800FB870u, 0xFDu);
+        front_font.bank = 0xFDu;
         timer -= 1u;
         w_u32(0x800F2D48u, timer);
-        if (timer == 0u || (r_u32(0x80053684u) & 0x40u) != 0u) {
+        if (timer == 0u || (frame_buttons.pressed & 0x40u) != 0u) {
             sound_play_sample_pitch(11u, 128u);
             sound_play_sample_pitch(11u, 128u);
-            buttons = r_u32(0x80053684u);
+            buttons = frame_buttons.pressed;
             w_u32(0x8010D130u, 0u);
-            w_u32(0x80053684u, buttons & ~0x40u);
+            frame_buttons.pressed = buttons & ~0x40u;
         } else {
             port = r_u32(0x8010D11Cu);
             labels = r_u32(0x8010D15Cu);
@@ -1801,7 +1498,7 @@ void front_update_card_delete_menu(void)
         front_configure_layer(1u, 1u, 0xA8u);
         w_u32(0x8010D118u, 3u);
         front_update_card_selection();
-        buttons = r_u32(0x80053684u);
+        buttons = frame_buttons.pressed;
         w_u32(0x8010D118u, 0u);
         if ((buttons & 0x40u) == 0u)
             return;
@@ -1814,21 +1511,21 @@ void front_update_card_delete_menu(void)
             return;
         sound_play_sample_pitch(11u, 128u);
         sound_play_sample_pitch(11u, 128u);
-        w_u16(0x800F3118u, 0u);
+        front_flow.transition_pending = (uint16)(0u);
         w_u32(0x8010D130u, 1u);
         w_u32(0x800F2D48u, 18u);
     } else if (state == 1u) {
         front_configure_layer(0u, 0u, 0xA7u);
         front_configure_layer(1u, 1u, 0xA8u);
         labels = r_u32(0x8010D15Cu);
-        w_u32(0x800FB870u, 0xFDu);
+        front_font.bank = 0xFDu;
         front_draw_colored_text(r_u32(labels + 0x88u), 44u, 136u, 0x808080u);
         front_draw_card_entry(r_u32(0x8010D11Cu), r_u32(0x8010D120u), 52u, 166u);
         port = r_u32(0x8010D11Cu);
-        w_u32(0x800FB870u, 0xFDu);
+        front_font.bank = 0xFDu;
         labels = r_u32(0x8010D15Cu);
         front_draw_colored_text(r_u32(labels + (port == 0u ? 0x90u : 0x94u)), 44u, 194u, 0x808080u);
-        buttons = r_u32(0x80053684u);
+        buttons = frame_buttons.pressed;
         if ((buttons & 0x80u) != 0u) {
             sound_play_sample_pitch(11u, 128u);
             sound_play_sample_pitch(11u, 128u);
@@ -1837,18 +1534,18 @@ void front_update_card_delete_menu(void)
         } else if ((buttons & 0x10u) != 0u) {
             sound_play_sample_pitch(11u, 128u);
             sound_play_sample_pitch(11u, 128u);
-            w_u16(0x800F3118u, 1u);
+            front_flow.transition_pending = (uint16)(1u);
             w_u32(0x8010D130u, 0u);
         }
     } else if (state == 2u) {
         front_configure_layer(0u, 0xFFFFFFFFu, 0xA9u);
         front_configure_layer(1u, 0xFFFFFFFFu, 0xA8u);
         labels = r_u32(0x8010D15Cu);
-        w_u32(0x800FB870u, 0xFDu);
+        front_font.bank = 0xFDu;
         front_draw_colored_text(r_u32(labels + 0x8Cu), 44u, 136u, 0x808080u);
         front_draw_card_entry(r_u32(0x8010D11Cu), r_u32(0x8010D120u), 52u, 166u);
         port = r_u32(0x8010D11Cu);
-        w_u32(0x800FB870u, 0xFDu);
+        front_font.bank = 0xFDu;
         labels = r_u32(0x8010D15Cu);
         front_draw_colored_text(r_u32(labels + (port == 0u ? 0x98u : 0x9Cu)), 44u, 194u, 0x808080u);
         timer = r_u32(0x800F2D48u);
@@ -1861,7 +1558,7 @@ void front_update_card_delete_menu(void)
         if (r_u8(0x800F2D8Cu + port) == 2u || r_u32(0x8010D148u + port * 4u) != r_u32(0x800F2D98u + port * 4u)) {
             first_changes = r_u32(0x800F2D98u);
             second_changes = r_u32(0x800F2D9Cu);
-            w_u16(0x800F3118u, 1u);
+            front_flow.transition_pending = (uint16)(1u);
             w_u32(0x8010D130u, 0xFFFFFFFFu);
             w_u32(0x800F2D48u, 120u);
             w_u32(0x8010D148u, first_changes);
@@ -1869,7 +1566,7 @@ void front_update_card_delete_menu(void)
         } else {
             front_erase_selected_card_file();
             w_u32(0x8010D130u, 3u);
-            w_u8(0x800F2FA8u, 0u);
+            front_menu.action_state[0] = (uint8)(0u);
             w_u32(0x800F2D48u, 18u);
         }
         w_u32(0x800F2D48u, r_u32(0x800F2D48u) - 1u);
@@ -1877,7 +1574,7 @@ void front_update_card_delete_menu(void)
         front_configure_layer(0u, 5u, 0xA9u);
         front_configure_layer(1u, 3u, 0xA8u);
         labels = r_u32(0x8010D15Cu);
-        w_u32(0x800FB870u, 0xFDu);
+        front_font.bank = 0xFDu;
         front_draw_colored_text(r_u32(labels + 0xA0u), 44u, 136u, 0x808080u);
         timer = r_u32(0x800F2D48u);
         if (timer == 0u) {
@@ -1885,15 +1582,15 @@ void front_update_card_delete_menu(void)
             w_u8(0x800F2D8Cu + port, 0u);
             port = r_u32(0x8010D11Cu);
             w_u8(0x800F2D8Au + port, 1u);
-            w_u16(0x800F3118u, 1u);
+            front_flow.transition_pending = (uint16)(1u);
             timer = r_u32(0x800F2D48u);
         }
-        if ((sint32)timer <= 0 && (r_u32(0x80053684u) & 0x40u) != 0u) {
+        if ((sint32)timer <= 0 && (frame_buttons.pressed & 0x40u) != 0u) {
             sound_play_sample_pitch(11u, 128u);
             sound_play_sample_pitch(11u, 128u);
-            buttons = r_u32(0x80053684u);
+            buttons = frame_buttons.pressed;
             w_u32(0x8010D130u, 0u);
-            w_u32(0x80053684u, buttons & ~0x40u);
+            frame_buttons.pressed = buttons & ~0x40u;
         }
         timer = r_u32(0x800F2D48u);
         if ((sint32)timer >= 0)
@@ -1968,84 +1665,88 @@ void front_draw_embossed_line(const sint16 *points, uint32 color, uint32 depth)
     w_u32(0x801132B8u, packet);
 }
 
-void front_assign_control_button_labels(uint32 diagram, uint32 buttons, uint32 action)
+void front_assign_control_button_labels(FRONT_CONTROL_GUIDE *diagram, uint32 buttons, uint32 action)
 {
-    uint32 record = diagram;
+    FRONT_CONTROL_GUIDE *record = diagram;
     uint32 index = 0u;
-    uint32 label;
+    const char *label;
     uint32 alternate;
     FUNCTION_MARKER(0x800A3FAC, "FRONT.OVL");
     buttons &= 0xFFFFu;
     if (buttons == 0u)
         return;
     alternate = (uint16)(action - 12u) < 2u;
-    label = 0x800F27D4u + (uint32)((sint32)(sint16)action * 4);
+    label = front_control_action_text[(sint16)action];
     do {
         if ((buttons & 1u) != 0u) {
             if (index < 8u && alternate != 0u) {
-                record += 320u;
+                record += 16;
                 index += 16u;
             }
-            w_u32(record + 12u, r_u32(label));
+            record->label = label;
         }
         buttons = (buttons & 0xFFFFu) >> 1;
-        record += 20u;
+        ++record;
         ++index;
     } while (buttons != 0u);
 }
 
-void front_assign_control_axis_labels(uint32 diagram, uint32 mode, uint32 index)
+void front_assign_control_axis_labels(FRONT_CONTROL_GUIDE *diagram, uint32 mode, uint32 index)
 {
-    uint32 labels;
-    uint32 record;
+    uint32 label_index;
+    FRONT_CONTROL_GUIDE *record;
     FUNCTION_MARKER(0x800A4030, "FRONT.OVL");
     switch (mode) {
     case 1u:
-        labels = 0x800F27DCu;
+        label_index = 2;
         break;
     case 2u:
-        labels = 0x800F27D4u;
+        label_index = 0;
         break;
     case 3u:
-        labels = 0x800F27E4u;
+        label_index = 4;
         break;
     case 4u:
-        record = diagram + index * 20u;
-        w_u32(record + 12u, r_u32(0x800F27F0u));
-        w_u32(record + 32u, r_u32(0x800F27ECu));
+        record = diagram + index;
+        record->label = front_control_action_text[7];
+        record[1].label = front_control_action_text[6];
         return;
     default:
         return;
     }
-    record = diagram + index * 20u;
-    w_u32(record + 12u, r_u32(labels));
-    w_u32(record + 32u, r_u32(labels + 4u));
+    record = diagram + index;
+    record->label = front_control_action_text[label_index];
+    record[1].label = front_control_action_text[label_index + 1];
 }
 
-void front_prepare_control_diagram(uint32 diagram, uint32 bindings)
+void front_prepare_control_diagram(FRONT_CONTROL_GUIDE *diagram, const CONTROLLER_BINDINGS *bindings)
 {
     sint32 index;
     uint32 mode;
     FUNCTION_MARKER(0x800A4120, "FRONT.OVL");
     for (index = 31; index >= 0; --index)
-        w_u32(diagram + (uint32)index * 20u + 12u, 0u);
+    {
+        diagram[index].label = NULL;
+    }
     for (index = 0; index < 15; ++index)
-        front_assign_control_button_labels(diagram, r_u16(bindings + (uint32)index * 2u), (uint32)index);
+    {
+        front_assign_control_button_labels(diagram, bindings->mask[index], (uint32)index);
+    }
     front_assign_control_button_labels(diagram, 0x100u, 15u);
     front_assign_control_button_labels(diagram, 0x800u, 16u);
     for (index = 0; index < 4; ++index) {
-        mode = r_u8(bindings + 0x1Eu + (uint32)index * 4u);
+        mode = bindings->axis[index].direction;
         if (mode != 0u)
             front_assign_control_axis_labels(diagram, mode, 24u + (uint32)index * 2u);
     }
 }
 
-void front_draw_control_diagram(uint32 diagram, uint32 bindings)
+void front_draw_control_diagram(FRONT_CONTROL_GUIDE *diagram, const CONTROLLER_BINDINGS *bindings)
 {
     sint16 points[6];
     sint32 index;
-    uint32 record;
-    uint32 text;
+    FRONT_CONTROL_GUIDE *record;
+    const char *text;
     uint32 alignment;
     uint32 width;
     uint32 half_width;
@@ -2055,27 +1756,27 @@ void front_draw_control_diagram(uint32 diagram, uint32 bindings)
     FUNCTION_MARKER(0x800A2B0C, "FRONT.OVL");
     front_prepare_control_diagram(diagram, bindings);
     for (index = 31; index >= 0; --index) {
-        record = diagram + (uint32)index * 20u;
-        text = r_u32(record + 12u);
+        record = diagram + index;
+        text = record->label;
         if (text == 0u)
             continue;
-        alignment = r_u8(record + 16u);
+        alignment = record->alignment;
         if (alignment == 0u) {
-            x = (uint32)r_s16(record + 8u);
-            y = (uint32)r_s16(record + 10u) - 5u;
+            x = (uint32)(sint32)record->points[4];
+            y = (uint32)(sint32)record->points[5] - 5u;
         } else if (alignment == 1u) {
-            width = front_text_width(text);
-            x = (uint32)r_s16(record + 8u) - width;
-            y = (uint32)r_s16(record + 10u) - 5u;
+            width = front_text_width_native(text);
+            x = (uint32)(sint32)record->points[4] - width;
+            y = (uint32)(sint32)record->points[5] - 5u;
         } else if (alignment < 6u) {
-            width = front_text_width(text);
+            width = front_text_width_native(text);
             half_width = (uint32)((sint32)(width + (width >> 31)) >> 1);
             if (alignment == 5u) {
                 x = 320u - half_width;
                 y = 171u;
             } else {
-                x = (uint32)r_s16(record + 8u) - half_width;
-                y = (uint32)r_s16(record + 10u);
+                x = (uint32)(sint32)record->points[4] - half_width;
+                y = (uint32)(sint32)record->points[5];
                 if (alignment == 2u)
                     y -= 5u;
                 else if (alignment == 3u)
@@ -2084,64 +1785,56 @@ void front_draw_control_diagram(uint32 diagram, uint32 bindings)
                     y -= 10u;
             }
         }
-        points[1] = (sint16)r_u16(record + 2u);
-        points[3] = (sint16)r_u16(record + 6u);
-        points[5] = (sint16)r_u16(record + 10u);
-        if (r_s16(record) >= 320) {
-            offset = (uint32)r_s16(0x8011327Au);
-            points[0] = (sint16)((uint32)r_s16(record) + offset);
-            points[2] = (sint16)(r_u16(record + 4u) + offset);
+        points[1] = (sint16)(uint32)(uint16)record->points[1];
+        points[3] = (sint16)(uint32)(uint16)record->points[3];
+        points[5] = (sint16)(uint32)(uint16)record->points[5];
+        if ((sint32)record->points[0] >= 320) {
+            offset = (uint32)(sint16)front_control_view.diagram_offset;
+            points[0] = (sint16)((uint32)(sint32)record->points[0] + offset);
+            points[2] = (sint16)((uint32)(uint16)record->points[2] + offset);
             x += offset;
-            points[4] = (sint16)(r_u16(record + 8u) + offset);
+            points[4] = (sint16)((uint32)(uint16)record->points[4] + offset);
         } else {
-            offset = (uint32)r_s16(0x8011327Au);
-            points[0] = (sint16)((uint32)r_s16(record) - offset);
-            points[2] = (sint16)(r_u16(record + 4u) - offset);
+            offset = (uint32)(sint16)front_control_view.diagram_offset;
+            points[0] = (sint16)((uint32)(sint32)record->points[0] - offset);
+            points[2] = (sint16)((uint32)(uint16)record->points[2] - offset);
             x -= offset;
-            points[4] = (sint16)(r_u16(record + 8u) - offset);
+            points[4] = (sint16)((uint32)(uint16)record->points[4] - offset);
         }
         front_draw_embossed_line(points + 2, 0xFF8080u, 1u);
         front_draw_embossed_line(points, 0xFF8080u, 1u);
-        front_draw_colored_text(r_u32(record + 12u), x, y, 0x808080u);
+        front_draw_colored_text_native(record->label, x, y, 0x808080u);
     }
 }
 
 void front_apply_control_preset(void)
 {
-    uint32 table;
+    const CONTROLLER_BINDINGS *table;
+    const CONTROLLER_BINDINGS *preset;
+    CONTROLLER_BINDINGS *bindings;
     uint32 type;
-    uint32 bindings;
-    uint32 destination;
-    uint32 preset;
-    uint32 source;
-    uint32 offset;
-    uint32 value;
+    uint32 index;
     FUNCTION_MARKER(0x800A2E28, "FRONT.OVL");
-    if (r_u32(0x800313C4u) != r_u32(0x80113230u))
+    bindings = controllers.active;
+    if (bindings != front_control_view.selected)
         return;
-    if (r_u8(0x8004EA28u) != 0u)
+    if (controllers.current[0].status != 0u)
         return;
-    type = r_u8(0x8004EA29u);
+    type = controllers.current[0].type;
     if (type == 0x41u)
-        table = 0x800BC81Cu;
+        table = digital_presets;
     else if (type == 0x53u)
-        table = 0x800BCA5Cu;
+        table = flight_stick_presets;
     else if (type == 0x73u)
-        table = 0x800BC93Cu;
+        table = dual_analog_presets;
     else
         return;
-    bindings = r_u32(0x800313C4u);
-    w_u16(bindings + 0x2Eu, r_u16(0x80113276u));
-    for (offset = 0u; offset < 30u; offset += 2u) {
-        preset = (uint32)r_s16(0x80113276u);
-        value = r_u16(table + preset * 48u + offset);
-        w_u16(bindings + offset, value);
-    }
-    for (offset = 0x1Eu; offset <= 0x2Au; offset += 4u) {
-        preset = (uint32)r_s16(0x80113276u);
-        source = table + preset * 48u + offset;
-        destination = offset == 0x1Eu ? bindings : r_u32(0x800313C4u);
-        value = r_u8(source);
-        w_u8(destination + offset, value);
+    XASSERT(bindings != NULL && front_control_view.preset < PAD_PRESET_COUNT);
+    bindings->preset = front_control_view.preset;
+    preset = &table[bindings->preset];
+    memcpy(bindings->mask, preset->mask, sizeof(bindings->mask));
+    for (index = 0; index < PAD_AXIS_COUNT; ++index)
+    {
+        bindings->axis[index].direction = preset->axis[index].direction;
     }
 }

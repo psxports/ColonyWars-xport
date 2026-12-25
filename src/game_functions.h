@@ -4,6 +4,33 @@
 #include "xport.h"
 #include "psx.h"
 #include "psx_spu.h"
+#include "psx_gpu.h"
+#include "video.h"
+#include "frame.h"
+#include "controller.h"
+#include "loading.h"
+#include "frontend.h"
+#include "random.h"
+#include "language.h"
+#include "cheats.h"
+#include "statistics.h"
+#include "campaign.h"
+#include "lighting.h"
+#include "resources.h"
+#include "models.h"
+#include "configuration.h"
+#include "camera.h"
+#include "primitives.h"
+#include "flashes.h"
+#include "game_font.h"
+#include "flight.h"
+#include "objects.h"
+#include "collision.h"
+#include "effects.h"
+#include "stream.h"
+#include "audio_settings.h"
+#include "sound.h"
+#include "fixed_math.h"
 
 void game_load_startup_save(void);
 int game_restore_startup_save(void);
@@ -11,7 +38,6 @@ sint32 game_autosave(void);
 sint32 game_autosave_options(void);
 sint32 game_frontend_route_screen(sint32 screen);
 void game_frontend_menu_ready(void);
-void game_wait_hangar_departure(void);
 
 #if defined(AP_WEB) && !defined(CW_EXTRACTED_XA)
 #error Web requires extracted XA streams
@@ -19,16 +45,15 @@ void game_wait_hangar_departure(void);
 
 #ifdef CW_EXTRACTED_XA
 sint32 game_stream_files_reset(void);
-sint32 game_stream_file_start(uint32 record);
+sint32 game_stream_file_start(STREAM_REQUEST *record);
 sint32 game_stream_file_ready(void);
 uint32 game_stream_file_remaining(void);
-void game_stream_file_advance(uint32 record);
+void game_stream_file_advance(STREAM_REQUEST *record);
 sint32 game_stream_package_base(const char *name, uint32 *sector);
 #endif
 
 /* Guest addresses remain integers at game boundaries */
-void front_build_model_bounds(uint32 model, uint32 bounds);
-uint32 front_create_model_object(sint32 model_index, uint32 x, uint32 y, uint32 z, uint32 type);
+void front_build_model_bounds(MODEL_RECORD *model, FRONT_MODEL_BOUNDS *bounds);
 uint32 front_init_model_lighting(void);
 uint32 front_init_model_preview(void);
 uint32 front_start_model_preview(void);
@@ -61,11 +86,8 @@ uint32 front_update_viewer_objects(void);
 uint32 front_draw_viewer_objects(void);
 uint32 front_draw_selected_mesh(void);
 uint32 front_draw_cached_text(uint32 identifier);
-void front_draw_text_native(const char *text, uint32 x, uint32 y, uint32 color, sint32 blend);
-void front_draw_wide_text_native(const char *text, uint32 x, uint32 y, uint32 color);
 void front_draw_ship_statistics(void);
 void front_draw_ship_details(void);
-void front_draw_colored_text_native(const char *text, uint32 x, uint32 y, uint32 color);
 void front_draw_distance_scales(void);
 void front_draw_viewer_backgrounds(void);
 void front_update_ship_view(void);
@@ -82,28 +104,9 @@ void front_draw_next_ship_arrow(uint32 x, uint32 y, uint32 active);
 void front_free_cached_text(void);
 uint32 front_close_ship_screen(void);
 void front_draw_control_segment(uint32 x, uint32 y, uint32 angle, uint32 trail);
-uint32 front_wide_text_width(uint32 text);
-void front_draw_single_page_text_native(const char *text, uint32 x, uint32 y, uint32 color);
-void front_scroll_text_left(uint32 panel);
-void front_scroll_text_right(uint32 panel);
-void front_scroll_text_reverse(uint32 panel);
-void front_reset_text_emphasis(void);
-uint32 front_text_width_without_brackets(uint32 text);
-uint32 front_scan_text_emphasis(uint32 text);
-void front_draw_justified_text(uint32 text, uint32 layout);
-uint32 front_draw_emphasized_text_native(uint32 text, uint32 *layout);
-uint32 front_draw_emphasized_text_clip_top_native(uint32 text, uint32 *layout, sint32 trim);
-uint32 front_draw_emphasized_text_clip_bottom_native(uint32 text, uint32 *layout, sint32 height);
-uint32 front_draw_emphasized_text(uint32 text, uint32 layout);
-uint32 front_draw_emphasized_text_clip_top(uint32 text, uint32 layout, sint32 trim);
-uint32 front_draw_emphasized_text_clip_bottom(uint32 text, uint32 layout, sint32 height);
-void front_parse_campaign_filename(uint32 text);
+void front_parse_campaign_filename(const char *text);
 void front_select_initial_campaign_file(void);
 void front_return_without_effects(void);
-void front_texture_cache_idle(void);
-void front_initialize_text_texture_cache(uint32 x, uint32 y, sint32 row_height);
-void front_render_text_texture_cache(void);
-void front_cache_text_texture(uint32 record);
 void front_screen_slide_idle(void);
 uint32 front_wait_event_bank_a(void);
 uint32 front_wait_event_bank_a_secondary(void);
@@ -122,13 +125,13 @@ uint32 front_create_card_file(const char *path, uint32 blocks);
 uint32 front_write_card_file(const uint8 *header, const char *path, const uint8 *data);
 uint32 front_read_card_file(uint32 port, uint32 slot, uint8 *data, sint32 capacity);
 uint32 front_write_card_blocks(uint32 port, const char *name, const uint8 *data, uint32 length);
-uint32 front_snapshot_basic_settings(uint32 destination);
+uint32 front_snapshot_basic_settings(void);
 uint32 front_prepare_card_monitor(void);
 uint32 front_update_card_monitor(void);
 void front_run_card_monitor(uint32 enabled);
 void front_apply_display_origin(void);
-void front_restore_settings(uint32 settings);
-uint32 front_store_vertical_adjustment(void);
+void front_restore_settings(const SETTINGS_RECORD *settings);
+uint32 front_select_language(void);
 void front_append_card_draw_mode(void);
 void front_draw_card_icon(uint32 port, uint32 slot, uint32 x, uint32 y, uint32 color, uint32 frame);
 void front_draw_card_icon_large(uint32 port, uint32 slot, uint32 x, uint32 y, uint32 color, uint32 frame);
@@ -138,9 +141,9 @@ void front_draw_card_menu(void);
 void front_update_card_selection(void);
 void front_initialize_load_selection(void);
 uint32 front_request_card_setup(void);
-uint32 front_initialize_character_picker(uint32 texture, const PSX_RECT *rectangle, uint32 characters);
+uint32 front_initialize_character_picker(uint32 texture, const PSX_RECT *rectangle, const char *characters);
 uint32 front_initialize_save_menu(void);
-uint32 front_load_selected_settings(uint32 destination);
+uint32 front_load_selected_settings(void);
 void front_update_load_confirmation(void);
 void front_draw_text_entry_frame(uint32 texture, const PSX_RECT *rectangle, uint32 color);
 void front_format_selected_card(void);
@@ -160,13 +163,13 @@ uint32 front_probe_selected_card_media(void);
 /* Pending original sector probe with unresolved buffer bytes */
 uint32 front_probe_card_sector(sint32 channel);
 void front_draw_embossed_line(const sint16 *points, uint32 color, uint32 depth);
-void front_assign_control_button_labels(uint32 diagram, uint32 buttons, uint32 action);
-void front_assign_control_axis_labels(uint32 diagram, uint32 mode, uint32 index);
-void front_prepare_control_diagram(uint32 diagram, uint32 bindings);
-void front_draw_control_diagram(uint32 diagram, uint32 bindings);
+void front_assign_control_button_labels(FRONT_CONTROL_GUIDE *diagram, uint32 buttons, uint32 action);
+void front_assign_control_axis_labels(FRONT_CONTROL_GUIDE *diagram, uint32 mode, uint32 index);
+void front_prepare_control_diagram(FRONT_CONTROL_GUIDE *diagram, const CONTROLLER_BINDINGS *bindings);
+void front_draw_control_diagram(FRONT_CONTROL_GUIDE *diagram, const CONTROLLER_BINDINGS *bindings);
 void front_apply_control_preset(void);
 /* Pending complete save owner at FRONT DD90, including DD98 */
-uint32 front_save_named_settings(uint32 name, uint32 port, uint32 data);
+uint32 front_save_named_settings(uint32 name, uint32 port);
 /* Pending complete display-mode bodies at FRONT A6F04 and A729C */
 void front_select_pal_display(void);
 void front_select_ntsc_display(void);
@@ -213,10 +216,6 @@ sint32 texture_decode_tim_native(uint32 source, TEX_INFO *info);
 
 void texture_load_status(void);
 void scene_present_fade(void);
-sint32 scene_stop_loading(void);
-void scene_free_resources(void);
-void scene_suspend_loading(void);
-uint32 scene_resume_loading(void);
 sint32 message_init(void);
 sint32 message_add(char *text, uint32 style, uint32 duration);
 sint32 palette_save_all(void);
@@ -225,28 +224,20 @@ uint32 palette_find_remap(uint32 code);
 sint32 mesh_find_face_pair(uint32 faces, sint32 count, uint32 first, uint32 second, sint32 skip);
 sint32 mesh_build_adjacency(uint32 mesh);
 uint32 mesh_import_primitives(uint32 source);
-sint32 vector_length_approx(sint32 x, sint32 y, sint32 z);
 sint32 triangle_max_edge(uint32 first, uint32 second, uint32 third);
 sint32 quad_max_edge(uint32 first, uint32 second, uint32 third, uint32 fourth);
 /* Pending shared SDK API, no game-local implementation */
 void mesh_render_fixed(uint32 mesh);
 void mesh_render_fixed_alternate(uint32 mesh);
-uint32 mesh_render_adaptive(uint32 mesh, uint32 mode);
-uint32 mesh_render_adaptive_alternate(uint32 mesh, uint32 mode);
+void mesh_render_adaptive(uint32 mesh, uint32 mode);
+void mesh_render_adaptive_alternate(uint32 mesh, uint32 mode);
 void mesh_render_adaptive_single(uint32 mesh);
-void render_emit_mesh_lit(uint32 mesh);
 void render_subdivide_triangle_medium(uint32 mesh, uint32 face);
 void render_subdivide_triangle_large(uint32 mesh, uint32 face);
 void render_subdivide_quad_medium(uint32 mesh, uint32 face);
 void render_subdivide_quad_large(uint32 mesh, uint32 face);
-void render_emit_mesh_overlay(uint32 mesh);
-uint32 render_emit_mesh_wire(uint32 mesh, uint32 color);
-uint32 render_emit_mesh_wire_front(uint32 mesh, uint32 color);
-void render_emit_mesh_depth(uint32 mesh);
 void object_draw_mesh(uint32 object);
-sint32 mesh_rebuild_normals(uint32 mesh);
 sint32 vector_normalize(VECTOR *source, VECTOR *destination);
-void texture_load_page(uint32 page, const char *name);
 sint32 texture_read_info(uint32 source, TEX_INFO *info);
 sint32 texture_upload(uint32 source, TEX_INFO *info, uint32 mode);
 sint32 heap_init(void);
@@ -257,19 +248,13 @@ void heap_free(uint32 address);
 void heap_report_failure(uint32 size);
 void diagnostic_report(uint32 code, intptr message, intptr detail);
 uint32 data_swap_endian(uint32 value);
-sint32 sound_set_mode(sint32 mode);
-sint32 sound_resume(void);
-uint32 sound_set_master(uint32 volume);
-sint32 sound_enable_sample(uint32 index);
-void sound_set_level(uint32 level);
-sint32 resource_clear_flags(void);
+sint32 campaign_clear_mission_flags(void);
 uint32 game_init_defaults(void);
 sint32 game_init_services(void);
 uint32 resource_load_file(const char *name);
 uint32 disc_load_file(const char *name);
 uint32 disc_load_named_file_back(const char *name);
 sint32 disc_check_lid(void);
-sint32 sound_stop_all(void);
 sint32 disc_read_sectors(const CdlLOC *position, uint32 sectors, uint32 destination);
 sint32 disc_read_error(void);
 sint32 disc_prompt(void);
@@ -296,7 +281,7 @@ void render_draw_complete(void);
 void render_check_lists(void);
 uint32 render_draw_centered_sprite(uint32 index, uint32 x, uint32 y);
 uint32 render_draw_line(uint32 x0, uint32 y0, uint32 x1, uint32 y1);
-uint32 render_draw_sprite(uint32 x, uint32 y, uint32 texture, uint32 palette, uint32 flags);
+uint32 render_draw_sprite(uint32 x, uint32 y, const ATLAS_ENTRY *texture, const ATLAS_ENTRY *palette, uint32 flags);
 void disc_set_event_result(uint32 result);
 uint32 disc_poll_event_result(void);
 uint32 disc_sector_position(uint32 sector, CdlLOC *position);
@@ -304,63 +289,29 @@ sint32 disc_read_pair(uint32 sector, uint32 destination);
 uint32 disc_count_files(uint32 sector, uint32 buffer);
 uint32 disc_build_file_table(uint32 sector, uint32 buffer);
 uint32 disc_build_directory_tables(uint32 records, uint32 buffer);
-void resource_init_index(void);
 void overlay_check_heap(void);
 sint32 overlay_run(sint32 (*entry)(void), uint32 allocation);
 uint32 overlay_load(const char *name, sint32 load_scene);
-sint32 level_load_callback(sint32 mode);
 char *resource_make_path(char *destination, const char *name);
-sint32 pad_init_config(void);
-sint32 sound_reset_voices(void);
-sint32 sound_load_samples(uint32 buffer);
-uint32 resource_load_into(const char *name, uint32 destination);
 /* Pending native-buffer ABI adapter for the same resource loader */
-uint32 resource_load_into_native(const char *name, void *destination, size_t capacity);
 uint32 vector_pack_xy(uint32 vector);
-uint32 mesh_extract_fragment(sint32 selected_count, uint32 selected_faces, uint32 source_mesh);
-uint32 mesh_build_bounds(uint32 mesh);
-sint32 mesh_load_fragments(uint32 chunk, uint32 output, uint32 source_mesh);
-sint32 sound_transfer_vag(uint32 data, uint32 second_data);
-sint32 sound_set_voice_volume(uint32 voice, uint32 volume);
-sint32 sound_update_voice(uint32 voice);
-sint32 sound_update_voice_mode1(uint32 voice);
-sint32 sound_update_voice_mode2(uint32 voice);
-sint32 sound_update_voice_mode3(uint32 voice);
-sint32 sound_update_voice_mode4(uint32 voice);
-uint32 sound_find_voice(void);
-sint32 input_append_rec(uint32 value);
-sint32 pad_scale_axis(sint32 center, sint32 dead_zone, sint32 limit, uint32 sample);
-sint32 sound_play_sample(uint32 sample);
-sint32 sound_play_sample_pitch(uint32 sample, uint32 pitch);
-sint32 sound_start_voice(sint32 sample, uint32 volume, sint32 left, sint32 right, uint32 pitch, uint32 flags);
 sint32 table_clear_column(uint32 column);
 sint32 table_fill_rows(uint32 first, sint32 end, uint32 value, uint32 column);
 sint32 table_max_rows(uint32 first, sint32 count, uint32 column);
 sint32 table_find_rows(sint32 count, sint32 height, sint32 column);
-uint32 stream_stop(void);
 sint32 disc_wait_stream(void);
-sint32 stream_init(void);
 sint32 game_init_options(void);
 uint32 render_alloc_buffers(void);
 void render_free_buffers(void);
-sint32 font_init(void);
 sint32 matrix_set_identity(uint32 matrix);
 sint32 matrix_set_identity_native(MATRIX *matrix);
 void resource_free_bundle(uint32 bundle);
 sint32 render_reset(void);
-uint32 resource_file_size(const char *name);
 uint32 resource_load_front(const char *name);
-uint32 disc_file_size(const char *name);
 sint32 video_init_front(void);
-uint32 resource_find_entry(const char *name);
-sint32 resource_exists(const char *name);
-uint32 pad_set_axis(sint32 axis, sint32 value, uint32 pad);
 sint32 table_column_empty(uint32 column);
 uint32 tex_alloc_region(sint32 width, sint32 height);
 sint32 tex_reset_regions(void);
-sint32 pad_update(uint32 pad);
-sint32 pad_update_replay(uint32 pad);
-uint32 input_next_rec(sint32 cancel);
 MATRIX *matrix_rotate_x(MATRIX *destination, MATRIX *source, uint32 angle);
 MATRIX *matrix_rotate_y(MATRIX *destination, MATRIX *source, uint32 angle);
 MATRIX *matrix_rotate_z(MATRIX *destination, MATRIX *source, uint32 angle);
@@ -370,35 +321,13 @@ uint32 render_set_width(uint32 width);
 uint32 render_set_clear_color(uint32 red, uint32 green, uint32 blue);
 void render_present_frame(void);
 uint32 render_swap_buffers(void);
-sint32 sound_init_loops(void);
-sint32 sound_stop_loops(void);
-sint32 sound_stop_voice(uint32 voice);
-uint32 model_load_bundle(uint32 name, uint32 type, uint32 flags);
-void camera_reset_follow(void);
-void camera_set_target(uint32 object);
-uint32 camera_set_follow_distance(uint32 distance, uint32 smooth);
-uint32 camera_set_position(uint32 vector);
-uint32 camera_set_position_native(const VECTOR *vector);
-uint32 object_init(uint32 object);
 sint32 render_set_semi_trans(sint32 mode);
 void render_init_lights(void);
-uint32 scene_start_hangar(void);
-uint32 scene_start_stars(void);
 void gte_save_data(uint32 destination);
 void gte_restore_data(uint32 source);
-void scene_hangar_frame(void);
-void scene_stars_frame(void);
 void scene_status_disabled(void);
-void scene_hangar_draw(void);
-uint32 scene_hangar_update(void);
-uint32 camera_enable_flag20(void);
-void camera_set_up(uint32 x, uint32 y, uint32 z);
-void sound_set_voice_pitch(uint32 voice, uint32 pitch);
-uint32 scene_stars_draw(void);
 uint32 render_insert_primitive(sint32 depth, uint32 packet);
-void scene_stars_update(void);
 uint32 render_init_view(uint32 width, uint32 height, uint32 distance);
-sint32 sound_reserve_voice(sint32 sample, uint32 volume, sint32 left, sint32 right, uint32 pitch, uint32 flags);
 uint32 light_set_color(uint32 light, uint32 red, uint32 green, uint32 blue);
 uint32 light_set_direction(uint32 light, uint32 x, uint32 y, uint32 z);
 
@@ -406,9 +335,7 @@ uint32 render_set_blend_mode(uint32 blend, sint32 depth);
 
 sint32 texture_upload_at(uint32 source, sint16 x, sint16 y, sint16 clut_x, sint16 clut_y);
 
-sint32 math_scale_cos(uint32 scale, uint32 angle);
 
-sint32 math_scale_sin(uint32 scale, uint32 angle);
 
 uint32 light_set_angles(sint32 index, uint32 red, uint32 green, uint32 blue, uint32 azimuth, uint32 elevation);
 
@@ -422,60 +349,33 @@ uint32 light_set_scaled_color(uint32 index, uint32 red, uint32 green, uint32 blu
 
 void render_set_fog_far(sint32 distance, sint32 projection);
 
-uint32 camera_build_axes(VECTOR *forward_input, VECTOR *up_input);
 
-uint32 camera_follow_target(void);
-uint32 camera_apply_vertical_scale(void);
 
-uint32 object_list_prepend(uint32 object, uint32 list);
 
-uint32 object_list_remove(uint32 object, uint32 list);
 
-uint32 object_link_chain(uint32 object);
 
-uint32 object_unlink_chain(uint32 object);
 
-uint32 camera_update_modes(void);
 
-uint32 object_allocate(uint32 list);
 
-uint32 object_flush_removed(void);
 
-sint32 sound_init_heap(void);
 
-uint32 sound_init(uint32 mode);
 
-sint32 sound_mute_voices(void);
 
-sint32 sound_restore_voices(void);
 
-void sound_tick(void);
 
-sint32 sound_start_voice_at(sint32 sample, uint32 volume, sint32 left, sint32 right, uint32 pitch, uint32 flags, uint32 voice);
 
-void sound_init_level(uint32 variant, uint32 level);
 
-sint32 sound_offset_to_pan(sint32 offset);
 
-sint32 sound_play_at_listener(uint32 position, uint32 sample, uint32 unused, uint32 listener);
 
-sint32 sound_play_at_camera(uint32 position, uint32 sample, uint32 pitch);
 
-sint32 sound_play_distant_at_camera(uint32 position, uint32 sample, uint32 pitch);
 
-sint32 sound_play_quiet_at_listener(uint32 position, uint32 sample, uint32 unused, uint32 listener);
 
-sint32 sound_play_sample_full(uint32 sample);
 
 uint32 resource_load_sector_index(const char *index_name, const char *data_name);
 
-uint32 stream_clear_queue(void);
 
-sint32 stream_enqueue(uint32 asset, uint32 value, const char *text);
 
-uint32 stream_request(uint32 asset, sint32 priority, uint32 value, const char *text);
 
-uint32 stream_request_segments(uint32 position, uint32 sectors, uint32 asset, uint32 segments, sint32 priority, uint32 value, const char *text);
 
 sint32 disc_draw_notice(uint32 image);
 
@@ -484,37 +384,26 @@ sint32 disc_draw_notice(uint32 image);
 sint32 disc_set_filter(uint32 channel);
 sint32 disc_start_stream(uint32 position, sint32 mode);
 
-sint32 pad_initialize(void);
 
 void object_check_model_address(uint32 object);
 
-sint32 angle_cosine(uint32 angle);
-sint32 angle_sine(uint32 angle);
-sint32 matrix_from_trigonometry(uint32 matrix, uint32 sx, uint32 cx, uint32 sy, uint32 cy, uint32 sz, uint32 cz);
-sint32 matrix_from_angles(uint32 matrix, uint32 transform);
+sint32 matrix_from_trigonometry(MATRIX *matrix, uint32 sx, uint32 cx, uint32 sy, uint32 cy, uint32 sz, uint32 cz);
+sint32 matrix_from_angles(MATRIX *matrix, uint32 transform);
 
-sint32 matrix_shift(uint32 source, uint32 destination, uint32 shift);
-sint32 matrix_shift_native(const MATRIX *source, MATRIX *destination, uint32 shift);
+sint32 matrix_shift(const MATRIX *source, MATRIX *destination, uint32 shift);
 uint32 matrix_rotate_x_before(uint32 destination, uint32 source, uint32 angle);
-uint32 matrix_rotate_y_before(uint32 destination, uint32 source, uint32 angle);
 uint32 matrix_rotate_z_before(uint32 destination, uint32 source, uint32 angle);
-uint32 matrix_apply_vector(uint32 destination, uint32 matrix, uint32 vector);
+uint32 matrix_apply_vector(uint32 destination, MATRIX *matrix, VECTOR *vector);
 
-uint32 camera_from_transform(uint32 transform);
-uint32 camera_from_direction(uint32 object);
 
-uint32 camera_look_at_object_point(uint32 object);
 
 uint32 matrix_copy_rotation(uint32 destination, uint32 source);
-sint32 vector_subtract_native(VECTOR *first, VECTOR *second, VECTOR *output);
-sint32 vector_dot_native(VECTOR *first, VECTOR *second);
 sint32 vector_magnitude(uint32 vector);
 sint32 vector_make_unit(uint32 source, uint32 destination);
-sint32 vector_project_native(VECTOR *first, VECTOR *axis, VECTOR *output);
 sint32 matrix_orthonormalize(uint32 matrix);
 
+void matrix_normalize_rotation(MATRIX *rotation);
 void matrix_normalize(uint32 matrix, uint32 technique);
-sint32 angle_atan2(sint32 y, sint32 x);
 sint32 object_angles_from_basis(uint32 object, uint32 basis);
 uint32 object_camera_relative(uint32 object, uint32 destination, uint32 unused, uint32 reference);
 sint32 object_select_model(uint32 object, sint32 distance);
@@ -522,7 +411,7 @@ sint32 object_select_model(uint32 object, sint32 distance);
 sint32 object_draw_transformed(uint32 object);
 
 sint32 object_basis_from_vectors(VECTOR *forward, VECTOR *up, uint32 object);
-sint32 matrix_basis_from_vectors(VECTOR *forward, VECTOR *up, uint32 matrix);
+sint32 matrix_basis_from_vectors(VECTOR *forward, VECTOR *up, MATRIX *matrix);
 sint32 integer_sign(sint32 value);
 sint32 integer_shift_away(sint32 value, uint32 shift);
 sint32 random_between(sint32 first, sint32 second);
@@ -530,24 +419,11 @@ sint32 square_root_refined(sint32 value);
 
 sint32 random_signed_between(sint32 first, sint32 second);
 
-void font_emit_packets(uint32 ordering_table, const char *text, uint32 position, uint32 palette);
-uint32 font_draw(const char *text, uint32 x, uint32 y);
-sint32 font_center_x(const char *text);
-uint32 font_draw_current(const char *text);
-uint32 font_draw_centered(const char *text, uint32 y);
-uint32 font_draw_integer(sint32 value);
 
-uint32 font_draw_outline(const char *text, uint32 x, uint32 y, uint32 radius);
-uint32 font_draw_centered_outline(const char *text, uint32 y, sint32 radius);
 
-sint32 font_draw_justified(const char *text, uint32 layout);
-sint32 font_draw_justified_native(const char *text, uint32 layout[6]);
 
-void mesh_project_vertices(uint32 vertices, uint32 screen, uint32 depth, sint32 count);
+void mesh_project_vertices(uint32 vertices, sint32 *screen, uint16 *depth, sint32 count);
 
-sint32 render_test_textured_triangle(uint32 output, uint32 depths, uint32 screen, uint32 face, uint32 short_layout);
-uint32 render_emit_gouraud_triangle(uint32 face, uint32 normals, uint32 ordering_table, uint32 arena);
-sint32 string_table_find(const char *text, uint32 table);
 sint32 string_to_integer(const char *text);
 sint32 video_clear_vram(uint32 left, uint32 right);
 
@@ -578,28 +454,12 @@ uint32 system_spu_write(const void *source, uint32 bytes);
 sint32 system_set_video_mode(sint32 mode);
 sint32 system_get_video_mode(void);
 
-uint32 render_emit_textured_gouraud_triangle(uint32 face, uint32 normals, uint32 ordering_table, uint32 arena, uint32 shade_flags, uint32 primitive_code);
 
-sint32 render_test_textured_quad(uint32 output, uint32 depths, uint32 screen, uint32 face, uint32 *fourth_xy, uint32 short_layout);
-uint32 render_emit_textured_gouraud_quad(uint32 face, uint32 normals, uint32 ordering_table, uint32 arena, uint32 shade_flags, uint32 primitive_code, uint32 fourth_xy);
-uint32 render_emit_gouraud_quad(uint32 face, uint32 normals, uint32 ordering_table, uint32 arena, uint32 fourth_xy);
 
-sint32 render_test_flat_quad(uint32 output, uint32 depths, uint32 screen, uint32 face, uint32 *fourth_xy, uint32 short_layout);
 
-sint32 render_test_flat_triangle(uint32 output, uint32 depths, uint32 screen, uint32 face, uint32 short_layout);
-uint32 render_emit_textured_flat_triangle(uint32 face, uint32 normals, uint32 ordering_table, uint32 arena, uint32 shade_flags, uint32 primitive_code);
-uint32 render_emit_textured_flat_quad(uint32 face, uint32 normals, uint32 ordering_table, uint32 arena, uint32 shade_flags, uint32 primitive_code, uint32 fourth_xy);
-uint32 render_emit_flat_triangle(uint32 face, uint32 normals, uint32 ordering_table, uint32 arena);
-uint32 render_emit_flat_quad(uint32 face, uint32 normals, uint32 ordering_table, uint32 arena, uint32 fourth_xy);
 void scene_clear_transition(void);
 void system_card_start(void);
-sint32 sound_set_voice_left(uint32 voice, uint32 level);
-sint32 sound_set_voice_right(uint32 voice, uint32 level);
-sint32 sound_select_mode(uint32 mode);
 uint32 texture_place_info(TEX_INFO *info, uint32 mode);
-uint32 camera_dispatch(void);
-uint32 stream_request_position(uint32 position, uint32 sectors, uint32 asset);
-sint32 stream_enqueue_segments(uint32 position, uint32 sectors, uint32 asset, uint32 segments, uint32 value, const char *text);
 uint32 system_get_odd_field(void);
 uint32 render_ellipse_fan(uint32 x, uint32 y, uint32 radius, uint32 color, uint32 depth);
 uint32 render_set_full_height(uint32 width);
@@ -607,11 +467,8 @@ uint32 render_set_reduced_height(uint32 width);
 uint32 light_scale_scene(uint32 scale);
 uint32 object_extract_angles(uint32 destination, uint32 object);
 uint32 render_submit_frame(void);
-uint32 stream_update(void);
-uint32 object_update_all(void);
 uint32 object_draw_visible(uint32 object);
 void object_draw_primitives(uint32 object);
-void render_emit_mesh_primitives(uint32 mesh);
 sint32 system_set_graph_reverse(sint32 reverse);
 sint32 system_set_graph_queue(sint32 enabled);
 uint32 system_stop_callbacks(void);
@@ -626,8 +483,6 @@ uint32 game_entry(void);
 /* Original 8005B8E8 guarded initializer differs from 8005B960 */
 /* Original overlay entrypoints outside the frozen main-image selection */
 sint32 disc_file_open(char *name);
-sint32 sound_free_sample(uint32 sample);
-void sound_shutdown(void);
 uint32 system_spu_read_blocks(void *destination, uint32 address_units, uint32 blocks);
 /* Original SDK patch dependencies pending native owner integration */
 void system_card_restore_patch(void);
@@ -645,27 +500,8 @@ uint32 disc_file_start_sector(uint32 handle);
 sint32 disc_name_matches(uint32 name, uint32 candidate);
 uint32 disc_file_close(uint32 handle);
 
-void draw_set_color_rgb(uint32 red, uint32 green, uint32 blue);
-sint32 draw_set_color_packed(sint32 color);
-uint32 camera_set_target_pair(uint32 object, uint32 reference);
-uint32 camera_set_offset(uint32 vector, uint32 first_parameter, uint32 second_parameter);
-uint32 camera_set_look_at_object_offset(uint32 object, uint32 vector);
-uint32 camera_set_look_at_point(uint32 vector);
-uint32 camera_set_look_at_object(uint32 object);
 
-uint32 camera_apply_translation(uint32 vector);
-uint32 camera_apply_translation_native(const VECTOR *vector);
-uint32 camera_request_snap(void);
-uint32 object_lookup(uint32 identifier);
-uint32 object_initialize_pool(void);
-uint32 object_advance_counter_twice(uint32 object);
-uint32 object_advance_counter_pair(uint32 object);
-void object_noop_first(void);
-void object_noop_second(void);
-void sound_disable_sample(uint32 index);
 
-uint32 stream_reset_all_queues(void);
-uint32 stream_cancel_current(void);
 uint32 heap_coalesce_largest(void);
 void render_set_near_depth(uint32 depth);
 void render_set_far_depth(uint32 depth);
@@ -676,9 +512,6 @@ sint32 vector_dot_s16_s32_raw(uint32 first, uint32 second);
 sint32 vector_dot_s16_s32_native(uint32 first, const VECTOR *second);
 
 sint32 scalar_abs_wrap(sint32 value);
-sint32 vector_length_approx2(sint32 first, sint32 second);
-sint32 text_measure_width(uint32 text);
-sint32 text_measure_width_without_brackets(uint32 text);
 void config_noop(void);
 uint32 config_read_line(uint32 source, uint32 destination);
 uint32 config_split_arguments(uint32 line, uint32 *arguments);
@@ -694,76 +527,68 @@ void front_clear_vram_regions(uint32 mode);
 
 uint32 front_initialize_video(void);
 void front_decode_still(uint32 *bitstream, const PSX_RECT *input, uint32 format);
-uint32 front_reset_settings(void);
-uint32 front_snapshot_settings(uint32 destination);
-uint32 front_encode_settings_code(uint32 settings);
-void front_pack_settings_bits(uint32 settings);
-void front_xor_bytes(uint32 bytes, uint32 length, uint32 command);
+void campaign_reset(void);
+void front_snapshot_settings(void);
+void front_encode_settings_code(const SETTINGS_RECORD *settings);
+void front_pack_settings_bits(const SETTINGS_RECORD *settings);
+void front_xor_bytes(uint8 *bytes, uint32 length, uint32 command);
 uint32 front_settings_code_character(uint32 code);
 uint32 front_decode_settings_code(const char *code);
 uint32 front_settings_code_value(uint32 character);
-uint32 front_validate_settings_bits(uint32 bits);
+uint32 front_validate_settings_bits(const uint32 *bits);
 sint32 front_find_named_code(const char *code);
-uint32 front_apply_settings_code(void);
+uint32 campaign_apply_code(void);
 uint32 front_open_card_events(void);
 uint32 front_close_card_events(void);
 uint32 front_initialize_card(void);
 uint32 front_shutdown_card(void);
 uint32 _bu_init(void);
 sint32 front_run(void);
-uint32 front_initialize_character_map(void);
-uint32 front_reset_code_text(void);
+void front_reset_code_text(void);
 void front_menu_loop(void);
-sint32 front_character_glyph(uint32 character);
-void front_free_text_panel(uint32 panel);
-uint32 front_create_text_panel(const PSX_RECT *rectangle, uint32 style, uint32 color);
+void front_free_text_panel(FRONT_TEXT_PANEL *panel);
+FRONT_TEXT_PANEL *front_create_text_panel(const PSX_RECT *rectangle, uint32 style, uint32 color);
 void front_intro(void);
 void front_initialize_display(void);
-uint32 front_initialize_screens(void);
-uint32 front_initialize_layers(void);
+void front_initialize_screens(void);
+void front_initialize_layers(void);
 uint32 front_configure_layer(uint32 layer, uint32 mode, uint32 value);
 void front_initialize_render_buffers(uint32 entries, uint32 capacity);
 void front_configure_background(uint32 first, uint32 second);
 void front_initialize_background(void);
 void front_select_screen(sint32 screen);
-void front_free_screen_list(uint32 list);
+void front_free_screen_list(FRONT_LINK *list);
 uint32 front_swap_render_buffers(void);
 void front_update_screen(void);
 void front_render_begin(void);
-uint32 front_text_width(uint32 text);
-uint32 front_text_width_native(const char *text);
 void front_draw_sprite(uint32 texture, uint32 x, uint32 y, uint32 color);
 void front_vsync(void);
 uint32 front_load_screen_action(sint32 screen);
-uint32 front_descriptor_enter(uint32 descriptor);
-uint32 front_descriptor_idle(uint32 descriptor);
-uint32 front_descriptor_update(uint32 descriptor);
-uint32 front_descriptor_leave(uint32 descriptor);
-uint32 front_descriptor_skip(uint32 descriptor);
-uint32 front_descriptor_strings(uint32 descriptor);
-uint32 front_descriptor_actions(uint32 descriptor);
-uint32 front_descriptor_sprite(uint32 descriptor);
-uint32 front_descriptor_highlight_sprite(uint32 descriptor);
-uint32 front_descriptor_string(uint32 descriptor);
-uint32 front_descriptor_highlight_string(uint32 descriptor);
-uint32 front_descriptor_button(uint32 descriptor);
-uint32 front_descriptor_highlight_button(uint32 descriptor);
-uint32 front_descriptor_rectangle(uint32 descriptor);
-uint32 front_descriptor_highlight_rectangle(uint32 descriptor);
-uint32 front_descriptor_begin_pane(uint32 descriptor);
-uint32 front_descriptor_end_pane(uint32 descriptor);
-uint32 front_descriptor_font(uint32 descriptor);
-void front_append_screen_link(uint32 type, uint32 link);
-void front_draw_wide_text(uint32 text, uint32 x, uint32 y, uint32 color);
-void front_draw_sprite_node(uint32 node);
-void front_draw_button_node(uint32 node);
-void front_draw_rectangle_node(uint32 node);
-void front_draw_string_node(uint32 node);
-sint32 front_wide_character_glyph(uint32 character);
-void front_draw_text_panel(uint32 panel);
+const FRONT_DESCRIPTOR *front_descriptor_enter(const FRONT_DESCRIPTOR *descriptor);
+const FRONT_DESCRIPTOR *front_descriptor_idle(const FRONT_DESCRIPTOR *descriptor);
+const FRONT_DESCRIPTOR *front_descriptor_update(const FRONT_DESCRIPTOR *descriptor);
+const FRONT_DESCRIPTOR *front_descriptor_leave(const FRONT_DESCRIPTOR *descriptor);
+const FRONT_DESCRIPTOR *front_descriptor_skip(const FRONT_DESCRIPTOR *descriptor);
+const FRONT_DESCRIPTOR *front_descriptor_strings(const FRONT_DESCRIPTOR *descriptor);
+const FRONT_DESCRIPTOR *front_descriptor_actions(const FRONT_DESCRIPTOR *descriptor);
+const FRONT_DESCRIPTOR *front_descriptor_sprite(const FRONT_DESCRIPTOR *descriptor);
+const FRONT_DESCRIPTOR *front_descriptor_highlight_sprite(const FRONT_DESCRIPTOR *descriptor);
+const FRONT_DESCRIPTOR *front_descriptor_string(const FRONT_DESCRIPTOR *descriptor);
+const FRONT_DESCRIPTOR *front_descriptor_highlight_string(const FRONT_DESCRIPTOR *descriptor);
+const FRONT_DESCRIPTOR *front_descriptor_button(const FRONT_DESCRIPTOR *descriptor);
+const FRONT_DESCRIPTOR *front_descriptor_highlight_button(const FRONT_DESCRIPTOR *descriptor);
+const FRONT_DESCRIPTOR *front_descriptor_rectangle(const FRONT_DESCRIPTOR *descriptor);
+const FRONT_DESCRIPTOR *front_descriptor_highlight_rectangle(const FRONT_DESCRIPTOR *descriptor);
+const FRONT_DESCRIPTOR *front_descriptor_begin_pane(const FRONT_DESCRIPTOR *descriptor);
+const FRONT_DESCRIPTOR *front_descriptor_end_pane(const FRONT_DESCRIPTOR *descriptor);
+const FRONT_DESCRIPTOR *front_descriptor_font(const FRONT_DESCRIPTOR *descriptor);
+void front_append_screen_link(uint32 type, FRONT_LINK *link);
+void front_draw_sprite_node(FRONT_LINK *node);
+void front_draw_button_node(FRONT_LINK *node);
+void front_draw_rectangle_node(FRONT_LINK *node);
+void front_draw_string_node(FRONT_LINK *node);
 void front_update_connection_label(void);
-void front_draw_colored_text(uint32 text, uint32 x, uint32 y, uint32 color);
-void front_draw_screen_list(uint32 list);
+void front_draw_screen_list(FRONT_LINK *list);
 void front_draw_background(void);
 sint32 front_next_screen(void);
 void front_play_intro_from_menu(void);
@@ -775,22 +600,19 @@ sint32 front_allocate_render_buffer(uint32 buffer, uint32 capacity);
 void front_free_render_buffer(uint32 buffer);
 void front_draw_surface_sprite(uint32 sprite);
 void front_set_surface_texture_page(void);
-uint32 front_screen_bounds(uint32 screen, PSX_RECT *bounds);
-uint32 front_allocate_screen_state(uint32 screen);
-uint32 front_initialize_screen_slide(uint32 screen);
-void front_push_text_line(uint32 panel, uint32 text);
-void front_update_screen_slide(uint32 screen);
-void front_free_screen_slide(uint32 screen);
-uint32 front_initialize_string_fade(uint32 screen);
-void front_update_string_fade(uint32 screen);
-void front_free_string_fade(uint32 screen);
+uint32 front_screen_bounds(FRONT_LINK *screen, PSX_RECT *bounds);
+uint32 front_allocate_screen_state(FRONT_LINK *screen);
+uint32 front_initialize_screen_slide(FRONT_LINK *screen);
+void front_push_text_line(FRONT_TEXT_PANEL *panel, char *text);
+void front_update_screen_slide(FRONT_LINK *screen);
+void front_free_screen_slide(FRONT_LINK *screen);
+uint32 front_initialize_string_fade(FRONT_LINK *screen);
+void front_update_string_fade(FRONT_LINK *screen);
+void front_free_string_fade(FRONT_LINK *screen);
 void front_prepare_card_icons(void);
 void front_set_card_texture_layout(uint32 x, uint32 y, uint32 clut_x, uint32 clut_y);
 void front_upload_card_icon(uint32 port, uint32 slot);
 void front_clear_menu_transition(void);
-void front_initialize_glyph_widths(void);
-void front_draw_text_clip_top(uint32 text, uint32 x, uint32 y, uint32 color, uint32 trim);
-void front_draw_text_clip_bottom(uint32 text, uint32 x, uint32 y, uint32 color, uint32 height);
 uint32 front_configure_background_light(uint32 layer, uint32 x, uint32 y, uint32 color, uint32 falloff);
 void front_store_screen_action(sint32 screen, sint32 action);
 void front_present_still(uint32 *bitstream, uint32 format);
@@ -802,13 +624,12 @@ void front_show_still_eac00(void);
 void front_noop_b838(void);
 void front_noop_b840(void);
 uint32 front_reset_action_word(void);
-uint32 front_find_pane(sint32 action);
+FRONT_LINK *front_find_pane(sint32 action);
 uint32 front_update_menu_frame(void);
 void front_noop_f37c(void);
 uint32 front_leave_menu(void);
-sint32 front_list_files(const char *suffix, uint32 *files, sint32 capacity);
 uint32 front_replace_text_byte(uint32 text, uint32 from, uint32 to);
-void front_uppercase_text(uint32 text);
+void front_uppercase_text(char *text);
 
 void front_select_control_viewer_device(void);
 uint32 front_update_control_viewer_objects(void);
@@ -824,13 +645,9 @@ void front_release_control_viewer(void);
 void front_initialize_control_axis_calibration(void);
 void front_update_control_axis_calibration(void);
 void front_apply_control_axis_calibration(void);
-uint32 front_prepare_control_axis_marker(uint32 marker, uint32 index);
-uint32 front_prepare_control_axis_marker_native(uint8 *marker, uint32 index);
 void front_draw_control_axis_mode(void);
 void front_draw_centered_control_label(uint32 y, uint32 index, uint32 color);
 uint32 front_control_calibration_buttons(void);
-void front_draw_control_axis_marker(uint32 marker, uint32 phase);
-void front_draw_control_axis_marker_native(const uint8 *marker, uint32 phase);
 void front_commit_control_axis_calibration(void);
 uint32 front_retain_control_viewer(void);
 void front_reset_mission_briefing(void);
@@ -854,7 +671,6 @@ void front_initialize_display_confirmation(void);
 void front_restore_display_options(void);
 void front_initialize_sound_options_menu(void);
 void front_request_options_audio(void);
-void front_draw_justified_text_native(const char *text, const uint32 *layout);
 void front_update_display_confirmation(void);
 void front_update_sound_options_menu(void);
 void front_draw_volume_bar(uint32 texture, const PSX_RECT *rectangle, uint32 color, sint32 progress);
@@ -888,8 +704,8 @@ void front_draw_preview_primitives(uint32 object);
 uint32 front_create_preview_camera(void);
 sint32 front_find_celestial_name(const char *name);
 void front_initialize_celestial_overview(void);
-uint32 front_index_celestial_systems(void);
-uint32 front_load_celestial_systems(void);
+const FRONT_CELESTIAL_RECORD *front_index_celestial_systems(void);
+const FRONT_CELESTIAL_RECORD *front_load_celestial_systems(void);
 uint32 front_finish_selected_body_view(void);
 uint32 front_play_system_audio_first(void);
 uint32 front_play_system_audio_second(void);
@@ -900,15 +716,15 @@ uint32 front_play_body_audio_third(void);
 uint32 front_stop_system_audio(void);
 void front_initialize_system_database(void);
 void front_initialize_bar_transitions(uint32 duration);
-void front_reset_bar_transition(uint32 bar, uint32 target);
-uint32 front_start_bar_transition(uint32 bar, uint32 target);
+void front_reset_bar_transition(FRONT_BAR *bar, uint32 target);
+uint32 front_start_bar_transition(FRONT_BAR *bar, uint32 target);
 uint32 front_append_bar_transition(uint32 target, const uint8 *color);
 uint32 front_prepare_bar_scale(void);
 sint32 front_bar_transition_extent(void);
 void front_update_bar_scale(void);
 void front_draw_bar_transition_labels(uint32 index);
 uint32 front_update_bar_transition(uint32 index);
-void front_draw_bar_transitions(uint32 list);
+void front_draw_bar_transitions(FRONT_BAR_CHART *list);
 void front_initialize_ranking_statistics(void);
 uint32 front_campaign_rank(void);
 void front_initialize_rank_models(uint32 rank);
@@ -924,11 +740,11 @@ void front_select_database_mission(void);
 void front_initialize_database_mission_list(void);
 void front_draw_database_mission_list(void);
 void front_database_mission_idle(void);
-void front_link_campaign_node(uint32 node);
+void front_link_campaign_node(FRONT_MAP_NODE *node);
 uint32 front_request_complete_campaign_map(void);
 uint32 front_initialize_campaign_map(void);
 void front_draw_campaign_map(void);
-uint32 front_select_campaign_mission(void);
+void front_select_campaign_mission(void);
 void front_finish_campaign_map(void);
 void front_play_selected_campaign_movie(void);
 uint32 front_save_campaign_selection(void);
@@ -938,10 +754,7 @@ void front_free_mission_results(void);
 uint32 game_copy_player_view_transform(void);
 uint32 game_draw_player_view(void);
 void game_free_player_view(void);
-uint32 game_mark_object_for_removal(uint32 object);
 uint32 game_initialize_player_objects(void);
-uint32 game_create_object(uint32 model, uint32 x, uint32 y, uint32 z, uint32 kind);
-uint32 game_update_object_removal(uint32 object);
 void game_update_player(uint32 object);
 void game_dispatch_destruction_shape(uint32 object);
 void game_update_player_control_mode(void);
@@ -958,7 +771,6 @@ void game_update_player_control_mode_2(void);
 void game_update_player_control_mode_3(void);
 void game_update_player_control_mode_4(void);
 void game_update_player_control_mode_5(void);
-void game_update_exit_request(void);
 VECTOR *game_apply_transposed_matrix_native(const MATRIX *matrix, VECTOR *input, VECTOR *output);
 void game_attach_object_trail(uint32 object, uint32 type);
 void game_process_camera_vector(uint32 position, uint32 parameter);
@@ -973,9 +785,9 @@ uint32 game_get_object_forward(uint32 object, uint32 destination);
 VECTOR *game_apply_transposed_short_matrix_native(const MATRIX *matrix, SVECTOR *input, VECTOR *output);
 uint32 game_position_at_object_offset(uint32 object, uint32 offset, uint32 destination);
 void game_emit_weapon_profile_16(void);
-uint32 game_create_profile_16_effect(uint32 owner, uint32 target, uint32 offset);
-uint32 game_create_profile_effect(uint32 owner, uint32 target, uint32 offset, uint32 profile);
-uint32 game_create_profile_effect_native(uint32 owner, uint32 target, SVECTOR *offset, uint32 profile);
+EFFECT *game_create_profile_16_effect(uint32 owner, uint32 target, uint32 offset);
+EFFECT *game_create_profile_effect(uint32 owner, uint32 target, uint32 offset, const SHOT_PROFILE *profile);
+EFFECT *game_create_profile_effect_native(uint32 owner, uint32 target, SVECTOR *offset, const SHOT_PROFILE *profile);
 void game_split_projectile(uint32 projectile);
 void game_update_homing_projectile(uint32 projectile);
 void game_update_speed_gated_projectile(uint32 projectile);
@@ -991,24 +803,21 @@ uint32 game_create_view_controller(void);
 uint32 game_cycle_view_mode(void);
 void game_draw_screen_flash(void);
 void game_update_view_controller(uint32 object);
-uint32 game_poll_frame_input(void);
 void game_initialize_weapon_defaults(void);
 sint32 game_measure_mesh_radius(uint32 mesh);
-void game_measure_model_axis_bounds(uint32 model);
-void game_initialize_model_bounds(uint32 model);
+void game_measure_model_axis_bounds(MODEL_RECORD *model);
+void game_initialize_model_bounds(MODEL_RECORD *model);
 uint32 game_relocate_tmd_meshes(uint32 data);
 void game_set_mesh_flat_colors(uint32 mesh, uint32 red, uint32 green, uint32 blue);
 uint32 game_load_tmd_model(const char *name);
 uint32 game_load_resource_bundle(const char *name);
 uint32 game_import_resource_bundle(uint32 data, uint32 first);
 uint32 game_copy_tmd_meshes(uint32 source, uint32 destination, sint32 size);
-uint32 game_relocate_collision_data(uint32 data);
 uint32 game_relocate_tmd_texture(uint32 model, const TEX_INFO *info, uint32 texture_index);
 void game_bind_model_name(uint32 name, uint32 first);
 uint32 game_find_model_name(uint32 name);
 uint32 game_uppercase_text(char *text);
-uint32 game_get_variable_address(uint32 name);
-uint32 game_initialize_model_name_cursor(void);
+void game_initialize_model_name_cursor(void);
 sint32 game_config_set_condition(const uint32 *arguments, uint32 first);
 void game_config_load_tmd(const uint32 *arguments, uint32 first);
 void game_load_bound_bundle(uint32 name);
@@ -1034,14 +843,14 @@ void game_stop_scene_voices(void);
 void game_free_scene_models(void);
 void game_shutdown_scene(void);
 void game_emit_drifting_particles(sint32 count, uint32 x, uint32 y, uint32 z);
-void game_update_line_effects(uint32 effect);
-void game_update_particle_effects(uint32 effect);
+void game_update_line_effects(EFFECT *effect);
+void game_update_particle_effects(EFFECT *effect);
 uint32 game_emit_vector_effect_at_native(const VECTOR *position, VECTOR *direction, uint32 color, uint32 size);
-void game_draw_camera_effects(uint32 effect);
+void game_draw_camera_effects(EFFECT *effect);
 void game_collide_scene_effects(void);
 void game_update_scene_effects(void);
-void game_update_effect_chain(uint32 effect);
-void game_expire_model_effect(uint32 effect);
+void game_update_effect_chain(EFFECT *effect);
+void game_expire_model_effect(EFFECT *effect);
 void game_finish_effect_updates(void);
 void game_draw_active_effect_slots(void);
 void game_update_camera_particles(void);
@@ -1108,17 +917,17 @@ void game_get_target_vertex_vector_native(uint32 source, uint32 target, VECTOR *
 void game_get_target_vertex_vector(uint32 source, uint32 target, uint32 output);
 void game_draw_muzzle_glow_native(const VECTOR *position);
 void game_draw_muzzle_glow_for_camera_native(const VECTOR *position, uint32 camera);
-uint32 game_create_aimed_projectile(uint32 source, uint32 target, uint32 mode);
+EFFECT *game_create_aimed_projectile(uint32 source, uint32 target, uint32 mode);
 void game_draw_paired_glows(void);
 uint32 game_reset_player_ring_limits(void);
 void game_reset_object_ring_limits(void);
 void game_process_ring_crossing(uint32 object, uint32 direction);
-uint32 game_crosses_face_native(uint32 face, const VECTOR *start, const VECTOR *end);
+uint32 game_crosses_face_native(const COLLISION_FACE *face, const VECTOR *start, const VECTOR *end);
 uint32 game_test_ring_crossing(uint32 object, uint32 target);
 void game_update_training_rings(void);
 void game_set_ring_glow_vertex(uint32 object, uint32 index, uint32 color, uint32 output);
 void game_update_ring_glow(uint32 object);
-void game_emit_ring_fragments(uint32 object, uint32 position, uint32 mode);
+void game_emit_ring_fragments(uint32 object, const VECTOR *position, VECTOR *velocity);
 uint32 game_count_objects_by_category(uint32 identifier, uint32 category);
 sint32 game_play_condition_message(uint32 event);
 uint32 game_check_object_count_message(uint32 event);
@@ -1143,10 +952,6 @@ void game_update_second_nearby_effect_audio(void);
 void game_draw_queued_scene_messages(void);
 void game_update_timed_point_effects(uint32 emit_particles);
 void game_draw_timed_point_effects(uint32 mode, uint32 effects, uint32 count, uint32 camera);
-void game_emit_timed_point_effect(uint32 position, uint32 size);
-uint32 game_initialize_mesh_effect_pool(void);
-sint32 game_bind_mesh_effect_texture(uint32 texture, uint32 slot);
-void game_draw_mesh_effect_quad(uint32 first, uint32 second, uint32 third, uint32 fourth, uint32 texture, uint32 color, uint32 transparent);
 void game_draw_object_link_native(uint32 first_object, uint32 second_object, VECTOR *first_offset, VECTOR *second_offset, uint32 distance, uint32 mode, uint32 power);
 void game_start_damage_state(void);
 void game_update_damage_state(uint32 object);
@@ -1157,32 +962,26 @@ uint32 game_start_timed_view_effect(uint32 magnitude, uint32 duration);
 void game_update_timed_view_effect(uint32 object);
 void game_apply_player_damage_native(uint32 damage, const VECTOR *position);
 void game_apply_player_damage_from_state_native(uint32 damage, const VECTOR *position, uint32 player);
-void game_handle_player_projectile_hit(uint32 object, uint32 position, uint32 unused, uint32 other, uint32 projectile, uint32 kind, uint32 damage_profile);
+void game_handle_player_projectile_hit(uint32 object, const VECTOR *position, uint32 other, EFFECT *projectile, uint32 kind, DAMAGE_SOURCE damage_source);
 void game_emit_hit_flash(uint32 x, uint32 y, uint32 z);
 void game_reset_object_collision_links(void);
 void game_collide_scene_object_groups(void);
 void game_collide_object_groups(uint32 head, uint32 object, sint32 range, uint32 mode, uint32 same_group);
 void game_resolve_special_mission_collision(uint32 first, uint32 second);
-void game_record_destroyed_object(uint32 object, uint32 attacker, uint32 projectile);
+void game_record_destroyed_object(uint32 object, uint32 attacker, EFFECT *projectile);
 void game_finish_special_mission_collision(uint32 object);
-sint32 game_test_model_segment_native(uint32 object, const VECTOR *point, VECTOR *segment, uint32 output);
-void game_dispatch_object_hit(uint32 target, uint32 object, uint32 position, uint32 vector, uint32 other, uint32 projectile, uint32 kind, uint32 profile);
+sint32 game_test_model_segment_native(uint32 object, const VECTOR *point, VECTOR *segment, EFFECT *effect);
+void game_dispatch_object_hit(uint32 target, uint32 object, uint32 object_point, uint32 object_velocity, uint32 other, EFFECT *projectile, uint32 kind, DAMAGE_SOURCE damage_source);
 void game_draw_scene_descriptor_chain(void);
-void game_draw_descriptor_chain(uint32 descriptors, uint32 camera, uint32 mode);
-void game_unlink_mesh_effect_type(uint32 effect);
-void game_process_mesh_effect_removals(void);
-void game_draw_mesh_effect_chain(uint32 effect);
-void game_draw_mesh_effects_from_camera(uint32 effect, uint32 camera);
-void game_draw_scene_mesh_effects(void);
 void game_draw_active_groups(void);
 void game_draw_view_by_mode(uint32 view, uint32 index);
 void game_finish_scene_objects(void);
 sint32 game_restore_scene_draw_color(void);
-void game_collide_effects_with_object(uint32 effect, uint32 object);
-void game_resolve_sphere_effect_hit(uint32 object, uint32 effect);
-void game_resolve_model_effect_hit(uint32 object, uint32 effect);
-void game_apply_effect_impulse(uint32 object, uint32 effect, uint32 velocity, uint32 strength);
-void game_collide_effect_chains(uint32 effect, uint32 other);
+void game_collide_effects_with_object(EFFECT *effect, uint32 object);
+void game_resolve_sphere_effect_hit(uint32 object, EFFECT *effect);
+void game_resolve_model_effect_hit(uint32 object, EFFECT *effect);
+void game_apply_effect_impulse(uint32 object, EFFECT *effect, uint32 strength);
+void game_collide_effect_chains(EFFECT *effect, EFFECT *other);
 uint32 matrix_copy_rotation_native(uint32 destination, const MATRIX *source);
 uint32 matrix_copy_rotation_to_native(MATRIX *destination, uint32 source);
 uint32 game_find_nearest_object(uint32 object, uint32 filter, uint32 group, uint32 excluded_flags);
@@ -1208,9 +1007,9 @@ void game_accumulate_effect_audio_from_camera(uint32 position, uint32 intensity,
 void game_draw_object_details(uint32 object);
 void game_draw_attached_record(uint32 object, uint32 record, uint32 mode);
 void game_draw_attached_record_small(uint32 object, uint32 record);
-uint32 game_allocate_effect(uint32 type, uint32 owner);
-void game_mark_effect_for_removal(uint32 effect);
-void game_unlink_effect_type(uint32 effect);
+EFFECT *game_allocate_effect(uint32 type, uint32 owner);
+void game_mark_effect_for_removal(EFFECT *effect);
+void game_unlink_effect_type(EFFECT *effect);
 void game_process_effect_removals(void);
 void game_fire_weapon_profile_12(uint32 slot);
 void game_emit_weapon_profile_12(void);
@@ -1222,11 +1021,11 @@ void game_fire_weapon_profile_1a(uint32 slot);
 void game_emit_weapon_profile_1a(void);
 void game_fire_weapon_profile_14(uint32 slot);
 void game_emit_weapon_profile_14(void);
-uint32 game_create_profile_12_effect(uint32 owner, uint32 target, uint32 offset);
-uint32 game_create_profile_10_effect(uint32 owner, uint32 target, uint32 offset);
-uint32 game_create_profile_14_effect(uint32 owner, uint32 target, uint32 offset);
-uint32 game_create_profile_18_effect(uint32 owner, uint32 target, uint32 offset);
-uint32 game_create_profile_1a_effect(uint32 owner, uint32 target, uint32 offset);
+EFFECT *game_create_profile_12_effect(uint32 owner, uint32 target, uint32 offset);
+EFFECT *game_create_profile_10_effect(uint32 owner, uint32 target, uint32 offset);
+EFFECT *game_create_profile_14_effect(uint32 owner, uint32 target, uint32 offset);
+EFFECT *game_create_profile_18_effect(uint32 owner, uint32 target, uint32 offset);
+EFFECT *game_create_profile_1a_effect(uint32 owner, uint32 target, uint32 offset);
 void game_fire_weapon_profile_02(uint32 slot);
 void game_fire_mission_weapon(uint32 slot);
 void game_fire_weapon_profile_06(uint32 slot);
@@ -1246,11 +1045,8 @@ void game_emit_projectile_impact(uint32 x, uint32 y, uint32 z);
 void game_emit_projectile_fragments(uint32 position, uint32 object, sint32 count, uint32 mode);
 void game_emit_reflected_particles(uint32 count, uint32 x, uint32 y, uint32 z, uint32 vx, uint32 vy, uint32 vz);
 sint32 game_reflect_vector_native(const VECTOR *input, const VECTOR *normal, VECTOR *output);
-void game_emit_fragment_flash(uint32 x, uint32 y, uint32 z);
-uint32 game_allocate_flash(uint32 type);
 void game_collide_mission_projectile(uint32 projectile);
 void game_queue_hud_message(uint32 text);
-void game_emit_sized_fragment_flash(uint32 position, uint32 size);
 void game_attach_position_light(uint32 object, uint32 position, uint32 color, uint32 intensity, uint32 parameter);
 void game_update_reprogrammed_target(uint32 object);
 void game_update_object_state(uint32 object);
@@ -1277,17 +1073,15 @@ void front_update_system_database(void);
 void front_draw_system_database(void);
 void front_copy_selected_system_name(void);
 void front_initialize_selected_celestial_system(void);
-uint32 front_count_celestial_descendants(uint32 node);
-void front_draw_celestial_ring(uint32 ring);
+uint32 front_count_celestial_descendants(const FRONT_CELESTIAL_RECORD *node);
+void front_draw_celestial_ring(FRONT_CELESTIAL_RING *ring);
 void front_draw_celestial_marker(const sint16 *point, uint32 depth, uint32 color_index);
-void front_initialize_celestial_ring(uint32 ring, uint32 radius, uint32 color, uint32 scale, uint32 phase, uint32 definition);
+void front_initialize_celestial_ring(FRONT_CELESTIAL_RING *ring, uint32 radius, uint32 color, uint32 scale, uint32 phase, const FRONT_CELESTIAL_RECORD *definition);
 void front_draw_gradient_embossed_line(const sint16 *points, uint32 first_color, uint32 second_color, uint32 depth);
 void front_draw_briefing_heap_diagnostics(void);
 uint32 front_retain_briefing_view(void);
 void front_free_briefing_view(void);
 uint32 front_leave_briefing_view(void);
-void front_draw_scaled_text_native(const char *text, const PSX_RECT *rectangle, uint32 color, uint32 blend);
-void front_draw_scaled_text(uint32 text, uint32 rectangle, uint32 color, uint32 blend);
 
 uint32 game_initialize_player_weapon_slots(void);
 uint32 game_initialize_weapon_profile_14(uint32 slot);
@@ -1318,7 +1112,6 @@ uint32 game_release_object_link(uint32 object);
 void game_draw_radial_glow_native(const VECTOR *position, uint32 radius, uint32 color, uint32 perspective);
 sint32 game_choose_object_link_offsets_native(uint32 source, uint32 target, VECTOR *first_output, VECTOR *second_output);
 void game_update_link_audio_native(const VECTOR *position);
-void game_emit_sized_fragment_flash_native(const VECTOR *position, uint32 size);
 uint32 game_apply_object_link_contact_native(uint32 object, uint32 record, const VECTOR *step);
 void game_apply_sensor_damage(uint32 object, sint32 damage);
 void game_reset_object_control_link(uint32 object);
@@ -1360,13 +1153,13 @@ uint32 game_create_stun_missile(uint32 object);
 
 void game_try_fire_hull_lasers(uint32 object);
 void game_try_fire_antishield_lasers(uint32 object);
-uint32 game_create_emp_laser(uint32 owner, uint32 target, uint32 offset);
-uint32 game_create_hull_laser(uint32 owner, uint32 target, uint32 offset);
-uint32 game_create_antishield_laser(uint32 owner, uint32 target, uint32 offset);
-uint32 game_create_rear_laser(uint32 owner, uint32 target, uint32 offset);
-uint32 game_create_scatter_laser(uint32 owner, uint32 target, uint32 offset);
-uint32 game_create_ki_plasma_laser(uint32 owner, uint32 target, uint32 offset);
-uint32 game_create_model_effect(uint32 position, sint32 model_index);
+EFFECT *game_create_emp_laser(uint32 owner, uint32 target, uint32 offset);
+EFFECT *game_create_hull_laser(uint32 owner, uint32 target, uint32 offset);
+EFFECT *game_create_antishield_laser(uint32 owner, uint32 target, uint32 offset);
+EFFECT *game_create_rear_laser(uint32 owner, uint32 target, uint32 offset);
+EFFECT *game_create_scatter_laser(uint32 owner, uint32 target, uint32 offset);
+EFFECT *game_create_ki_plasma_laser(uint32 owner, uint32 target, uint32 offset);
+EFFECT *game_create_model_effect(uint32 position, sint32 model_index);
 void game_clear_trail_slots(void);
 uint32 game_draw_laser_projectile(uint32 object);
 void game_bind_overlay_effect_textures(void);
@@ -1377,28 +1170,25 @@ uint32 game_find_model_name_native(const char *name);
 void game_bind_model_name_native(const char *name, uint32 first);
 void game_initialize_head_models_and_palettes(void);
 void game_emit_model_fragments(uint32 position, sint32 count, uint32 mode);
-void game_handle_effect_contact(uint32 effect, uint32 other);
+void game_handle_effect_contact(EFFECT *effect, EFFECT *other);
 uint32 game_draw_horizontal_reticle(uint32 packet);
 void game_draw_burst_effect(uint32 object);
 void game_draw_pulsing_burst_effect(uint32 object);
 void game_draw_projected_ring(sint32 x, sint32 y, sint32 radius, uint32 center_color, uint32 edge_color);
 void game_draw_position_glow(uint32 position, uint32 color, uint32 size);
-sint32 anim_play_movie(uint32 path);
+sint32 anim_play_movie(const char *path);
 sint32 anim_play_default_movie(void);
-sint32 anim_play_movie_with_skip_delay(uint32 path);
-sint32 anim_play_movie_without_clear(uint32 path);
+sint32 anim_play_movie_with_skip_delay(const char *path);
+sint32 anim_play_movie_without_clear(const char *path);
 void game_draw_orbiting_projectile_effect(uint32 object);
 void game_begin_mesh_effect_sequence(uint32 object);
 void game_initialize_radial_mesh(uint32 x, uint32 y, uint32 z);
 void game_orient_radial_mesh(uint32 x, uint32 y, uint32 z);
 void game_clear_model_binding_slots(void);
-void game_clear_scene_resource_state(void);
 void matrix_rotate_x_before_native(MATRIX *destination, MATRIX *source, uint32 angle);
-void matrix_rotate_y_before_native(MATRIX *destination, MATRIX *source, uint32 angle);
+void matrix_rotate_y_before(MATRIX *destination, MATRIX *source, uint32 angle);
 void matrix_rotate_z_before_native(MATRIX *destination, MATRIX *source, uint32 angle);
 void game_apply_control_rotation(uint32 matrix, uint32 yaw, uint32 pitch, uint32 roll);
-void game_update_flight_controls(uint32 object);
-void game_update_engine_audio(uint32 controls);
 uint32 game_get_controller_state(void);
 void game_initialize_direction_indicator(void);
 void game_config_select_ship(const uint32 *arguments, uint32 first);
@@ -1418,7 +1208,7 @@ void game_initialize_spherical_starfield(void);
 void game_insert_spherical_star(uint32 x, uint32 y, uint32 z, uint32 elevation, uint32 azimuth);
 
 void game_load_scene_texture_page(void);
-void game_parse_level_numbers(uint32 text);
+void game_parse_level_numbers(const char *text);
 void game_initialize_fragment_slots(void);
 void game_initialize_scene_sky(void);
 void game_generate_scene_sky(uint32 seed, uint32 color, uint32 second_color, uint32 third_color, uint32 fourth_color);
@@ -1438,7 +1228,7 @@ void game_reset_level_script_state(void);
 
 void game_validate_level_script(void);
 void game_initialize_level_script(void);
-void game_load_level_script(uint32 name);
+void game_load_level_script(const char *name);
 
 void game_config_set_unique_ship_name(const uint32 *arguments, uint32 first);
 void game_config_set_ship_intelligence(const uint32 *arguments, uint32 first);
@@ -1463,7 +1253,6 @@ void game_rotate_player_x(uint32 angle);
 void game_rotate_player_z(uint32 angle);
 void game_load_asteroid_bundles(void);
 void game_config_create_asteroid_controller(const uint32 *arguments, uint32 first);
-uint32 game_find_ship_start_callback(uint32 ship);
 void game_assign_ship_task_list(uint32 object, uint32 list);
 void game_config_create_ship(const uint32 *arguments, uint32 first);
 uint32 game_spawn_script_ship(uint32 ship, uint32 x, uint32 y, uint32 z, uint32 yaw, uint32 pitch, uint32 roll);
@@ -1503,9 +1292,9 @@ void game_config_no_navy_fighters_objective(void);
 
 void game_config_create_asteroid_belt(const uint32 *arguments, uint32 first);
 void game_initialize_asteroid_belt(uint32 controller);
-uint32 game_create_belt_asteroid(uint32 controller);
+EFFECT *game_create_belt_asteroid(uint32 controller);
 
-uint32 game_create_model_effect_native(const VECTOR *position, sint32 model_index);
+EFFECT *game_create_model_effect_native(const VECTOR *position, sint32 model_index);
 
 void game_config_create_mine_field(const uint32 *arguments, uint32 first);
 
@@ -1552,8 +1341,8 @@ void game_initialize_training_controller(void);
 uint32 game_create_gradient_strip_set(uint32 first, uint32 second, uint32 third);
 void game_initialize_configured_objects(void);
 void game_load_player_models(uint32 player_type);
-void game_initialize_demo_input(uint32 recording);
-void game_load_demo_input(uint32 level_name);
+void game_initialize_demo_input(char *recording);
+void game_load_demo_input(char *level_name);
 void game_begin_input_recording(void);
 uint32 game_initialize_level_scene(void);
 void game_initialize_scene_grid(void);
@@ -1724,8 +1513,7 @@ void game_draw_large_warp_glow(uint32 position, uint32 radius, uint32 color, uin
 void game_draw_large_warp_glow_native(const VECTOR *position, uint32 radius, uint32 color, uint32 phase);
 void game_update_drifting_object(uint32 object);
 
-sint32 sound_play_at_listener_native(const VECTOR *position, uint32 sample, uint32 unused, uint32 listener);
-void game_handle_ship_hit_native(uint32 object, VECTOR *position, VECTOR *vector, uint32 other, uint32 projectile, uint32 kind, uint32 profile);
+void game_handle_ship_hit_native(uint32 object, VECTOR *position, VECTOR *vector, uint32 other, EFFECT *projectile, uint32 kind, DAMAGE_SOURCE damage_source);
 
 void game_update_warphole_impact(uint32 object);
 
@@ -1837,7 +1625,6 @@ sint32 game_transform_vector_by_transposed_basis(uint32 matrix, uint32 input, ui
 uint32 game_reset_clock_after_600_ticks(void);
 
 uint32 game_copy_player_adjusted_basis_components(uint32 source, uint32 destination);
-uint32 game_get_buffer_f4f80(void);
 
 uint32 game_emit_object_world_spark_native(uint32 object, const VECTOR *position, uint32 color, uint32 size);
 
@@ -1858,7 +1645,7 @@ void game_return_7a9d4(void);
 uint32 game_prepare_mission_completion_state(void);
 uint32 game_initialize_status_slot_type14(uint32 index);
 
-uint32 game_create_hull_laser_native(uint32 owner, uint32 target, SVECTOR *offset);
+EFFECT *game_create_hull_laser_native(uint32 owner, uint32 target, SVECTOR *offset);
 
 void game_update_rotating_laser_object(uint32 object);
 void game_return_7e34c(void);
@@ -1866,6 +1653,7 @@ void game_return_7e34c(void);
 void game_update_player_end_sequence(uint32 object);
 
 sint32 game_run_scene(void);
+void particles_reset(void);
 void game_initialize_particle_tables(void);
 uint32 game_initialize_curve_tables(void);
 
@@ -1874,17 +1662,17 @@ uint32 game_transform_bounded_object_point(uint32 unused, uint32 object, uint32 
 
 void game_emit_slow_particles(uint32 count, uint32 x, uint32 y, uint32 z, uint32 vx, uint32 vy, uint32 vz);
 uint32 game_clear_particle_activity(void);
-uint32 game_append_flash_reference(uint32 reference);
 
 uint32 game_draw_twisted_particle_trail(uint32 trail, uint32 color_shift);
 
 uint32 game_draw_target_lock_reticle(void);
 
-void game_draw_radar(uint32 alternate_origin, uint32 rotation_matrix);
+void flight_hud_reset(void);
+void game_draw_radar(uint32 alternate_origin, MATRIX *rotation_matrix, MATRIX *transform);
 
-sint32 game_project_camera_point_native(const VECTOR *point, uint32 screen, sint32 *depth);
+sint32 game_project_camera_point_native(const VECTOR *point, XY *screen, sint32 *depth);
 
-void game_handle_debris_hit(uint32 object, uint32 position, uint32 velocity, uint32 other);
+void game_handle_debris_hit(uint32 object, const VECTOR *position, const VECTOR *velocity, uint32 other);
 
 void game_update_debris_fragment(uint32 object);
 void game_emit_debris_expiration_effects(uint32 object);
@@ -1893,10 +1681,10 @@ void game_draw_eight_triangle_effect(uint32 x, uint32 y, sint32 radius, sint32 d
 
 void game_draw_debris_fragment(uint32 object);
 
-void game_draw_flight_hud(uint32 cockpit_rotation, uint32 cockpit_transform, uint32 view_rotation);
+void game_draw_flight_hud(MATRIX *cockpit_rotation, const MATRIX *cockpit_transform, MATRIX *view_rotation);
 
-void game_update_and_draw_streak_list(uint32 record, uint32 camera);
-void game_draw_weighted_curve(uint32 points, uint32 camera);
+void game_update_and_draw_streak_list(EFFECT *record, uint32 camera);
+void game_draw_weighted_curve(const VECTOR *points, const VECTOR *camera_position);
 uint32 game_finish_object_action(uint32 object);
 uint32 game_update_object_removal_delay(uint32 object);
 void game_begin_object_destruction(uint32 object);
@@ -2004,7 +1792,7 @@ void game_initialize_object_variant_8768(uint32 object);
 
 void game_update_attached_model_object(uint32 object);
 
-void game_handle_attached_model_hit_native(uint32 object, VECTOR *position, VECTOR *vector, uint32 other, uint32 projectile, uint32 kind, uint32 profile);
+void game_handle_attached_model_hit_native(uint32 object, VECTOR *position, VECTOR *vector, uint32 other, EFFECT *projectile, uint32 kind, DAMAGE_SOURCE damage_source);
 
 void game_initialize_object_variant_8944(uint32 object);
 
@@ -2059,9 +1847,9 @@ void game_update_flight_training(uint32 object);
 void game_announce_training_targets(sint32 count);
 void game_update_shield_target_training(uint32 object);
 void game_update_missile_target_training(uint32 object);
-uint32 front_finish_mode_transition(uint32 object);
-void game_render_nearby_patch(uint32 descriptor);
-void game_render_interpolated_patch(uint32 descriptor, uint32 camera);
+uint32 front_finish_mode_transition(FRONT_LINK *object);
+void game_render_nearby_patch(const VECTOR *descriptor);
+void game_render_interpolated_patch(const VECTOR *descriptor, const VECTOR *camera_position);
 void game_update_target_tracking_ai(uint32 object);
 
 void front_draw_secondary_briefing_text(void);

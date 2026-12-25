@@ -6,7 +6,7 @@ uint32 game_script_condition_elapsed_time_unsigned(uint32 operand)
 {
     uint32 clock, started, deadline;
     FUNCTION_MARKER(0x800ACB24, "GAME.OVL");
-    clock = r_u32(0x800311B8);
+    clock = frame_number;
     started = r_u32(0x800595B8);
     deadline = r_u32(0x80058E70 + operand * 4);
     return deadline < clock - started;
@@ -110,9 +110,9 @@ uint32 game_script_condition_secondary_event_count(uint32 operand)
 uint32 game_script_condition_mode_five(void)
 {
     FUNCTION_MARKER(0x800ACFF0, "GAME.OVL");
-    if (r_u32(0x800F18B8) == 0)
+    if (training.warp_finished == 0)
         return 0;
-    w_u16(0x80059610, 5);
+    campaign_progress.result = (uint16)(5);
     w_u32(0x800ECEA8, 3);
     return 1;
 }
@@ -120,9 +120,9 @@ uint32 game_script_condition_mode_five(void)
 uint32 game_script_condition_mode_six(void)
 {
     FUNCTION_MARKER(0x800AD02C, "GAME.OVL");
-    if (r_u32(0x800F18D8) != 0)
+    if (training.pursuit_active != 0)
         return 0;
-    w_u16(0x80059610, 6);
+    campaign_progress.result = (uint16)(6);
     return 1;
 }
 
@@ -192,16 +192,16 @@ uint32 game_script_condition_rings_complete(uint32 operand)
 {
     uint32 index, format;
     FUNCTION_MARKER(0x800ACF2C, "GAME.OVL");
-    if (r_s32(0x800F18B4) > 0)
+    if ((sint32)training.completion > 0)
         return 1;
-    index = r_u32(0x800F18A0);
+    index = training.ring_count;
     index = r_u32(0x80058E6C + (operand + index) * 4);
     if (r_u32(0x80124934 + (index - 1) * 12) == 0)
         return 0;
     format = r_u32(0x800F2404);
     sprintfPSX(0x800FA368, format, 0);
     game_request_radio_message(0x149, 0x800FA368);
-    w_u32(0x800F18B4, 1);
+    training.completion = 1;
     return 1;
 }
 
@@ -209,39 +209,39 @@ void game_begin_mission_completion(uint32 player)
 {
     uint32 mode = r_u32(0x800EC884);
     uint32 clock, selector, offset, stage, mission, index, selected, name;
-    uint32 duration, view, model, flags, completion;
+    uint32 duration, model, flags, completion;
     FUNCTION_MARKER(0x800AD528, "GAME.OVL");
     if (mode != 0)
         return;
-    clock = r_u32(0x800311B8);
+    clock = frame_number;
     w_u16(0x8005961C, 0);
     w_u32(0x800EEF14, clock);
     game_remove_objects_by_type(104);
-    if (r_u32(0x800F18AC) == 0) {
-        selector = (uint32)r_s16(0x80059610);
-        stage = (uint32)r_s16(0x800595FA);
-        mission = (uint32)r_s16(0x800595F8);
+    if (training.active == 0) {
+        selector = (uint32)(sint16)campaign_progress.result;
+        stage = (uint32)(sint16)campaign_progress.current.mission;
+        mission = (uint32)(sint16)campaign_progress.current.chapter;
         offset = (stage - 1) * 3 + mission * 21;
         selector = r_u8((selector == 2 ? 0x800EEF78 : 0x800EEF79) + offset);
         render_set_reduced_height(512);
         game_refresh_mission_state();
         if (selector == 0) {
-            stage = (uint32)r_s16(0x800595FA);
-            mission = (uint32)r_s16(0x800595F8);
+            stage = (uint32)(sint16)campaign_progress.current.mission;
+            mission = (uint32)(sint16)campaign_progress.current.chapter;
             offset = (stage - 1) * 3 + mission * 21;
             selected = r_u8(0x800EEF7A + offset);
-            w_u32(0x8011F130, selected);
+            gameplay_scratch = selected;
             for (index = 0; index < 20; ++index) {
-                selected = r_u32(0x8011F130);
+                selected = gameplay_scratch;
                 name = r_u32(0x800EEF58 + selected * 4);
                 if (strcmp(game_script_text_native(name), game_script_text_native(0x800536C6 + index * 60)) == 0) {
-                    w_u32(0x8011F130, index);
+                    gameplay_scratch = index;
                     break;
                 }
             }
             if (index >= 20)
-                diagnostic_report(r_u32(0x8011F130), 0x80075E5C, 0x80075DFC);
-            selected = r_u32(0x8011F130);
+                diagnostic_report(gameplay_scratch, 0x80075E5C, 0x80075DFC);
+            selected = gameplay_scratch;
             offset = selected * 60;
             if (r_u32(0x80053698 + offset) == 1 &&
                 r_s16(0x800536BC + offset) == 2 &&
@@ -259,20 +259,19 @@ void game_begin_mission_completion(uint32 player)
         }
     } else {
         duration = r_u32(player + 0x9C);
-        view = r_u32(0x80046178);
         w_u32(player + 0x40, 0x800AD890);
         w_u32(player, 666);
         w_u32(player + 0xA0, 0);
         w_u32(player + 0x74, 0);
-        model = r_u32(view);
+        model = model_table.records[0].mesh;
         w_u32(player + 0x70, 10);
         w_u32(player + 0x3C, 0x8002D2BC);
         w_u32(player + 0x64, model);
         game_create_temporary_camera(player, duration);
         w_u32(player + 0x9C, 30);
     }
-    completion = r_u32(0x800595FC);
-    flags = r_u32(0x800595F8);
+    completion = ((uint32)campaign_progress.next.chapter | ((uint32)campaign_progress.next.mission << 16));
+    flags = ((uint32)campaign_progress.current.chapter | ((uint32)campaign_progress.current.mission << 16));
     w_u32(player + 0xA8, completion == flags ? 0 : 1);
 }
 
@@ -311,12 +310,12 @@ void game_begin_mission_completion_sequence_one(void)
     w_u32(view + 0x88, 0);
     w_u32(view + 0x114, flags | 0x200000);
     speed = r_u32(0x8005369C + identifier * 60);
-    mode = r_u32(0x800313DC);
+    mode = camera_state.mode;
     w_u32(0x800EC884, 3);
     w_u32(view + 0xAC, 0x7FFFFFF);
     w_u32(view + 0xE8, speed);
     w_u32(0x800F32C8, (sint32)mode >= 4 ? 1 : 0);
-    w_u32(0x800313DC, 5);
+    camera_state.mode = 5;
     w_u32(0x800F32C8, 1);
     w_u32(0x80108A40, 450);
     camera_reset_follow();
@@ -362,7 +361,7 @@ void game_begin_mission_completion_sequence_one(void)
     w_u32(0x800EC880, 1);
     w_u32(0x8010AB78, value);
     value = (uint32)random_between(0, 2);
-    w_u32(0x8011F130, value);
+    gameplay_scratch = value;
     if (value == 0) {
         sample = 0x53;
         text = r_u32(0x800F23E4);
@@ -398,13 +397,13 @@ void game_begin_mission_completion_sequence_two(void)
     up.vy = r_s16(player + 0x124);
     up.vz = r_s16(player + 0x126);
     w_u32(0x800EC884, 1);
-    vector_normalize((VECTOR *)psx_addr(0x800ED3AC, 12), (VECTOR *)psx_addr(0x8010AB70, 12));
-    mode = r_u32(0x800313DC);
+    vector_normalize(&sky_mesh.radial_offset, (VECTOR *)psx_addr(0x8010AB70, 12));
+    mode = camera_state.mode;
     w_u32(0x800F32C8, (sint32)mode >= 4 ? 1 : 0);
     view = r_u32(0x8003FE74);
     w_u32(0x80126A98, 1024);
     w_u32(0x800F32C8, 1);
-    w_u32(0x800313DC, 5);
+    camera_state.mode = 5;
     object_basis_from_vectors((VECTOR *)psx_addr(0x8010AB70, 12), &up, view);
     camera_reset_follow();
     view = r_u32(0x8003FE74);
@@ -518,8 +517,7 @@ void game_begin_docking_completion(uint32 identifier)
     player = r_u32(0x80040FDC);
     game_remove_other_objects_of_type(1, player);
     carrier = game_spawn_script_ship(identifier, x, y, z, 0, 0, 0);
-    callback = game_find_ship_start_callback(identifier);
-    psx_dispatch_guest_call(callback, 1, carrier, 0, 0);
+    game_start_ship(identifier, carrier);
     player = r_u32(0x80040FDC);
     w_u32(carrier + 0x5C, 0x800D3478);
     w_u32(carrier + 0x48, 0x800D3478);
@@ -571,22 +569,22 @@ void game_begin_docking_completion(uint32 identifier)
             trap(0x5D);
         normals[axis] = (sint32)((sint64)numerator / length);
     }
-    w_u32(0x80046174, (uint32)length);
+    target_geometry.distance = (uint32)length;
     light_set_color(1, 128, 128, 128);
     light_set_direction(1, (uint32)normals[0], (uint32)normals[1], (uint32)normals[2]);
     count = r_u32(0x800595C0);
     if (count != 0) {
-        w_u32(0x8011F130, 0);
+        gameplay_scratch = 0;
         if ((sint32)count > 0) {
             do {
-                index = r_u32(0x8011F130);
+                index = gameplay_scratch;
                 target = r_u32(0x801076F8 + index * 36);
                 callback = r_u32(target + 0x48);
                 psx_dispatch_guest_call(callback, 1, target, 0, 0);
-                index = r_u32(0x8011F130);
+                index = gameplay_scratch;
                 count = r_u32(0x800595C0);
                 ++index;
-                w_u32(0x8011F130, index);
+                gameplay_scratch = index;
             } while ((sint32)index < (sint32)count);
         }
         model = r_u32(0x801076E8);
@@ -609,7 +607,7 @@ void game_begin_docking_completion(uint32 identifier)
         for (axis = 0; axis < 3; ++axis) {
             product = (uint32)r_s16(view + 0x11E + axis * 6) * random;
             if (axis == 2)
-                w_u32(0x8011F130, random);
+                gameplay_scratch = random;
             value = r_u32(effect + 8 + axis * 4);
             w_u32(effect + 8 + axis * 4, value - product);
         }
@@ -624,7 +622,7 @@ void game_begin_docking_completion(uint32 identifier)
             w_u32(effect + 8 + axis * 4, value - product);
         }
         route = r_s16(0x80107706);
-        w_u32(0x8011F130, random);
+        gameplay_scratch = random;
         if (route != 0) {
             w_u32(effect + 0xB0, 1);
             route = r_s16(0x80107706);
@@ -642,21 +640,21 @@ void game_begin_docking_completion(uint32 identifier)
     w_u32(view + 0xAC, 1);
     w_u32(view + 0x9C, 0);
     w_u32(view + 0xB0, 90);
-    w_u32(0x8011F130, 0);
+    gameplay_scratch = 0;
     do {
         game_steer_to_target_offset(view, carrier, bay + 0x24, 0);
-        yaw = r_u32(0x80033D1C);
-        pitch = r_u32(0x80033D30);
+        yaw = target_geometry.yaw;
+        pitch = target_geometry.pitch;
         w_u32(view + 0x28, 0);
         w_u32(view + 0x20, yaw);
         w_u32(view + 0x24, pitch);
         game_rotate_object_basis(view);
-        index = r_u32(0x8011F130);
+        index = gameplay_scratch;
         w_u32(view + 0x28, 0);
         w_u32(view + 0x24, 0);
         w_u32(view + 0x20, 0);
         ++index;
-        w_u32(0x8011F130, index);
+        gameplay_scratch = index;
     } while ((sint32)index < 2);
     x = r_u16(view + 0x11C);
     z = r_u16(view + 0x128);
@@ -674,7 +672,7 @@ void game_begin_docking_completion(uint32 identifier)
     product = next * 375;
     w_u32(view + 0x21C, (uint32)((sint32)product >> 9));
     random = (uint32)random_between(0, 100);
-    w_u32(0x8011F130, random);
+    gameplay_scratch = random;
     if ((sint32)random < 35) {
         game_create_docking_sequence_object(view, -47000, 7000, -200000, 1024);
         game_create_docking_sequence_object(view, -43000, 9000, -240000, 1024);
@@ -691,7 +689,7 @@ void game_begin_docking_completion(uint32 identifier)
     }
     w_u32(0x800EC884, 2);
     w_u32(0x800F32C8, 1);
-    w_u32(0x800313DC, 5);
+    camera_state.mode = 5;
     camera_reset_follow();
     value = r_u32(0x8003FE74);
     camera_set_target(value);
@@ -727,57 +725,48 @@ uint32 game_request_stream_preset_one(void)
 
 uint32 game_request_stream_preset_two(void)
 {
-    uint32 buffer = r_u32(0x80041000);
+    STREAM_REQUEST *current;
+    STREAM_REQUEST *buffer = stream_slots.next_background;
     uint32 sectors, asset, word, destination, shift, mask, result;
     FUNCTION_MARKER(0x80087848, "GAME.OVL");
     sectors = r_u32(0x800105C4);
     asset = r_u32(0x800105CC);
-    w_u32(buffer, 0);
-    buffer = r_u32(0x80041000);
-    w_u32(buffer + 4, 0);
-    buffer = r_u32(0x80041000);
+    buffer->state = (uint32)(0);
+    buffer = stream_slots.next_background;
+    buffer->priority = (uint32)(0);
+    buffer = stream_slots.next_background;
     (void)r_u32(0x800105C0);
     word = r_u32(0x800105C0);
-    destination = buffer + 8;
-    shift = ((destination + 3) & 3) * 8;
-    mask = 0xFFFFFFFF;
-    mask >>= 24 - shift;
-    w_u32((destination + 3) & 0xFFFFFFFC,
-        (r_u32((destination + 3) & 0xFFFFFFFC) & ~mask) | (word >> (24 - shift)));
-    shift = (destination & 3) * 8;
-    mask = 0xFFFFFFFF;
-    mask <<= shift;
-    w_u32(destination & 0xFFFFFFFC,
-        (r_u32(destination & 0xFFFFFFFC) & ~mask) | (word << shift));
+    memcpy(&buffer->position, &word, sizeof(word));
     result = (uint32)system_cd_position_to_sector((CdlLOC *)psx_addr(0x800105C0, 3));
-    buffer = r_u32(0x80041000);
-    w_u32(buffer + 0x1C, result);
-    buffer = r_u32(0x80041000);
-    w_u32(buffer + 0x0C, sectors);
-    buffer = r_u32(0x80041000);
-    w_u32(buffer + 0x14, 0x800118FE);
-    buffer = r_u32(0x80041000);
-    w_u32(buffer + 0x18, 75);
-    buffer = r_u32(0x80041000);
-    w_u32(buffer + 0x20, asset);
-    buffer = r_u32(0x80041000);
-    w_u32(buffer + 0x24, 0);
-    buffer = r_u32(0x80041000);
-    w_u32(buffer + 0x28, 0);
-    buffer = r_u32(0x80041000);
-    w_u8(buffer + 0x30, 0);
-    buffer = r_u32(0x80041000);
-    w_u32(buffer + 0x2C, 0);
-    buffer = r_u32(0x80041000);
-    w_u32(0x80041EE8, 0);
-    w_u32(buffer, 3);
-    result = r_u32(0x80040FF8);
-    if (result != 0) {
-        result = r_u32(result);
+    buffer = stream_slots.next_background;
+    buffer->sector = (uint32)(result);
+    buffer = stream_slots.next_background;
+    buffer->channel = (uint32)(sectors);
+    buffer = stream_slots.next_background;
+    buffer->target_volume = (const uint16 *)(&audio_settings.voice);
+    buffer = stream_slots.next_background;
+    buffer->fade_ticks = (uint32)(75);
+    buffer = stream_slots.next_background;
+    buffer->duration = (uint32)(asset);
+    buffer = stream_slots.next_background;
+    buffer->elapsed = (uint32)(0);
+    buffer = stream_slots.next_background;
+    buffer->remaining = (uint32)(0);
+    buffer = stream_slots.next_background;
+    buffer->text[0] = (uint8)(0);
+    buffer = stream_slots.next_background;
+    buffer->carrier = (uint32)(0);
+    buffer = stream_slots.next_background;
+    stream_control.stop_background = (uint32)(0);
+    buffer->state = (uint32)(3);
+    current = stream_slots.cur;
+    if (current != NULL) {
+        result = current->state;
         if (result != 0)
             return result;
     }
-    w_u32(0x80040FE4, 4);
+    stream_control.state = (uint32)(4);
     return 4;
 }
 
@@ -788,7 +777,7 @@ uint32 game_request_stream_preset_three(void)
     disc_wait_stream();
     sectors = r_u32(0x800105DC);
     asset = r_u32(0x800105E4);
-    stream_request_segments(0x800105D8, sectors, asset, 0x800118FE, 1, 0, NULL);
+    stream_request_segments(0x800105D8, sectors, asset, &audio_settings.voice, 1, 0, NULL);
     return r_u32(0x800105E4);
 }
 
@@ -798,7 +787,7 @@ void game_adjust_display_position(void)
     uint32 flags, pressed, previous;
     FUNCTION_MARKER(0x80087E3C, "GAME.OVL");
     SetDefDispEnv(&environment, 0, 0, 640, 512);
-    flags = r_u32(0x80053684);
+    flags = frame_buttons.pressed;
     environment.isinter = 1;
     while ((flags & 8) == 0) {
         if ((flags & 0x8000) != 0)
@@ -812,10 +801,10 @@ void game_adjust_display_position(void)
         VSync(0);
         PutDispEnv(&environment);
         pressed = (uint32)pad_update(0);
-        previous = r_u32(0x80053678);
-        w_u32(0x8004616C, pressed);
+        previous = frame_buttons.previous;
+        frame_buttons.held = pressed;
         flags = (pressed ^ previous) & pressed;
-        w_u32(0x80053684, flags);
+        frame_buttons.pressed = flags;
     }
 }
 
@@ -827,15 +816,16 @@ void game_reserved_leaf(void)
 
 void game_restore_pause_setting_values(void)
 {
-    uint32 offset, address, value;
+    uint32 offset, value;
+    uint16 *address;
     FUNCTION_MARKER(0x8008A928, "GAME.OVL");
     stream_stop();
     stream_cancel_current();
     if (r_u32(0x800FA26C) != 1) {
         for (offset = 0; offset < 24; offset += 8) {
-            address = r_u32(0x800ECEE4 + offset);
-            value = r_u16(0x800ECEE8 + offset);
-            w_u16(address, (uint16)value);
+            address = pause_audio_options[offset / 8].level;
+            value = pause_audio_options[offset / 8].saved;
+            *address = (uint16)((uint16)value);
         }
     }
 }
@@ -889,21 +879,23 @@ void game_accept_pause_settings(void)
 
 void game_snapshot_pause_settings(void)
 {
-    uint32 offset, address, value;
+    uint32 offset, value;
+    uint16 *address;
     FUNCTION_MARKER(0x8008AF7C, "GAME.OVL");
     game_request_stream_preset_one();
     game_leave_pause_settings();
     for (offset = 0; offset < 24; offset += 8) {
-        address = r_u32(0x800ECEE4 + offset);
-        value = r_u16(address);
-        w_u16(0x800ECEE8 + offset, (uint16)value);
+        address = pause_audio_options[offset / 8].level;
+        value = *address;
+        pause_audio_options[offset / 8].saved = (uint16)((uint16)value);
     }
 }
 
 void game_update_pause_settings(void)
 {
     uint32 menu = r_u32(0x80124C00);
-    uint32 previous, index, controls, pressed, mask, address, count, flags, record, callback, value;
+    uint32 previous, index, controls, pressed, mask, count, flags, record, callback, value;
+    uint16 *address;
     uint32 changed = 0, result;
     sint32 limit, step, current;
     FUNCTION_MARKER(0x8008A9A0, "GAME.OVL");
@@ -925,36 +917,36 @@ void game_update_pause_settings(void)
     menu = r_u32(0x80124C00);
     controls = r_u32(0x800ED42C);
     index = r_u32(menu);
-    pressed = r_u32(0x8004616C);
+    pressed = frame_buttons.held;
     mask = r_u32(controls + 4);
-    address = r_u32(0x800ECEE4 + index * 8);
+    address = pause_audio_options[index].level;
     if ((pressed & mask) != 0) {
-        limit = r_s16(0x800ECEEA + index * 8);
+        limit = pause_audio_options[index].limit;
         step = limit / 255;
-        current = r_s16(address);
+        current = (sint16)*address;
         result = (uint32)(current + step);
         if (limit < (sint32)result) {
-            w_u16(address, (uint16)limit);
+            *address = (uint16)((uint16)limit);
         } else {
-            w_u16(address, (uint16)result);
+            *address = (uint16)((uint16)result);
             count = r_u32(0x800ED384);
             changed = 1;
             w_u32(0x800ED384, count + 1);
         }
     }
     controls = r_u32(0x800ED42C);
-    pressed = r_u32(0x8004616C);
+    pressed = frame_buttons.held;
     mask = r_u32(controls);
     if ((pressed & mask) != 0) {
         menu = r_u32(0x80124C00);
         index = r_u32(menu);
-        limit = r_s16(0x800ECEEA + index * 8);
-        current = r_u16(address);
+        limit = pause_audio_options[index].limit;
+        current = *address;
         step = limit / 255;
         result = (uint32)current - (uint32)step;
-        w_u16(address, (uint16)result);
+        *address = (uint16)((uint16)result);
         if ((sint16)result < 0) {
-            w_u16(address, 0);
+            *address = (uint16)(0);
         } else {
             count = r_u32(0x800ED384);
             changed = 1;
@@ -971,7 +963,7 @@ void game_update_pause_settings(void)
             w_u32(0x800ED384, 0);
         }
     }
-    flags = r_u32(0x80053684);
+    flags = frame_buttons.pressed;
     if ((flags & 0x40) != 0) {
         menu = r_u32(0x80124C00);
         index = r_u32(menu);
@@ -1089,8 +1081,9 @@ void game_release_resource_job_buffer(void)
 
 void game_draw_pause_setting_row(uint32 index, uint32 x, uint32 y, uint32 selected)
 {
-    uint32 mode = r_u32(0x800311C0);
-    uint32 color, offset, setting, menu, text, packet, second, shift, value, other, saved;
+    uint32 mode = video_standard;
+    uint32 color, offset, menu, text, packet, second, shift, value, other, saved;
+    uint16 *setting;
     uint32 ordering, page, clut;
     sint32 current, maximum, numerator, quotient, fill, natural, cx, cy, tp, tu, tv;
     FUNCTION_MARKER(0x8008B16C, "GAME.OVL");
@@ -1098,19 +1091,19 @@ void game_draw_pause_setting_row(uint32 index, uint32 x, uint32 y, uint32 select
         y += (uint32)((sint32)y >> 4);
     color = selected == 1 ? 128 : 64;
     offset = index * 8;
-    setting = r_u32(0x800ECEE4 + offset);
+    setting = pause_audio_options[offset / 8].level;
     menu = r_u32(0x80124C00);
-    current = r_s16(setting);
-    w_u32(0x80033D2C, 0);
+    current = (sint16)*setting;
+    game_font.bank = 0;
     value = r_u32(menu + 0x44 + index * 28);
-    w_u8(0x8004617C, (uint8)color);
+    draw_color.red = color;
     text = r_u32(0x800F24C4 + value * 4);
-    w_u8(0x80033D38, (uint8)color);
-    w_u8(0x80053680, (uint8)color);
-    w_u32(0x8005368C, y - 12);
-    w_u32(0x80053688, x + 8);
+    draw_color.green = color;
+    draw_color.blue = color;
+    game_font.y = y - 12;
+    game_font.x = x + 8;
     font_draw_current(game_script_text_native(text));
-    maximum = r_s16(0x800ECEEA + offset);
+    maximum = pause_audio_options[offset / 8].limit;
     numerator = (sint32)((uint32)current * 1000);
     if (maximum == 0)
         trap(7);
@@ -1121,62 +1114,62 @@ void game_draw_pause_setting_row(uint32 index, uint32 x, uint32 y, uint32 select
     packet = r_u32(0x80040690);
     w_u32(0x80040690, packet + 40);
     SetSprt((SPRT *)psx_addr(packet, 20));
-    shift = (2 - (uint32)r_s16(0x8004FA7C)) & 31;
-    value = r_u16(0x8004FA70);
+    shift = (2 - (uint32)texture_atlas[240].depth) & 31;
+    value = (uint16)texture_atlas[240].x;
     w_u8(packet + 0xC, (uint8)((value & 63) << shift));
-    value = r_u16(0x8004FA72);
+    value = (uint16)texture_atlas[240].y;
     w_u16(packet + 0xA, (uint16)y);
     w_u16(packet + 8, (uint16)x);
     w_u8(packet + 0xD, (uint8)value);
-    natural = r_s16(0x8004FA7E);
+    natural = texture_atlas[240].advance;
     second = packet + 20;
     if (natural < fill)
         w_u16(packet + 0x10, (uint16)natural);
     else
         w_u16(packet + 0x10, (uint16)fill);
-    value = r_u16(0x8004FA7A);
+    value = (uint16)texture_atlas[240].height;
     w_u8(packet + 4, (uint8)color);
     w_u8(packet + 5, (uint8)color);
     w_u16(packet + 0x12, (uint16)value);
     w_u8(packet + 6, (uint8)color);
-    cx = r_s16(0x8004FA74);
-    cy = r_s16(0x8004FA76);
+    cx = texture_atlas[240].clut_x;
+    cy = texture_atlas[240].clut_y;
     clut = GetClut(cx, cy);
     ordering = r_u32(0x8004608C);
     w_u16(packet + 0xE, (uint16)clut);
     AddPrim(psx_addr(ordering + 0x70, 4), psx_addr(packet, 20));
     SetSprt((SPRT *)psx_addr(second, 20));
-    shift = (2 - (uint32)r_s16(0x8004FA5C)) & 31;
-    value = r_u16(0x8004FA50);
+    shift = (2 - (uint32)texture_atlas[238].depth) & 31;
+    value = (uint16)texture_atlas[238].x;
     w_u8(second + 0xC, (uint8)((value & 63) << shift));
-    value = r_u16(0x8004FA52);
+    value = (uint16)texture_atlas[238].y;
     w_u16(second + 0xA, (uint16)y);
     w_u16(second + 8, (uint16)x);
     w_u8(second + 0xD, (uint8)value);
-    value = r_u16(0x8004FA5E);
+    value = (uint16)texture_atlas[238].advance;
     w_u16(second + 0x10, (uint16)value);
-    value = r_u16(0x8004FA5A);
+    value = (uint16)texture_atlas[238].height;
     w_u8(second + 4, (uint8)color);
     w_u8(second + 5, (uint8)color);
     w_u16(second + 0x12, (uint16)value);
     w_u8(second + 6, (uint8)color);
-    cx = r_s16(0x8004FA54);
-    cy = r_s16(0x8004FA56);
+    cx = texture_atlas[238].clut_x;
+    cy = texture_atlas[238].clut_y;
     clut = GetClut(cx, cy);
     ordering = r_u32(0x8004608C);
     w_u16(second + 0xE, (uint16)clut);
     AddPrim(psx_addr(ordering + 0x70, 4), psx_addr(second, 20));
-    natural = r_s16(0x8004FA7E);
+    natural = texture_atlas[240].advance;
     if (natural < fill) {
         packet = r_u32(0x80040690);
         w_u32(0x80040690, packet + 40);
         SetPolyFT4((POLY_FT4 *)psx_addr(packet, 40));
-        value = r_u16(0x8004FA00);
+        value = (uint16)texture_atlas[233].x;
         w_u8(packet + 0xC, (uint8)((value & 63) << shift));
-        value = r_u16(0x8004FA02);
+        value = (uint16)texture_atlas[233].y;
         w_u8(packet + 0xD, (uint8)value);
         value = r_u8(packet + 0xC);
-        other = r_u8(0x8004FA0E);
+        other = (uint8)texture_atlas[233].advance;
         saved = r_u8(packet + 0xD);
         w_u8(packet + 0x1C, (uint8)value);
         value = r_u8(packet + 0xC);
@@ -1184,34 +1177,34 @@ void game_draw_pause_setting_row(uint32 index, uint32 x, uint32 y, uint32 select
         w_u8(packet + 0x15, (uint8)saved);
         w_u8(packet + 0x14, (uint8)(value + other));
         value = r_u8(packet + 0xD);
-        other = r_u8(0x8004FA0A);
+        other = (uint8)texture_atlas[233].height;
         w_u8(packet + 0x1D, (uint8)(value + other));
         value = r_u8(packet + 0x14);
         other = r_u8(packet + 0x1D);
         w_u8(packet + 0x24, (uint8)value);
         w_u8(packet + 0x25, (uint8)other);
-        value = r_u16(0x8004FA7E);
+        value = (uint16)texture_atlas[240].advance;
         w_u16(packet + 0xA, (uint16)y);
         w_u16(packet + 8, (uint16)(value + x));
         value = r_u16(packet + 8);
-        other = r_u16(0x8004FA7E);
+        other = (uint16)texture_atlas[240].advance;
         saved = r_u16(packet + 8);
         w_u16(packet + 0x12, (uint16)y);
         w_u16(packet + 0x10, (uint16)(value + (uint32)fill - other));
         w_u16(packet + 0x18, (uint16)saved);
-        value = r_u16(0x8004FA0A);
+        value = (uint16)texture_atlas[233].height;
         w_u16(packet + 0x1A, (uint16)(value + y));
         value = r_u16(packet + 0x10);
         other = r_u16(packet + 0x1A);
         w_u16(packet + 0x20, (uint16)value);
         w_u16(packet + 0x22, (uint16)other);
-        cx = r_s16(0x8004FA04);
-        cy = r_s16(0x8004FA06);
+        cx = texture_atlas[233].clut_x;
+        cy = texture_atlas[233].clut_y;
         clut = GetClut(cx, cy);
         w_u16(packet + 0xE, (uint16)clut);
-        tp = r_s16(0x8004FA0C);
-        tu = r_s16(0x8004FA00);
-        tv = r_s16(0x8004FA02);
+        tp = texture_atlas[233].depth;
+        tu = texture_atlas[233].x;
+        tv = texture_atlas[233].y;
         page = GetTPage(tp, 0, tu, tv);
         w_u8(packet + 4, (uint8)color);
         w_u8(packet + 5, (uint8)color);
@@ -1223,12 +1216,12 @@ void game_draw_pause_setting_row(uint32 index, uint32 x, uint32 y, uint32 select
     packet = r_u32(0x80040690);
     w_u32(0x80040690, packet + 40);
     SetPolyFT4((POLY_FT4 *)psx_addr(packet, 40));
-    value = r_u16(0x8004F9D0);
+    value = (uint16)texture_atlas[230].x;
     w_u8(packet + 0xC, (uint8)((value & 63) << shift));
-    value = r_u16(0x8004F9D2);
+    value = (uint16)texture_atlas[230].y;
     w_u8(packet + 0xD, (uint8)value);
     value = r_u8(packet + 0xC);
-    other = r_u8(0x8004F9DE);
+    other = (uint8)texture_atlas[230].advance;
     saved = r_u8(packet + 0xD);
     w_u8(packet + 0x1C, (uint8)value);
     value = r_u8(packet + 0xC);
@@ -1236,7 +1229,7 @@ void game_draw_pause_setting_row(uint32 index, uint32 x, uint32 y, uint32 select
     w_u8(packet + 0x15, (uint8)saved);
     w_u8(packet + 0x14, (uint8)(value + other));
     value = r_u8(packet + 0xD);
-    other = r_u8(0x8004F9DA);
+    other = (uint8)texture_atlas[230].height;
     w_u8(packet + 0x1D, (uint8)(value + other));
     value = r_u8(packet + 0x14);
     other = r_u8(packet + 0x1D);
@@ -1245,30 +1238,30 @@ void game_draw_pause_setting_row(uint32 index, uint32 x, uint32 y, uint32 select
     value = r_u16(second + 0x10);
     w_u16(packet + 0xA, (uint16)y);
     w_u16(packet + 8, (uint16)(value + x));
-    value = r_u16(0x8004FA5E);
-    other = r_u16(0x8004FA4E);
+    value = (uint16)texture_atlas[238].advance;
+    other = (uint16)texture_atlas[237].advance;
     w_u16(packet + 0x12, (uint16)y);
     saved = 210 - value - other;
     value = r_u16(packet + 8);
     other = r_u16(packet + 8);
     w_u16(packet + 0x10, (uint16)(value + saved));
     w_u16(packet + 0x18, (uint16)other);
-    value = r_u16(0x8004F9DA);
+    value = (uint16)texture_atlas[230].height;
     w_u16(packet + 0x1A, (uint16)(value + y));
     value = r_u16(packet + 0x10);
     other = r_u16(packet + 0x1A);
     w_u16(packet + 0x20, (uint16)value);
     w_u16(packet + 0x22, (uint16)other);
-    cx = r_s16(0x8004F9D4);
-    cy = r_s16(0x8004F9D6);
+    cx = texture_atlas[230].clut_x;
+    cy = texture_atlas[230].clut_y;
     clut = GetClut(cx, cy);
     w_u16(packet + 0xE, (uint16)clut);
     w_u8(packet + 4, (uint8)color);
     w_u8(packet + 5, (uint8)color);
     w_u8(packet + 6, (uint8)color);
-    tp = r_s16(0x8004F9DC);
-    tu = r_s16(0x8004F9D0);
-    tv = r_s16(0x8004F9D2);
+    tp = texture_atlas[230].depth;
+    tu = texture_atlas[230].x;
+    tv = texture_atlas[230].y;
     page = GetTPage(tp, 0, tu, tv);
     ordering = r_u32(0x8004608C);
     w_u16(packet + 0x16, (uint16)page);
@@ -1276,20 +1269,20 @@ void game_draw_pause_setting_row(uint32 index, uint32 x, uint32 y, uint32 select
     packet = r_u32(0x80040690);
     w_u32(0x80040690, packet + 20);
     SetSprt((SPRT *)psx_addr(packet, 20));
-    shift = (2 - (uint32)r_s16(0x8004FA4C)) & 31;
-    value = r_u16(0x8004FA40);
+    shift = (2 - (uint32)texture_atlas[237].depth) & 31;
+    value = (uint16)texture_atlas[237].x;
     w_u8(packet + 0xC, (uint8)((value & 63) << shift));
-    value = r_u16(0x8004FA42);
+    value = (uint16)texture_atlas[237].y;
     w_u8(packet + 0xD, (uint8)value);
-    value = r_u16(0x8004FA4E);
+    value = (uint16)texture_atlas[237].advance;
     w_u16(packet + 0xA, (uint16)y);
     w_u16(packet + 8, (uint16)(x + 210 - value));
-    value = r_u16(0x8004FA4E);
+    value = (uint16)texture_atlas[237].advance;
     w_u16(packet + 0x10, (uint16)value);
-    value = r_u16(0x8004FA4A);
+    value = (uint16)texture_atlas[237].height;
     w_u16(packet + 0x12, (uint16)value);
-    cx = r_s16(0x8004FA44);
-    cy = r_s16(0x8004FA46);
+    cx = texture_atlas[237].clut_x;
+    cy = texture_atlas[237].clut_y;
     clut = GetClut(cx, cy);
     w_u8(packet + 4, (uint8)color);
     w_u8(packet + 5, (uint8)color);
@@ -1297,9 +1290,9 @@ void game_draw_pause_setting_row(uint32 index, uint32 x, uint32 y, uint32 select
     ordering = r_u32(0x8004608C);
     w_u16(packet + 0xE, (uint16)clut);
     AddPrim(psx_addr(ordering + 0x70, 4), psx_addr(packet, 20));
-    tp = r_s16(0x8004FA4C);
-    tu = r_s16(0x8004FA40);
-    tv = r_s16(0x8004FA42);
+    tp = texture_atlas[237].depth;
+    tu = texture_atlas[237].x;
+    tv = texture_atlas[237].y;
     page = GetTPage(tp, 1, tu, tv);
     packet = r_u32(0x80040690);
     SetDrawMode((DR_MODE *)psx_addr(packet, 12), 0, 1, (uint16)page, NULL);
@@ -1329,34 +1322,34 @@ static void game_draw_resource_text_cursor(uint32 x, uint32 y)
 uint32 game_poll_resource_job(void)
 {
     uint32 frame = r_u32(0x800F238C);
-    uint32 stream_state = r_u32(0x80040FE4);
+    uint32 stream_state = stream_control.state;
     uint32 x, y, mode, index, total, cursor, line, extra, spaces, value, next, first, second;
     uint32 layout[6], scroll = 0;
     sint32 remaining;
     FUNCTION_MARKER(0x800E96E4, "GAME.OVL");
     w_u32(0x800F238C, frame + 1);
-    if (stream_state == 6 || r_s16(0x800118FE) == 0)
+    if (stream_state == 6 || (sint16)audio_settings.voice == 0)
         w_u32(0x800F1958, 1);
-    if (r_u8(0x8004EA28) == 0) {
+    if (controllers.current[0].status == 0) {
         x = r_u32(0x800F2384);
         y = r_u32(0x800F2388);
-        mode = r_u32(0x800311C0);
-        w_u32(0x80033D2C, 84);
-        w_u8(0x8004617C, 160);
-        w_u8(0x80033D38, 160);
-        w_u8(0x80053680, 160);
-        w_u32(0x80053688, x);
-        w_u32(0x8005368C, y);
+        mode = video_standard;
+        game_font.bank = 84;
+        draw_color.red = 160;
+        draw_color.green = 160;
+        draw_color.blue = 160;
+        game_font.x = x;
+        game_font.y = y;
         if (mode != 0)
-            w_u32(0x8005368C, y + (uint32)((sint32)y >> 4));
+            game_font.y = y + (uint32)((sint32)y >> 4);
         font_draw_current(game_script_text_native(0x80010210));
     }
-    w_u32(0x80033D2C, 84);
+    game_font.bank = 84;
     layout[1] = r_u32(0x800F193C);
     total = r_u32(0x800F1934);
-    w_u8(0x8004617C, 128);
-    w_u8(0x80033D38, 128);
-    w_u8(0x80053680, 128);
+    draw_color.red = 128;
+    draw_color.green = 128;
+    draw_color.blue = 128;
     layout[2] = 0x505060;
     line = 0x800F1988;
     extra = 0x800F21F8;
@@ -1448,7 +1441,7 @@ void game_begin_resource_job(void)
     w_u32(0x800F193C, 65);
     w_u32(0x800F1938, 1);
     w_u32(0x800F1940, 0);
-    strcpy(filename, game_script_text_native(0x80010518));
+    strcpy(filename, campaign_progress.filename);
     extension = strchr(filename, '.');
     if (extension != NULL)
         *extension = 0;
@@ -1463,7 +1456,7 @@ void game_begin_resource_job(void)
         buffer = r_u32(0x800F1930);
         w_u8(buffer + size + 1, 0);
         buffer = r_u32(0x800F1930);
-        w_u32(0x80033D2C, 84);
+        game_font.bank = 84;
         count = game_parse_briefing_text(buffer, 0x800F192C);
         w_u32(0x800F1938, 1);
     } else {
@@ -1472,12 +1465,12 @@ void game_begin_resource_job(void)
     w_u32(0x800F1958, 0);
     asset = game_request_stream_preset_three();
     if ((sint32)count > 0) {
-        mode = r_u32(0x800311C0);
+        mode = video_standard;
         divisor = (sint32)asset / (mode != 0 ? 6 : 5);
         if (divisor == 0)
             trap(7);
         interval = (sint32)((sint64)0x1900000 / divisor);
-        next_mode = r_u32(0x800311C0);
+        next_mode = video_standard;
         w_u32(0x800F194C, (uint32)interval);
         ticks = (sint32)(asset - 600) / (next_mode != 0 ? 6 : 5);
         numerator = (sint32)((uint32)ticks << 8);
@@ -1579,9 +1572,9 @@ void game_draw_projected_light_occlusion(uint32 position, uint32 index)
     uint32 dx, dy, squared, parity, color, edge, triple_x, triple_y, nine_x, nine_y;
     FUNCTION_MARKER(0x8008D410, "GAME.OVL");
     radius = (sint16)r_u16(0x80123F92 + index * 28);
-    w_u32(0x80034D6C, 0);
-    w_u32(0x80034D70, 0);
-    w_u32(0x80034D74, 0);
+    camera_state.render.t[0] = 0;
+    camera_state.render.t[1] = 0;
+    camera_state.render.t[2] = 0;
     quarter = radius >> 2;
     eighth = radius >> 3;
     depth = RotTransPers((SVECTOR *)psx_addr(position, 8), &screen, &projection, &flags);
@@ -1626,7 +1619,7 @@ void game_draw_projected_light_occlusion(uint32 position, uint32 index)
         brightness = (sint32)(255 - count * 15);
         sx = (sint16)(uint32)screen;
         w_u32(0x800F3DF0 + index * 4, (uint32)sx);
-        parity = r_u32(0x800311B8) & 1;
+        parity = frame_number & 1;
         sy = (sint16)((uint32)screen >> 16);
         w_u32(0x800F3E00 + index * 4, (uint32)sy);
         if (count == 16)
@@ -1692,9 +1685,9 @@ void game_draw_red_light_occlusion(uint32 position, uint32 index)
     uint32 dx, dy, squared, parity, color, edge, triple_x, triple_y, nine_x, nine_y;
     FUNCTION_MARKER(0x8008D9B8, "GAME.OVL");
     radius = (sint16)r_u16(0x80123F92 + index * 28);
-    w_u32(0x80034D6C, 0);
-    w_u32(0x80034D70, 0);
-    w_u32(0x80034D74, 0);
+    camera_state.render.t[0] = 0;
+    camera_state.render.t[1] = 0;
+    camera_state.render.t[2] = 0;
     quarter = radius >> 2;
     eighth = radius >> 3;
     depth = RotTransPers((SVECTOR *)psx_addr(position, 8), &screen, &projection, &flags);
@@ -1739,7 +1732,7 @@ void game_draw_red_light_occlusion(uint32 position, uint32 index)
         brightness = (sint32)(255 - count * 15);
         sx = (sint16)(uint32)screen;
         w_u32(0x800F3DF0 + index * 4, (uint32)sx);
-        parity = r_u32(0x800311B8) & 1;
+        parity = frame_number & 1;
         sy = (sint16)((uint32)screen >> 16);
         w_u32(0x800F3E00 + index * 4, (uint32)sy);
         if (count == 16)
@@ -1806,9 +1799,9 @@ void game_draw_violet_light_occlusion(uint32 position, uint32 index)
     uint32 dx, dy, squared, parity, color, edge, triple_x, triple_y, nine_x, nine_y;
     FUNCTION_MARKER(0x8008DF64, "GAME.OVL");
     radius = (sint16)r_u16(0x80123F92 + index * 28);
-    w_u32(0x80034D6C, 0);
-    w_u32(0x80034D70, 0);
-    w_u32(0x80034D74, 0);
+    camera_state.render.t[0] = 0;
+    camera_state.render.t[1] = 0;
+    camera_state.render.t[2] = 0;
     quarter = radius >> 2;
     eighth = radius >> 3;
     depth = RotTransPers((SVECTOR *)psx_addr(position, 8), &screen, &projection, &flags);
@@ -1853,7 +1846,7 @@ void game_draw_violet_light_occlusion(uint32 position, uint32 index)
         brightness = (sint32)(255 - count * 15);
         sx = (sint16)(uint32)screen;
         w_u32(0x800F3DF0 + index * 4, (uint32)sx);
-        parity = r_u32(0x800311B8) & 1;
+        parity = frame_number & 1;
         sy = (sint16)((uint32)screen >> 16);
         w_u32(0x800F3E00 + index * 4, (uint32)sy);
         if (count == 16)
@@ -1916,7 +1909,7 @@ void game_update_warp_grid(uint32 index)
     uint32 offset, state, phase, timer, shift, scale, value, product, row, column;
     uint32 red, green = 0, blue, camera, x, y, z, camera_x, camera_y, camera_z;
     uint32 point, linear, packet, packet_base, parity, last_y, depth_value, velocity;
-    uint32 next_row, previous_row, neighbors, sum, height, object, ticks, depth_address;
+    uint32 next_row, previous_row, neighbors, sum, height, object, ticks;
     sint32 screen, projection, flags, depth, tx, ty, tz, hx, hy, hz, length, average;
     MATRIX scaled, rotation;
     SVECTOR angle;
@@ -1960,7 +1953,7 @@ void game_update_warp_grid(uint32 index)
             scaled.m[row][column] = (sint16)((sint32)product >> 6);
         }
     }
-    MulMatrix0((MATRIX *)psx_addr(0x80035060, 20), &scaled, &scaled);
+    MulMatrix0(&camera_state.view, &scaled, &scaled);
     phase = r_u32(0x8010ACD8 + offset);
     angle.vx = 0;
     angle.vy = 0;
@@ -1977,19 +1970,19 @@ void game_update_warp_grid(uint32 index)
     z = r_u32(0x8010AD10 + offset);
     camera_z = r_u32(camera + 16);
     difference.vz = (sint32)(z - camera_z);
-    ApplyMatrixLV((MATRIX *)psx_addr(0x80035060, 20), &difference, &difference);
+    ApplyMatrixLV(&camera_state.view, &difference, &difference);
     tx = difference.vx >> 4;
-    w_u32(0x80034D6C, (uint32)tx);
+    camera_state.render.t[0] = (sint32)tx;
     hx = tx < 0 ? -tx : tx;
     ty = difference.vy >> 4;
     tz = difference.vz >> 4;
-    w_u32(0x80034D70, (uint32)ty);
-    w_u32(0x80034D74, (uint32)tz);
+    camera_state.render.t[1] = (sint32)ty;
+    camera_state.render.t[2] = (sint32)tz;
     hy = ty < 0 ? -ty : ty;
     hz = tz < 0 ? -tz : tz;
     if (hx < 32000 && hy < 32000 && hz < 32000) {
         SetRotMatrix(&scaled);
-        SetTransMatrix((MATRIX *)psx_addr(0x80034D58, 32));
+        SetTransMatrix(&camera_state.render);
         angle.vx = 0;
         angle.vy = 0;
         angle.vz = 0;
@@ -2002,45 +1995,44 @@ void game_update_warp_grid(uint32 index)
                         linear = row * 16 + column;
                         point = 0x8010FD18 + offset + row * 128 + column * 8;
                         depth = RotTransPers((SVECTOR *)psx_addr(point, 8), &screen, &projection, &flags);
-                        w_u32(0x80033D50 + linear * 4, (uint32)screen);
-                        w_u32(0x800510F8 + linear * 4, (uint32)depth);
+                        geometry_workspace.screen[linear] = screen;
+                        projection_workspace.depth[linear] = (uint32)depth;
                     }
                 }
-                depth_address = 0x800510F8 + 255 * 4;
                 for (row = 0; row < 16; ++row) {
                     next_row = ((row + 1) & 15) * 16;
                     for (column = 0; column < 15; ++column) {
-                        parity = r_u32(0x800311B8) & 1;
+                        parity = frame_number & 1;
                         packet_base = offset + row * 0x500 + column * 0x50;
                         packet = 0x8010AD18 + packet_base + parity * 40;
-                        depth_value = r_u32(depth_address);
+                        depth_value = projection_workspace.depth[255];
                         linear = row * 16 + column;
-                        value = r_u16(0x80033D50 + linear * 4);
+                        value = (uint16)geometry_workspace.points[linear].x;
                         w_u16(packet + 8, (uint16)value);
-                        value = r_u16(0x80033D52 + linear * 4);
+                        value = (uint16)geometry_workspace.points[linear].y;
                         w_u16(packet + 10, (uint16)value);
                         linear = next_row + column;
-                        value = r_u16(0x80033D50 + linear * 4);
+                        value = (uint16)geometry_workspace.points[linear].x;
                         w_u16(packet + 16, (uint16)value);
-                        value = r_u16(0x80033D52 + linear * 4);
+                        value = (uint16)geometry_workspace.points[linear].y;
                         w_u16(packet + 18, (uint16)value);
                         linear = row * 16 + column + 1;
-                        value = r_u16(0x80033D50 + linear * 4);
+                        value = (uint16)geometry_workspace.points[linear].x;
                         w_u16(packet + 24, (uint16)value);
-                        value = r_u16(0x80033D52 + linear * 4);
+                        value = (uint16)geometry_workspace.points[linear].y;
                         w_u16(packet + 26, (uint16)value);
                         linear = next_row + column + 1;
-                        value = r_u16(0x80033D50 + linear * 4);
+                        value = (uint16)geometry_workspace.points[linear].x;
                         w_u16(packet + 32, (uint16)value);
-                        last_y = r_u16(0x80033D52 + linear * 4);
+                        last_y = (uint16)geometry_workspace.points[linear].y;
                         depth_value <<= 6;
                         w_u8(packet + 4, (uint8)red);
-                        parity = r_u32(0x800311B8) & 1;
+                        parity = frame_number & 1;
                         w_u16(packet + 34, (uint16)last_y);
                         w_u8(0x8010AD1D + packet_base + parity * 40, (uint8)green);
-                        parity = r_u32(0x800311B8) & 1;
+                        parity = frame_number & 1;
                         w_u8(0x8010AD1E + packet_base + parity * 40, (uint8)blue);
-                        parity = r_u32(0x800311B8) & 1;
+                        parity = frame_number & 1;
                         render_insert_primitive((sint32)depth_value, 0x8010AD18 + packet_base + parity * 40);
                     }
                 }
@@ -2149,4 +2141,3 @@ void game_update_warp_grid(uint32 index)
     }
     w_u32(0x8010ACD4 + offset, ticks);
 }
-

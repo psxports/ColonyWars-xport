@@ -83,45 +83,6 @@ uint32 front_write_card_blocks(uint32 port, const char *name, const uint8 *data,
     return 0;
 }
 
-uint32 front_snapshot_basic_settings(uint32 destination)
-{
-    uint32 record;
-    uint32 offset;
-    uint32 index;
-    uint32 byte;
-    uint32 output;
-    uint32 alignment;
-    uint32 values[4];
-    uint32 value;
-    FUNCTION_MARKER(0x8009E0E8, "FRONT.OVL");
-    for (index = 0; index < 7u; ++index)
-        w_u16(destination + 0x20u + index * 2u, r_u16(0x800118F4u + index * 2u));
-    for (record = 0; record < 5u; ++record) {
-        output = destination + 0x60u + record * 48u;
-        alignment = output & 3u;
-        for (offset = 0; offset < 48u; offset += 16u) {
-            for (index = 0; index < 4u; ++index)
-                values[index] = r_u32(0x800421C0u + record * 48u + offset + index * 4u);
-            for (index = 0; index < 4u; ++index) {
-                if (alignment != 0u) {
-                    for (byte = 4u - alignment; byte < 4u; ++byte)
-                        w_u8(output + offset + index * 4u + byte, values[index] >> (byte * 8u));
-                    for (byte = 0; byte < 4u - alignment; ++byte)
-                        w_u8(output + offset + index * 4u + byte, values[index] >> (byte * 8u));
-                } else {
-                    w_u32(output + offset + index * 4u, values[index]);
-                }
-            }
-        }
-    }
-    w_u32(destination + 0x150u, r_u32(0x800311C0u));
-    for (index = 0; index < 5u; ++index) {
-        value = r_u32(0x8001056Cu + index * 4u);
-        w_u32(destination + 0x154u + index * 4u, value);
-    }
-    return value;
-}
-
 uint32 front_prepare_card_monitor(void)
 {
     FUNCTION_MARKER(0x8009E880, "FRONT.OVL");
@@ -181,122 +142,6 @@ void front_run_card_monitor(uint32 enabled)
         VSync(0);
         front_update_card_monitor();
     }
-}
-
-void front_apply_display_origin(void)
-{
-    DISPENV environment;
-    uint32 x;
-    uint32 y;
-    FUNCTION_MARKER(0x800A6E94, "FRONT.OVL");
-    gpu_get_display_env(&environment);
-    x = r_u32(0x80010564u);
-    y = r_u32(0x80010568u);
-    environment.screen.x = (sint16)x;
-    environment.screen.y = (sint16)y;
-    w_u16(0x800FB8E0u, x);
-    w_u16(0x800FB8E2u, y);
-    PutDispEnv(&environment);
-}
-
-void front_restore_settings(uint32 settings)
-{
-    uint32 index;
-    uint32 record;
-    uint32 offset;
-    uint32 byte;
-    uint32 source;
-    uint32 destination;
-    uint32 values[4];
-    uint32 current_mode;
-    uint32 requested_mode;
-    uint32 pal_x;
-    uint32 pal_y;
-    uint32 ntsc_x;
-    uint32 ntsc_y;
-    FUNCTION_MARKER(0x8009E50C, "FRONT.OVL");
-    w_u16(0x800595F8u, r_u16(settings));
-    w_u16(0x800595FAu, r_u16(settings + 2u));
-    w_u16(0x800595FCu, r_u16(settings + 4u));
-    w_u16(0x800595FEu, r_u16(settings + 6u));
-    w_u16(0x8005960Cu, r_u16(settings + 8u));
-    w_u16(0x8005960Eu, r_u16(settings + 10u));
-    for (offset = 0; offset < 80u; offset += 16u) {
-        for (index = 0; index < 4u; ++index)
-            values[index] = r_u32(settings + 12u + offset + index * 4u);
-        for (index = 0; index < 4u; ++index)
-            w_u32(0x800118E0u + offset + index * 4u, values[index]);
-    }
-    w_u32(0x80011930u, r_u32(settings + 92u));
-    for (record = 0; record < 5u; ++record) {
-        source = settings + 0x60u + record * 48u;
-        destination = 0x800421C0u + record * 48u;
-        for (offset = 0; offset < 48u; offset += 16u) {
-            for (index = 0; index < 4u; ++index)
-                values[index] = r_u32(source + offset + index * 4u);
-            for (index = 0; index < 4u; ++index) {
-                w_u32(destination + offset + index * 4u, values[index]);
-                if ((source & 3u) != 0u)
-                    w_u32(destination + offset + index * 4u, values[index]);
-            }
-        }
-    }
-    pal_x = r_u32(settings + 0x154u);
-    current_mode = r_u32(0x800311C0u);
-    w_u32(0x8001056Cu, pal_x);
-    pal_y = r_u32(settings + 0x158u);
-    w_u32(0x80010570u, pal_y);
-    ntsc_x = r_u32(settings + 0x15Cu);
-    w_u32(0x80010574u, ntsc_x);
-    ntsc_y = r_u32(settings + 0x160u);
-    w_u32(0x80010578u, ntsc_y);
-    requested_mode = r_u32(settings + 0x150u);
-    if (current_mode != requested_mode) {
-        if (requested_mode != 0u)
-            front_select_pal_display();
-        else
-            front_select_ntsc_display();
-    } else {
-        if (current_mode != 0u) {
-            w_u32(0x80010564u, pal_x);
-            w_u32(0x80010568u, pal_y);
-        } else {
-            w_u32(0x80010564u, ntsc_x);
-            w_u32(0x80010568u, ntsc_y);
-        }
-        front_apply_display_origin();
-    }
-    w_u32(0x8001057Cu, r_u32(settings + 0x164u));
-    for (record = 0; record < 19u; ++record) {
-        w_u8(0x80010478u + record, r_u8(settings + 0x1EDu + record));
-        for (byte = 0; byte < 7u; ++byte)
-            w_u8(0x80010490u + record * 7u + byte, r_u8(settings + 0x168u + record * 7u + byte));
-    }
-    for (byte = 0; byte < 7u; ++byte)
-        w_u8(0x80010F5Cu + byte, r_u8(settings + 0x200u + byte));
-    if (r_s16(0x800595F8u) >= 91) {
-        w_u8(0x80010518u, 0u);
-        w_u32(0x800F3150u, 1u);
-    } else {
-        w_u32(0x800F3150u, 0u);
-    }
-    if (r_u32(0x800595F8u) == 0u || r_s16(0x800595F8u) == 90) {
-        w_u16(0x800595FCu, 0u);
-        w_u16(0x800595F8u, 0u);
-        w_u16(0x8005960Cu, 1u);
-        w_u16(0x8005960Eu, 1u);
-        w_u16(0x800595FEu, 1u);
-        w_u16(0x800595FAu, 1u);
-    }
-}
-
-uint32 front_store_vertical_adjustment(void)
-{
-    uint32 value;
-    FUNCTION_MARKER(0x800A6EE4, "FRONT.OVL");
-    value = (uint32)r_s16(0x8010D0DCu) - 31u;
-    w_u32(0x8001057Cu, value);
-    return value;
 }
 
 void front_append_card_draw_mode(void)
@@ -445,7 +290,7 @@ void front_draw_card_directory(void)
     sint32 frame;
     FUNCTION_MARKER(0x8009EEFC, "FRONT.OVL");
     ticks = r_u32(0x8010D12Cu);
-    w_u32(0x800FB870u, 0x53u);
+    front_font.bank = 0x53u;
     w_u32(0x8010D12Cu, ticks + 1u);
     for (port = 0u; port < 2u; ++port) {
         column = port * 195u;
@@ -573,12 +418,12 @@ void front_draw_card_menu(void)
             ++cards;
         }
     }
-    w_u8(0x800F2FA8u, (sint32)own_files > 0 ? 0u : 1u);
-    w_u8(0x800F2FA9u, (sint32)cards > 0 ? 0u : 1u);
-    w_u8(0x800F2FAAu, free_blocks - 1u < 29u && cards == 2u ? 0u : 1u);
-    w_u8(0x800F2FABu, (sint32)free_blocks < 30 && (sint32)cards > 0 ? 0u : 1u);
+    front_menu.action_state[0] = (uint8)((sint32)own_files > 0 ? 0u : 1u);
+    front_menu.action_state[1] = (uint8)((sint32)cards > 0 ? 0u : 1u);
+    front_menu.action_state[2] = (uint8)(free_blocks - 1u < 29u && cards == 2u ? 0u : 1u);
+    front_menu.action_state[3] = (uint8)((sint32)free_blocks < 30 && (sint32)cards > 0 ? 0u : 1u);
     labels = r_u32(0x8010D15Cu);
-    w_u32(0x800FB870u, 0xFDu);
+    front_font.bank = 0xFDu;
     front_draw_colored_text(r_u32(labels + 0xCCu), 46u, 64u, 0x808080u);
     front_draw_card_directory();
 }
@@ -597,13 +442,13 @@ void front_update_card_selection(void)
     uint32 header;
     uint32 free_blocks;
     FUNCTION_MARKER(0x8009F7B0, "FRONT.OVL");
-    buttons = r_u32(0x80053684u);
+    buttons = frame_buttons.pressed;
     if (buttons == 0u) {
         repeat = r_u32(0x8010D134u) - 1u;
         w_u32(0x8010D134u, repeat);
         if (repeat == 0u) {
             repeat = r_u32(0x8010D13Cu);
-            buttons = r_u32(0x8004616Cu);
+            buttons = frame_buttons.held;
             w_u32(0x8010D134u, repeat);
         }
     } else {
@@ -753,7 +598,7 @@ void front_initialize_load_selection(void)
     front_configure_layer(1u, 1u, 0xA8u);
     count = r_u32(0x800F2F78u);
     w_u32(0x8010D130u, 0u);
-    w_u16(0x800F3114u, 0u);
+    front_flow.navigation_enabled = (uint16)(0u);
     w_u32(0x8010D11Cu, 0u);
     if (count == 0u)
         w_u32(0x8010D11Cu, 1u);
@@ -788,49 +633,6 @@ uint32 front_request_card_setup(void)
     return 1u;
 }
 
-uint32 front_initialize_character_picker(uint32 texture, const PSX_RECT *rectangle, uint32 characters)
-{
-    uint32 length = 0u;
-    uint32 atlas;
-    uint32 width;
-    sint32 doubled_width;
-    sint32 columns;
-    sint32 columns16;
-    sint32 numerator;
-    uint32 rows;
-    FUNCTION_MARKER(0x800A5A34, "FRONT.OVL");
-    w_u32(0x800FB0C8u, texture);
-    w_u16(0x800FB0DEu, 0u);
-    w_u32(0x800FB0CCu, characters);
-    while (r_u8(characters + length) != 0u)
-        ++length;
-    w_u16(0x800FB0D0u, length);
-    w_u16(0x800FB0DAu, (uint16)rectangle->x);
-    texture = r_u32(0x800FB0C8u);
-    w_u16(0x800FB0DCu, (uint16)rectangle->y);
-    atlas = 0x8004EB70u + (texture << 4);
-    width = (uint32)r_s16(atlas + 8u) << ((2u - (uint32)r_s16(atlas + 12u)) & 31u);
-    w_u16(0x800FB0D6u, width);
-    w_u16(0x800FB0D8u, r_u16(atlas + 10u));
-    doubled_width = (sint32)(sint16)width * 2;
-    if (doubled_width == 0)
-        abort();
-    columns = rectangle->w / doubled_width;
-    columns16 = (sint16)columns;
-    numerator = (sint32)(sint16)length + columns16 - 1;
-    if (columns16 == 0)
-        abort();
-    rows = (uint32)(numerator / columns16);
-    w_u32(0x800FB0C0u, 0x808080u);
-    w_u16(0x800FB0E4u, 30u);
-    w_u16(0x800FB0E0u, 30u);
-    w_u32(0x800FB0C4u, 0x404040u);
-    w_u16(0x800FB0E2u, 8u);
-    w_u16(0x800FB0D2u, (uint16)columns);
-    w_u16(0x800FB0D4u, rows);
-    return rows;
-}
-
 uint32 front_initialize_save_menu(void)
 {
     PSX_RECT rectangle;
@@ -847,14 +649,14 @@ uint32 front_initialize_save_menu(void)
     rectangle.y = 200;
     rectangle.w = 250;
     rectangle.h = 20;
-    front_initialize_character_picker(0xFDu, &rectangle, 0x800CC7CCu);
+    front_initialize_character_picker(0xFDu, &rectangle, front_save_alphabet);
     first_changes = r_u32(0x800F2D98u);
     second_changes = r_u32(0x800F2D9Cu);
-    existing_save = r_s32(0x80010248u);
+    existing_save = (sint32)missions_since_snapshot;
     w_u32(0x8010D130u, 0u);
     w_u8(0x8010D150u, 0u);
     w_u32(0x8010D140u, 0u);
-    w_u16(0x800F3114u, 0u);
+    front_flow.navigation_enabled = (uint16)(0u);
     w_u32(0x8010D148u, first_changes);
     w_u32(0x8010D14Cu, second_changes);
     if (existing_save > 0)
@@ -862,17 +664,14 @@ uint32 front_initialize_save_menu(void)
     return 8u;
 }
 
-uint32 front_load_selected_settings(uint32 destination)
+uint32 front_load_selected_settings(void)
 {
     uint32 slot;
     uint32 port;
     uint32 bytes;
     uint32 buffer;
-    uint32 settings;
+    SETTINGS_RECORD settings;
     uint32 result;
-    uint32 offset;
-    uint32 index;
-    uint32 values[4];
     FUNCTION_MARKER(0x800A26A0, "FRONT.OVL");
     slot = r_u32(0x8010D120u);
     port = r_u32(0x8010D11Cu);
@@ -883,23 +682,17 @@ uint32 front_load_selected_settings(uint32 destination)
         slot = r_u32(0x8010D120u);
         result = front_read_card_file(port, slot, (uint8 *)psx_addr(buffer, bytes), (sint32)bytes) & 255u;
         w_u32(0x8010D124u, result);
-        settings = buffer + 512u;
-        if (result != 0u) {
-            front_encode_settings_code(settings);
-            if (strcmp(front_card_format_pointer(0x800FB220u), front_card_format_pointer(buffer + 0x407u)) == 0) {
-                for (offset = 0u; offset < 528u; offset += 16u) {
-                    for (index = 0u; index < 4u; ++index)
-                        values[index] = r_u32(settings + offset + index * 4u);
-                    for (index = 0u; index < 4u; ++index)
-                        w_u32(destination + offset + index * 4u, values[index]);
-                }
-                for (index = 0u; index < 3u; ++index)
-                    values[index] = r_u32(settings + 528u + index * 4u);
-                for (index = 0u; index < 3u; ++index)
-                    w_u32(destination + 528u + index * 4u, values[index]);
-            } else {
+        if (result != 0u)
+        {
+            XASSERT(bytes >= 512 + sizeof(settings));
+            memcpy(&settings, psx_addr(buffer + 512, sizeof(settings)), sizeof(settings));
+            front_encode_settings_code(&settings);
+            if (strcmp(front_settings.code, settings.code) == 0)
+                front_settings.loaded = settings;
+            else
+            {
                 w_u32(0x8010D124u, 0u);
-                front_encode_settings_code(destination);
+                front_encode_settings_code(&front_settings.loaded);
             }
         }
         heap_free(buffer);
@@ -926,7 +719,7 @@ void front_update_load_confirmation(void)
         w_u32(0x8010D118u, 1u);
         front_update_card_selection();
         w_u32(0x8010D118u, 0u);
-        if ((r_u32(0x80053684u) & 0x40u) == 0u)
+        if ((frame_buttons.pressed & 0x40u) == 0u)
             return;
         port = r_u32(0x8010D11Cu);
         slot = r_u32(0x8010D120u);
@@ -934,23 +727,23 @@ void front_update_load_confirmation(void)
             return;
         sound_play_sample_pitch(11u, 128u);
         sound_play_sample_pitch(11u, 128u);
-        w_u16(0x800F3118u, 0u);
+        front_flow.transition_pending = (uint16)(0u);
         w_u32(0x8010D130u, 1u);
         w_u32(0x800F2D3Cu, 18u);
     } else if (state == 1u) {
         front_configure_layer(0u, 0xFFFFFFFFu, 0xA9u);
         front_configure_layer(1u, 0xFFFFFFFFu, 0xA8u);
         labels = r_u32(0x8010D15Cu);
-        w_u32(0x800FB870u, 0xFDu);
+        front_font.bank = 0xFDu;
         front_draw_colored_text(r_u32(labels + 0xA8u), 44u, 136u, 0x808080u);
         timer = r_u32(0x800F2D3Cu);
         if (timer == 0u) {
-            if (front_load_selected_settings(0x8010D578u) == 1u) {
+            if (front_load_selected_settings() == 1u) {
                 w_u32(0x8010D130u, 2u);
-                w_u8(0x800F2FA8u, 0u);
+                front_menu.action_state[0] = (uint8)(0u);
                 timer = 3u;
             } else {
-                w_u16(0x800F3118u, 1u);
+                front_flow.transition_pending = (uint16)(1u);
                 w_u32(0x8010D130u, 3u);
                 timer = 120u;
             }
@@ -962,7 +755,7 @@ void front_update_load_confirmation(void)
         front_configure_layer(0u, 4u, 0xA9u);
         front_configure_layer(1u, 1u, 0xA8u);
         stage = r_s16(0x8010D580u);
-        w_u32(0x800FB870u, 0xFDu);
+        front_font.bank = 0xFDu;
         if (stage < 90)
             title = r_u32(0x800F2468u + ((uint32)stage << 2));
         else
@@ -983,8 +776,8 @@ void front_update_load_confirmation(void)
         front_draw_colored_text(0x80086B50u, width + 44u, 136u, 0x808080u);
         timer = r_u32(0x800F2D3Cu);
         if (timer == 0u) {
-            w_u16(0x800F3118u, 1u);
-            w_u16(0x800F3114u, 1u);
+            front_flow.transition_pending = (uint16)(1u);
+            front_flow.navigation_enabled = (uint16)(1u);
             timer = r_u32(0x800F2D3Cu);
         }
         if ((sint32)timer >= 0)
@@ -992,10 +785,10 @@ void front_update_load_confirmation(void)
     } else if (state == 3u) {
         front_configure_layer(0u, 5u, 0xA9u);
         timer = r_u32(0x800F2D3Cu);
-        w_u32(0x800FB870u, 0xFDu);
+        front_font.bank = 0xFDu;
         timer -= 1u;
         w_u32(0x800F2D3Cu, timer);
-        if (timer == 0u || (r_u32(0x80053684u) & 0x40u) != 0u) {
+        if (timer == 0u || (frame_buttons.pressed & 0x40u) != 0u) {
             sound_play_sample_pitch(11u, 128u);
             sound_play_sample_pitch(11u, 128u);
             w_u32(0x8010D130u, 0u);
@@ -1010,9 +803,9 @@ void front_update_load_confirmation(void)
 void front_draw_text_entry_frame(uint32 texture, const PSX_RECT *rectangle, uint32 color)
 {
     uint32 packet;
-    uint32 first;
-    uint32 middle;
-    uint32 last;
+    const ATLAS_ENTRY *first;
+    const ATLAS_ENTRY *middle;
+    const ATLAS_ENTRY *last;
     uint32 mode_packet;
     uint32 table;
     uint32 value;
@@ -1031,33 +824,33 @@ void front_draw_text_entry_frame(uint32 texture, const PSX_RECT *rectangle, uint
     w_u8(packet + 27u, 0x64u);
     w_u8(packet + 43u, 9u);
     w_u8(packet + 47u, 0x2Cu);
-    first = 0x8004EB70u + (texture << 4);
-    middle = first + 16u;
-    last = first + 32u;
+    first = &texture_atlas[texture];
+    middle = first + 1;
+    last = first + 2;
     value = (uint32)rectangle->x;
     other = (uint32)rectangle->y;
     width = (uint32)rectangle->w;
-    depth = r_s16(first + 12u);
+    depth = first->depth;
     shift = (2u - (uint32)depth) & 31u;
     w_u16(packet + 8u, value);
     w_u16(packet + 10u, other);
-    w_u8(packet + 12u, (r_u16(first) & 63u) << shift);
-    w_u8(packet + 13u, r_u16(first + 2u));
-    w_u16(packet + 16u, (uint32)r_s16(first + 8u) << shift);
-    w_u16(packet + 18u, r_u16(first + 10u));
-    clut = GetClut(r_s16(first + 4u), r_s16(first + 6u));
+    w_u8(packet + 12u, ((uint16)first->x & 63u) << shift);
+    w_u8(packet + 13u, (uint16)first->y);
+    w_u16(packet + 16u, (uint32)first->width << shift);
+    w_u16(packet + 18u, (uint16)first->height);
+    clut = GetClut(first->clut_x, first->clut_y);
     w_u16(packet + 14u, clut);
-    w_u8(packet + 32u, (r_u16(last) & 63u) << shift);
-    w_u8(packet + 33u, r_u16(last + 2u));
-    value = (uint32)r_s16(last + 8u) << shift;
+    w_u8(packet + 32u, ((uint16)last->x & 63u) << shift);
+    w_u8(packet + 33u, (uint16)last->y);
+    value = (uint32)last->width << shift;
     other = r_u16(packet + 10u);
     w_u16(packet + 36u, value);
-    w_u16(packet + 38u, r_u16(last + 10u));
+    w_u16(packet + 38u, (uint16)last->height);
     value = r_u16(packet + 8u);
-    bottom = (uint32)r_s16(last + 8u) << shift;
+    bottom = (uint32)last->width << shift;
     w_u16(packet + 30u, other);
     w_u16(packet + 28u, value + width - bottom);
-    clut = GetClut(r_s16(last + 4u), r_s16(last + 6u));
+    clut = GetClut(last->clut_x, last->clut_y);
     value = r_u16(packet + 8u);
     other = r_u16(packet + 16u);
     bottom = r_u16(packet + 30u);
@@ -1071,14 +864,14 @@ void front_draw_text_entry_frame(uint32 texture, const PSX_RECT *rectangle, uint
     w_u16(packet + 58u, bottom);
     w_u16(packet + 56u, other);
     w_u16(packet + 64u, width);
-    w_u16(packet + 66u, value + r_u16(middle + 10u));
+    w_u16(packet + 66u, value + (uint16)middle->height);
     value = r_u16(packet + 56u);
     other = r_u16(packet + 66u);
     w_u16(packet + 72u, value);
     w_u16(packet + 74u, other);
-    w_u8(packet + 52u, (r_u16(middle) & 63u) << shift);
+    w_u8(packet + 52u, ((uint16)middle->x & 63u) << shift);
     value = r_u8(packet + 52u) + 1u;
-    other = r_u16(middle + 2u);
+    other = (uint16)middle->y;
     w_u8(packet + 60u, value);
     w_u8(packet + 53u, other);
     if ((value & 255u) == 0u)
@@ -1088,14 +881,14 @@ void front_draw_text_entry_frame(uint32 texture, const PSX_RECT *rectangle, uint
     w_u8(packet + 61u, value);
     value = r_u8(packet + 53u);
     w_u8(packet + 68u, other);
-    w_u8(packet + 69u, value + r_u8(middle + 10u));
+    w_u8(packet + 69u, value + (uint8)middle->height);
     value = r_u8(packet + 60u);
     other = r_u8(packet + 69u);
     w_u8(packet + 76u, value);
     w_u8(packet + 77u, other);
-    clut = GetClut(r_s16(middle + 4u), r_s16(middle + 6u));
+    clut = GetClut(middle->clut_x, middle->clut_y);
     w_u16(packet + 54u, clut);
-    page = GetTPage(depth, 1, r_s16(middle), r_s16(middle + 2u));
+    page = GetTPage(depth, 1, middle->x, middle->y);
     w_u16(packet + 62u, page);
     w_u8(packet + 4u, color);
     w_u8(packet + 5u, color >> 8);
@@ -1110,7 +903,7 @@ void front_draw_text_entry_frame(uint32 texture, const PSX_RECT *rectangle, uint
     w_u32(0x801132B8u, packet + 80u);
     AddPrim(psx_addr(table, 4u), psx_addr(packet, 20u));
     mode_packet = r_u32(0x801132B8u);
-    page = GetTPage(depth, 1, r_s16(first), r_s16(first + 2u));
+    page = GetTPage(depth, 1, first->x, first->y);
     SetDrawMode((DR_MODE *)psx_addr(mode_packet, 12u), 0, 1, (uint16)page, NULL);
     table = r_u32(0x801132BCu);
     AddPrim(psx_addr(table, 4u), psx_addr(mode_packet, 12u));
@@ -1118,7 +911,7 @@ void front_draw_text_entry_frame(uint32 texture, const PSX_RECT *rectangle, uint
     w_u32(0x801132B8u, mode_packet + 12u);
     AddPrim(psx_addr(table, 4u), psx_addr(packet + 20u, 20u));
     mode_packet = r_u32(0x801132B8u);
-    page = GetTPage(depth, 1, r_s16(last), r_s16(last + 2u));
+    page = GetTPage(depth, 1, last->x, last->y);
     SetDrawMode((DR_MODE *)psx_addr(mode_packet, 12u), 0, 1, (uint16)page, NULL);
     table = r_u32(0x801132BCu);
     AddPrim(psx_addr(table, 4u), psx_addr(mode_packet, 12u));
@@ -1131,213 +924,6 @@ void front_format_selected_card(void)
 {
     FUNCTION_MARKER(0x800A29D4, "FRONT.OVL");
     /* Memory card disabled pending xport_save/load */
-}
-
-uint32 front_update_character_picker(void)
-{
-    uint32 buttons;
-    uint32 value;
-    uint32 columns;
-    uint32 moved = 0u;
-    uint32 x;
-    uint32 y;
-    uint32 start_x;
-    uint32 right;
-    uint32 step_x;
-    uint32 step_y;
-    uint32 characters;
-    uint32 character;
-    uint32 index = 0u;
-    uint32 glyph;
-    uint32 atlas;
-    uint32 shift;
-    uint32 packet;
-    uint32 table;
-    uint32 color;
-    uint32 selected_color;
-    uint32 ordinary_color;
-    uint32 selected_character;
-    uint32 clut;
-    uint16 page = 0u;
-    uint16 previous_page = 0u;
-    sint16 space_index = -1;
-    sint16 space_x = 0;
-    sint16 space_y = 0;
-    sint32 page_x;
-    sint32 page_y;
-    sint32 depth;
-    FUNCTION_MARKER(0x800A5BA4, "FRONT.OVL");
-    buttons = r_u32(0x80053684u);
-    if (buttons == 0u) {
-        value = r_u16(0x800FB0E0u) - 1u;
-        w_u16(0x800FB0E0u, value);
-        if ((uint16)value == 0u) {
-            buttons = r_u32(0x8004616Cu);
-            w_u16(0x800FB0E0u, r_u16(0x800FB0E2u));
-        }
-    } else {
-        w_u16(0x800FB0E0u, r_u16(0x800FB0E4u));
-    }
-    if ((buttons & 0x8000u) != 0u) {
-        value = r_u16(0x800FB0DEu) - 1u;
-        w_u16(0x800FB0DEu, value);
-        moved = 1u;
-        if ((sint16)value < 0)
-            w_u16(0x800FB0DEu, r_u16(0x800FB0D0u) + 1u);
-    }
-    if ((buttons & 0x2000u) != 0u) {
-        value = r_u16(0x800FB0DEu) + 1u;
-        w_u16(0x800FB0DEu, value);
-        moved = 1u;
-        if ((sint32)(sint16)value >= r_s16(0x800FB0D0u) + 2)
-            w_u16(0x800FB0DEu, 0u);
-    }
-    if ((buttons & 0x1000u) != 0u) {
-        value = r_u16(0x800FB0DEu);
-        columns = r_u16(0x800FB0D2u);
-        value -= columns;
-        w_u16(0x800FB0DEu, value);
-        moved = 1u;
-        if ((sint16)value < 0) {
-            value += (uint32)((sint32)(sint16)columns * r_s16(0x800FB0D4u));
-            w_u16(0x800FB0DEu, value);
-            if ((sint32)(sint16)value >= r_s16(0x800FB0D0u) + 2)
-                w_u16(0x800FB0DEu, value - columns);
-        }
-    }
-    if ((buttons & 0x4000u) != 0u) {
-        value = r_u16(0x800FB0DEu);
-        columns = r_u16(0x800FB0D2u);
-        value += columns;
-        w_u16(0x800FB0DEu, value);
-        moved = 1u;
-        if ((sint32)(sint16)value >= r_s16(0x800FB0D0u) + 2) {
-            value -= (uint32)((sint32)(sint16)columns * (r_s16(0x800FB0D4u) - 1));
-            w_u16(0x800FB0DEu, value);
-            if ((sint16)value >= (sint16)columns)
-                w_u16(0x800FB0DEu, value - columns);
-        }
-    }
-    if (moved != 0u) {
-        sound_play_sample_pitch(10u, 128u);
-        sound_play_sample_pitch(10u, 128u);
-    }
-    x = (uint32)r_s16(0x800FB0DAu);
-    y = (uint32)r_s16(0x800FB0DCu);
-    selected_color = r_u32(0x800FB0C0u);
-    step_x = (uint32)r_s16(0x800FB0D6u) << 1;
-    columns = (uint32)r_s16(0x800FB0D2u);
-    characters = r_u32(0x800FB0CCu);
-    ordinary_color = r_u32(0x800FB0C4u);
-    value = r_u32(0x800FB0C8u);
-    step_y = (uint32)r_s16(0x800FB0D8u) * 3u;
-    w_u32(0x800FB870u, value);
-    character = r_u8(characters);
-    step_y = (uint32)((sint32)step_y >> 1);
-    start_x = x;
-    right = x + columns * step_x - 1u;
-    while (character != 0u) {
-        glyph = r_u32(0x8010D168u + character * 4u);
-        if ((sint32)glyph >= 0) {
-            atlas = 0x8004EB70u + ((glyph + r_u32(0x800FB870u)) << 4);
-            depth = r_s16(atlas + 12u);
-            shift = (2u - (uint32)depth) & 31u;
-            page_x = (r_s16(atlas) / 64) * 64;
-            page_y = (r_s16(atlas + 2u) / 256) * 256;
-            page = GetTPage(depth, 1, page_x, page_y);
-            if (previous_page == 0u)
-                previous_page = page;
-            if (previous_page != page) {
-                packet = r_u32(0x801132B8u);
-                value = previous_page;
-                previous_page = page;
-                SetDrawMode((DR_MODE *)psx_addr(packet, 12u), 0, 1, (uint16)value, NULL);
-                table = r_u32(0x801132BCu);
-                AddPrim(psx_addr(table, 4u), psx_addr(packet, 12u));
-                w_u32(0x801132B8u, packet + 12u);
-            }
-            packet = r_u32(0x801132B8u);
-            w_u8(packet + 3u, 4u);
-            w_u8(packet + 7u, 0x64u);
-            w_u16(packet + 8u, x);
-            w_u16(packet + 10u, y);
-            w_u8(packet + 12u, ((uint32)r_s16(atlas) - (uint32)page_x) << shift);
-            w_u8(packet + 13u, r_u8(atlas + 2u) - (uint32)page_y);
-            w_u16(packet + 16u, (uint32)r_s16(atlas + 8u) << shift);
-            w_u16(packet + 18u, r_u16(atlas + 10u));
-            clut = GetClut(r_s16(atlas + 4u), r_s16(atlas + 6u));
-            w_u16(packet + 14u, clut);
-            color = (uint32)r_s16(0x800FB0DEu) == index ? selected_color : ordinary_color;
-            w_u8(packet + 4u, color);
-            w_u8(packet + 5u, color >> 8);
-            w_u8(packet + 6u, color >> 16);
-            w_u8(packet + 7u, r_u8(packet + 7u) | 2u);
-            table = r_u32(0x801132BCu);
-            x += step_x;
-            AddPrim(psx_addr(table, 4u), psx_addr(packet, 20u));
-            if ((sint32)right < (sint32)x) {
-                x = start_x;
-                y += step_y;
-            }
-            w_u32(0x801132B8u, packet + 20u);
-        } else if (glyph == 0xFFFFFFFFu) {
-            space_index = (sint16)index;
-            space_x = (sint16)(x + (uint32)((r_s16(0x800FB0D6u) - 15) >> 1));
-            space_y = (sint16)(y + (uint32)((r_s16(0x800FB0D8u) - 5) >> 1));
-            x += step_x;
-            if ((sint32)right < (sint32)x) {
-                x = start_x;
-                y += step_y;
-            }
-        }
-        ++characters;
-        character = r_u8(characters);
-        ++index;
-    }
-    packet = r_u32(0x801132B8u);
-    SetDrawMode((DR_MODE *)psx_addr(packet, 12u), 0, 1, page, NULL);
-    table = r_u32(0x801132BCu);
-    AddPrim(psx_addr(table, 4u), psx_addr(packet, 12u));
-    value = (uint32)r_s16(0x800FB0D6u);
-    w_u32(0x801132B8u, packet + 12u);
-    columns = (uint32)r_s16(0x800FB0DEu);
-    characters = r_u32(0x800FB0CCu);
-    x += (uint32)((sint32)(value - 15u) >> 1);
-    value = (uint32)r_s16(0x800FB0D8u);
-    selected_character = r_u8(characters + columns);
-    w_u32(0x800FB870u, 0u);
-    y += (uint32)((sint32)(value - 5u) >> 1);
-    if (space_index != -1) {
-        if (columns == (uint32)(sint32)space_index) {
-            front_draw_colored_text(0x80086C00u, (uint32)(sint32)space_x, (uint32)(sint32)space_y, selected_color);
-            selected_character = 32u;
-        } else {
-            front_draw_colored_text(0x80086C00u, (uint32)(sint32)space_x, (uint32)(sint32)space_y, ordinary_color);
-        }
-    }
-    if ((uint32)r_s16(0x800FB0DEu) == index) {
-        front_draw_colored_text(0x80086C04u, x, y, selected_color);
-        selected_character = 8u;
-    } else {
-        front_draw_colored_text(0x80086C04u, x, y, ordinary_color);
-    }
-    x += step_x;
-    ++index;
-    if ((sint32)right < (sint32)x) {
-        x = start_x;
-        y += step_y;
-    }
-    if ((uint32)r_s16(0x800FB0DEu) == index) {
-        front_draw_colored_text(0x80086C08u, x, y, selected_color);
-        selected_character = 13u;
-    } else {
-        front_draw_colored_text(0x80086C08u, x, y, ordinary_color);
-    }
-    if ((buttons & 0x40u) == 0u)
-        return 0u;
-    sound_play_sample_pitch(11u, 128u);
-    sound_play_sample_pitch(11u, 128u);
-    return selected_character;
 }
 
 void front_update_save_menu(void)
@@ -1358,25 +944,25 @@ void front_update_save_menu(void)
     uint32 length;
     sint32 stage;
     FUNCTION_MARKER(0x800A0568, "FRONT.OVL");
-    stage = r_s16(0x8005960Cu);
-    w_u32(0x800FB870u, 0xFDu);
+    stage = (sint16)campaign_progress.checkpoint.chapter;
+    front_font.bank = 0xFDu;
     title = r_u32((stage < 90 ? 0x800F2468u : 0x800F2350u) + ((uint32)stage << 2));
     front_draw_colored_text(title, 46u, 64u, 0x808080u);
     if (r_u32(0x8010D130u) == 8u) {
         front_configure_layer(0u, 5u, 0xA9u);
         front_configure_layer(1u, 1u, 0xA8u);
-        value = r_u32(0x80053684u);
-        w_u32(0x800FB870u, 0xFDu);
+        value = frame_buttons.pressed;
+        front_font.bank = 0xFDu;
         if ((value & 0x40u) != 0u) {
             sound_play_sample_pitch(11u, 128u);
             sound_play_sample_pitch(11u, 128u);
-            value = r_u32(0x80053684u);
+            value = frame_buttons.pressed;
             w_u32(0x8010D130u, 0u);
-            w_u32(0x80053684u, value & ~0x40u);
+            frame_buttons.pressed = value & ~0x40u;
         } else {
             labels = r_u32(0x8010D15Cu);
             front_draw_colored_text(r_u32(labels + 0xBCu), 44u, 136u, 0x808080u);
-            value = r_u32(0x80010248u);
+            value = missions_since_snapshot;
             labels = r_u32(0x8010D15Cu);
             sprintf(text, front_card_format_pointer(r_u32(labels + (value == 1u ? 0xC4u : 0xC0u))), (sint32)value);
             front_draw_colored_text_native(text, 44u, 156u, 0x808080u);
@@ -1387,7 +973,7 @@ void front_update_save_menu(void)
     if (r_u32(0x8010D130u) != 0u) {
         port = r_u32(0x8010D11Cu);
         if (r_u8(0x800F2D8Cu + port) == 2u || r_u32(0x8010D148u + port * 4u) != r_u32(0x800F2D98u + port * 4u)) {
-            w_u16(0x800F3118u, 1u);
+            front_flow.transition_pending = (uint16)(1u);
             w_u32(0x8010D130u, 0xFFFFFFFFu);
             w_u32(0x800F2D40u, 120u);
         }
@@ -1402,15 +988,15 @@ void front_update_save_menu(void)
         front_configure_layer(0u, 5u, 0xA9u);
         front_configure_layer(1u, 1u, 0xA8u);
         timer = r_u32(0x800F2D40u);
-        w_u32(0x800FB870u, 0xFDu);
+        front_font.bank = 0xFDu;
         timer -= 1u;
         w_u32(0x800F2D40u, timer);
-        if (timer == 0u || (r_u32(0x80053684u) & 0x40u) != 0u) {
+        if (timer == 0u || (frame_buttons.pressed & 0x40u) != 0u) {
             sound_play_sample_pitch(11u, 128u);
             sound_play_sample_pitch(11u, 128u);
-            value = r_u32(0x80053684u);
+            value = frame_buttons.pressed;
             w_u32(0x8010D130u, 0u);
-            w_u32(0x80053684u, value & ~0x40u);
+            frame_buttons.pressed = value & ~0x40u;
         } else {
             port = r_u32(0x8010D11Cu);
             labels = r_u32(0x8010D15Cu);
@@ -1419,14 +1005,14 @@ void front_update_save_menu(void)
     } else if (state == 5u) {
         front_configure_layer(0u, 5u, 0xA9u);
         timer = r_u32(0x800F2D40u);
-        w_u32(0x800FB870u, 0xFDu);
+        front_font.bank = 0xFDu;
         timer -= 1u;
         w_u32(0x800F2D40u, timer);
-        if (timer == 0u || (r_u32(0x80053684u) & 0x40u) != 0u) {
+        if (timer == 0u || (frame_buttons.pressed & 0x40u) != 0u) {
             sound_play_sample_pitch(11u, 128u);
             sound_play_sample_pitch(11u, 128u);
             w_u32(0x8010D130u, 2u);
-            w_u32(0x80053684u, r_u32(0x80053684u) & ~0x40u);
+            frame_buttons.pressed = frame_buttons.pressed & ~0x40u;
             front_configure_layer(0u, 0u, 0xA9u);
         } else {
             labels = r_u32(0x8010D15Cu);
@@ -1441,15 +1027,15 @@ void front_update_save_menu(void)
     if (r_u32(0x8010D130u) == 6u) {
         front_configure_layer(0u, 5u, 0xA9u);
         timer = r_u32(0x800F2D40u);
-        w_u32(0x800FB870u, 0xFDu);
+        front_font.bank = 0xFDu;
         timer -= 1u;
         w_u32(0x800F2D40u, timer);
-        if (timer == 0u || (r_u32(0x80053684u) & 0x40u) != 0u) {
+        if (timer == 0u || (frame_buttons.pressed & 0x40u) != 0u) {
             sound_play_sample_pitch(11u, 128u);
             sound_play_sample_pitch(11u, 128u);
-            value = r_u32(0x80053684u);
+            value = frame_buttons.pressed;
             w_u32(0x8010D130u, 0u);
-            w_u32(0x80053684u, value & ~0x40u);
+            frame_buttons.pressed = value & ~0x40u;
             front_configure_layer(0u, 0u, 0xA9u);
         } else {
             labels = r_u32(0x8010D15Cu);
@@ -1463,7 +1049,7 @@ void front_update_save_menu(void)
         w_u32(0x8010D118u, 2u);
         front_update_card_selection();
         w_u32(0x8010D118u, 0u);
-        if ((r_u32(0x80053684u) & 0x40u) != 0u) {
+        if ((frame_buttons.pressed & 0x40u) != 0u) {
             port = r_u32(0x8010D11Cu);
             value = r_u8(0x800F2D8Cu + port);
             if (value >= 2u && value != 2u) {
@@ -1480,11 +1066,11 @@ void front_update_save_menu(void)
                 front_configure_layer(0u, 2u, 0xA7u);
             }
             port = r_u32(0x8010D11Cu);
-            w_u16(0x800F3118u, 0u);
-            w_u32(0x800FB870u, 0xFDu);
+            front_flow.transition_pending = (uint16)(0u);
+            front_font.bank = 0xFDu;
             labels = r_u32(0x8010D15Cu);
             front_draw_colored_text(r_u32(labels + (port == 0u ? 0x30u : 0x34u)), 44u, 136u, 0x808080u);
-            if ((r_u32(0x80053684u) & 0x80u) != 0u) {
+            if ((frame_buttons.pressed & 0x80u) != 0u) {
                 sound_play_sample_pitch(11u, 128u);
                 sound_play_sample_pitch(11u, 128u);
                 w_u32(0x8010D130u, 3u);
@@ -1492,10 +1078,10 @@ void front_update_save_menu(void)
                 w_u32(0x800BC80Cu, 0u);
                 front_configure_layer(0u, 0u, 0xA9u);
             }
-            if ((r_u32(0x80053684u) & 0x10u) != 0u) {
+            if ((frame_buttons.pressed & 0x10u) != 0u) {
                 sound_play_sample_pitch(11u, 128u);
                 sound_play_sample_pitch(11u, 128u);
-                w_u16(0x800F3118u, 1u);
+                front_flow.transition_pending = (uint16)(1u);
                 w_u32(0x8010D130u, 0u);
                 w_u32(0x800BC80Cu, 0u);
                 front_configure_layer(0u, 0u, 0xA9u);
@@ -1507,8 +1093,8 @@ void front_update_save_menu(void)
                 w_u32(0x8010D130u, 2u);
             } else {
                 front_configure_layer(0u, 4u, 0xA7u);
-                w_u16(0x800F3118u, 0u);
-                w_u32(0x800FB870u, 0xFDu);
+                front_flow.transition_pending = (uint16)(0u);
+                front_font.bank = 0xFDu;
                 value = r_u32(0x8010D12Cu);
                 labels = r_u32(0x8010D15Cu);
                 w_u32(0x8010D12Cu, value + 1u);
@@ -1516,10 +1102,10 @@ void front_update_save_menu(void)
                 front_draw_card_entry(r_u32(0x8010D11Cu), r_u32(0x8010D120u), 52u, 166u);
                 labels = r_u32(0x8010D15Cu);
                 front_draw_colored_text(r_u32(labels + 0x3Cu), 44u, 194u, 0x808080u);
-                if ((r_u32(0x80053684u) & 0x80u) != 0u) {
+                if ((frame_buttons.pressed & 0x80u) != 0u) {
                     sound_play_sample_pitch(11u, 128u);
                     sound_play_sample_pitch(11u, 128u);
-                    w_u16(0x800F3118u, 1u);
+                    front_flow.transition_pending = (uint16)(1u);
                     w_u32(0x8010D130u, 2u);
                     port = r_u32(0x8010D11Cu);
                     slot = r_u32(0x8010D120u);
@@ -1535,10 +1121,10 @@ void front_update_save_menu(void)
                         w_u32(0x8010D140u, length);
                     }
                 }
-                if ((r_u32(0x80053684u) & 0x10u) != 0u) {
+                if ((frame_buttons.pressed & 0x10u) != 0u) {
                     sound_play_sample_pitch(11u, 128u);
                     sound_play_sample_pitch(11u, 128u);
-                    w_u16(0x800F3118u, 1u);
+                    front_flow.transition_pending = (uint16)(1u);
                     w_u32(0x8010D130u, 0u);
                     front_configure_layer(0u, 0u, 0xA9u);
                 }
@@ -1550,7 +1136,7 @@ void front_update_save_menu(void)
         front_configure_layer(0u, 0xFFFFFFFFu, 0xA9u);
         front_configure_layer(1u, 0xFFFFFFFFu, 0xA8u);
         port = r_u32(0x8010D11Cu);
-        w_u32(0x800FB870u, 0xFDu);
+        front_font.bank = 0xFDu;
         labels = r_u32(0x8010D15Cu);
         front_draw_colored_text(r_u32(labels + (port == 0u ? 0x48u : 0x4Cu)), 44u, 136u, 0x808080u);
         timer = r_u32(0x800F2D40u);
@@ -1563,19 +1149,19 @@ void front_update_save_menu(void)
         if (r_u8(0x800F2D8Cu + port) == 2u || r_u32(0x8010D148u + port * 4u) != r_u32(0x800F2D98u + port * 4u)) {
             value = r_u32(0x800F2D98u);
             other = r_u32(0x800F2D9Cu);
-            w_u16(0x800F3118u, 1u);
+            front_flow.transition_pending = (uint16)(1u);
             w_u32(0x8010D130u, 0xFFFFFFFFu);
             w_u32(0x800F2D40u, 120u);
             w_u32(0x8010D148u, value);
             w_u32(0x8010D14Cu, other);
         } else {
             front_format_selected_card();
-            w_u16(0x800F3118u, 1u);
+            front_flow.transition_pending = (uint16)(1u);
             w_u32(0x8010D130u, 2u);
         }
     } else if (state == 2u) {
         front_configure_layer(0u, 4u, 0xA9u);
-        w_u16(0x800F3118u, 1u);
+        front_flow.transition_pending = (uint16)(1u);
         character = front_update_character_picker();
         if ((character & 255u) == 8u) {
             length = r_u32(0x8010D140u);
@@ -1585,7 +1171,7 @@ void front_update_save_menu(void)
                 w_u8(0x8010D150u + length, 0u);
             }
         } else if ((character & 255u) == 13u) {
-            w_u16(0x800F3118u, 0u);
+            front_flow.transition_pending = (uint16)(0u);
             w_u32(0x8010D130u, 4u);
             w_u32(0x800F2D40u, 18u);
         } else if ((character & 255u) != 0u) {
@@ -1598,7 +1184,7 @@ void front_update_save_menu(void)
             }
         }
         labels = r_u32(0x8010D15Cu);
-        w_u32(0x800FB870u, 0xFDu);
+        front_font.bank = 0xFDu;
         rectangle.x = 40;
         rectangle.y = 130;
         rectangle.w = 120;
@@ -1623,7 +1209,7 @@ void front_update_save_menu(void)
                         w_u32(0x8010D130u, 5u);
                         w_u32(0x800F2D40u, 120u);
                         w_u32(0x8010D144u, slot);
-                        w_u16(0x800F3118u, 1u);
+                        front_flow.transition_pending = (uint16)(1u);
                         front_configure_layer(0u, 1u, 0xA8u);
                     }
                 }
@@ -1633,7 +1219,7 @@ void front_update_save_menu(void)
             return;
         front_configure_layer(1u, 0xFFFFFFFFu, 0xA8u);
         labels = r_u32(0x8010D15Cu);
-        w_u32(0x800FB870u, 0xFDu);
+        front_font.bank = 0xFDu;
         front_draw_colored_text(r_u32(labels + 0x5Cu), 44u, 136u, 0x808080u);
         timer = r_u32(0x800F2D40u);
         if ((sint32)timer > 0) {
@@ -1643,7 +1229,7 @@ void front_update_save_menu(void)
         front_refresh_card_status(r_u32(0x8010D11Cu));
         port = r_u32(0x8010D11Cu);
         if (r_u8(0x800F2D8Cu + port) == 2u || r_u32(0x8010D148u + port * 4u) != r_u32(0x800F2D98u + port * 4u)) {
-            w_u16(0x800F3118u, 1u);
+            front_flow.transition_pending = (uint16)(1u);
             w_u32(0x8010D130u, 0xFFFFFFFFu);
             value = r_u32(0x800F2D98u);
             other = r_u32(0x800F2D9Cu);
@@ -1658,14 +1244,14 @@ void front_update_save_menu(void)
             sprintf(text, "bu%d0:%s", (sint32)port, front_card_format_pointer(entry));
             /* Memory card deletion is disabled */
         }
-        front_snapshot_basic_settings(0x80010258u);
+        front_snapshot_basic_settings();
         port = r_u32(0x8010D11Cu);
-        if ((front_save_named_settings(0x8010D150u, port, 0x80010258u) & 255u) == 1u) {
-            w_u8(0x800F2FA8u, 0u);
+        if ((front_save_named_settings(0x8010D150u, port) & 255u) == 1u) {
+            front_menu.action_state[0] = (uint8)(0u);
             w_u32(0x8010D130u, 7u);
             w_u32(0x800F2D40u, 3u);
         } else {
-            w_u16(0x800F3118u, 1u);
+            front_flow.transition_pending = (uint16)(1u);
             w_u32(0x8010D130u, 6u);
             w_u32(0x800F2D40u, 120u);
         }
@@ -1673,7 +1259,7 @@ void front_update_save_menu(void)
         front_configure_layer(0u, 5u, 0xA9u);
         front_configure_layer(1u, 3u, 0xA8u);
         labels = r_u32(0x8010D15Cu);
-        w_u32(0x800FB870u, 0xFDu);
+        front_font.bank = 0xFDu;
         sprintf(text, "%s(%s%s).", front_card_format_pointer(r_u32(labels + 0x64u)), "COLONY WARS:", front_card_format_pointer(0x8010D150u));
         front_draw_colored_text_native(text, 44u, 136u, 0x808080u);
         timer = r_u32(0x800F2D40u);
@@ -1682,15 +1268,15 @@ void front_update_save_menu(void)
             w_u8(0x800F2D8Cu + port, 0u);
             port = r_u32(0x8010D11Cu);
             w_u8(0x800F2D8Au + port, 1u);
-            w_u16(0x800F3118u, 1u);
+            front_flow.transition_pending = (uint16)(1u);
             timer = r_u32(0x800F2D40u);
         }
-        if ((sint32)timer <= 0 && (r_u32(0x80053684u) & 0x40u) != 0u) {
+        if ((sint32)timer <= 0 && (frame_buttons.pressed & 0x40u) != 0u) {
             sound_play_sample_pitch(11u, 128u);
             sound_play_sample_pitch(11u, 128u);
-            value = r_u32(0x80053684u);
+            value = frame_buttons.pressed;
             w_u32(0x8010D130u, 0u);
-            w_u32(0x80053684u, value & ~0x40u);
+            frame_buttons.pressed = value & ~0x40u;
             front_configure_layer(0u, 0u, 0xA9u);
         }
         timer = r_u32(0x800F2D40u);
@@ -1708,7 +1294,7 @@ void front_initialize_card_operation(void)
     first_changes = r_u32(0x800F2D98u);
     second_changes = r_u32(0x800F2D9Cu);
     w_u32(0x8010D130u, 0u);
-    w_u16(0x800F3114u, 0u);
+    front_flow.navigation_enabled = (uint16)(0u);
     w_u32(0x8010D148u, first_changes);
     w_u32(0x8010D14Cu, second_changes);
 }
@@ -1732,7 +1318,7 @@ void front_update_card_copy_menu(void)
         w_u32(0x8010D118u, 3u);
         front_update_card_selection();
         w_u32(0x8010D118u, 0u);
-        if ((r_u32(0x80053684u) & 0x40u) == 0u)
+        if ((frame_buttons.pressed & 0x40u) == 0u)
             return;
         port = r_u32(0x8010D11Cu);
         status = r_u8(0x800F2D8Cu + port);
@@ -1744,7 +1330,7 @@ void front_update_card_copy_menu(void)
         destination = port == 0u ? 1u : 0u;
         value = r_u8(0x800F2D8Cu + destination);
         if (value == 4u) {
-            w_u16(0x800F3118u, 0u);
+            front_flow.transition_pending = (uint16)(0u);
             w_u32(0x8010D130u, 6u);
             w_u32(0x800F2D44u, 120u);
         } else if (value != status) {
@@ -1757,7 +1343,7 @@ void front_update_card_copy_menu(void)
                 w_u32(0x8010D130u, 4u);
                 w_u32(0x800F2D44u, 120u);
             } else {
-                w_u16(0x800F3118u, 0u);
+                front_flow.transition_pending = (uint16)(0u);
                 w_u32(0x8010D130u, 1u);
                 w_u32(0x800F2D44u, 18u);
             }
@@ -1766,21 +1352,21 @@ void front_update_card_copy_menu(void)
         front_configure_layer(0u, 0xFFFFFFFFu, 0xA9u);
         front_configure_layer(1u, 0xFFFFFFFFu, 0xA8u);
         labels = r_u32(0x8010D15Cu);
-        w_u32(0x800FB870u, 0xFDu);
+        front_font.bank = 0xFDu;
         front_draw_colored_text(r_u32(labels + 0x68u), 44u, 136u, 0x808080u);
         front_draw_card_entry(r_u32(0x8010D11Cu), r_u32(0x8010D120u), 52u, 166u);
         port = r_u32(0x8010D11Cu);
-        w_u32(0x800FB870u, 0xFDu);
+        front_font.bank = 0xFDu;
         labels = r_u32(0x8010D15Cu);
         front_draw_colored_text(r_u32(labels + (port == 0u ? 0x6Cu : 0x70u)), 44u, 194u, 0x808080u);
         timer = r_u32(0x800F2D44u);
         if (timer == 0u) {
             if (front_copy_selected_card_file() == 1u) {
                 w_u32(0x8010D130u, 2u);
-                w_u8(0x800F2FA8u, 0u);
+                front_menu.action_state[0] = (uint8)(0u);
                 timer = 18u;
             } else {
-                w_u16(0x800F3118u, 1u);
+                front_flow.transition_pending = (uint16)(1u);
                 w_u32(0x8010D130u, 3u);
                 timer = 120u;
             }
@@ -1792,15 +1378,15 @@ void front_update_card_copy_menu(void)
         front_configure_layer(0u, 5u, 0xA9u);
         front_configure_layer(1u, 1u, 0xA8u);
         timer = r_u32(0x800F2D44u);
-        w_u32(0x800FB870u, 0xFDu);
+        front_font.bank = 0xFDu;
         timer -= 1u;
         w_u32(0x800F2D44u, timer);
-        if (timer == 0u || (r_u32(0x80053684u) & 0x40u) != 0u) {
+        if (timer == 0u || (frame_buttons.pressed & 0x40u) != 0u) {
             sound_play_sample_pitch(11u, 128u);
             sound_play_sample_pitch(11u, 128u);
-            value = r_u32(0x80053684u);
+            value = frame_buttons.pressed;
             w_u32(0x8010D130u, 0u);
-            w_u32(0x80053684u, value & ~0x40u);
+            frame_buttons.pressed = value & ~0x40u;
         }
         labels = r_u32(0x8010D15Cu);
         front_draw_colored_text(r_u32(labels + 0x54u), 44u, 136u, 0x808080u);
@@ -1810,16 +1396,16 @@ void front_update_card_copy_menu(void)
     } else if (state == 4u || state == 5u) {
         front_configure_layer(0u, 5u, 0xA9u);
         front_configure_layer(1u, 1u, 0xA8u);
-        w_u32(0x800FB870u, 0xFDu);
+        front_font.bank = 0xFDu;
         port = r_u32(0x8010D11Cu);
         timer = r_u32(0x800F2D44u);
         destination = port == 0u ? 1u : 0u;
-        if (timer == 0u || (r_u32(0x80053684u) & 0x40u) != 0u) {
+        if (timer == 0u || (frame_buttons.pressed & 0x40u) != 0u) {
             sound_play_sample_pitch(11u, 128u);
             sound_play_sample_pitch(11u, 128u);
-            value = r_u32(0x80053684u);
+            value = frame_buttons.pressed;
             w_u32(0x8010D130u, 0u);
-            w_u32(0x80053684u, value & ~0x40u);
+            frame_buttons.pressed = value & ~0x40u;
         }
         if (state == 4u) {
             if (r_u32(0x800F2D90u + destination * 4u) == 0u)
@@ -1836,28 +1422,28 @@ void front_update_card_copy_menu(void)
         front_configure_layer(0u, 2u, 0xA7u);
         front_configure_layer(1u, 1u, 0xA8u);
         port = r_u32(0x8010D11Cu);
-        w_u16(0x800F3118u, 0u);
-        w_u32(0x800FB870u, 0xFDu);
+        front_flow.transition_pending = (uint16)(0u);
+        front_font.bank = 0xFDu;
         labels = r_u32(0x8010D15Cu);
         front_draw_colored_text(r_u32(labels + (port == 0u ? 0x34u : 0x30u)), 44u, 136u, 0x808080u);
-        if ((r_u32(0x80053684u) & 0x80u) != 0u) {
+        if ((frame_buttons.pressed & 0x80u) != 0u) {
             sound_play_sample_pitch(11u, 128u);
             sound_play_sample_pitch(11u, 128u);
             w_u32(0x8010D130u, 7u);
-            w_u16(0x800F3118u, 0u);
+            front_flow.transition_pending = (uint16)(0u);
             w_u32(0x800F2D44u, 18u);
         }
-        if ((r_u32(0x80053684u) & 0x10u) != 0u) {
+        if ((frame_buttons.pressed & 0x10u) != 0u) {
             sound_play_sample_pitch(11u, 128u);
             sound_play_sample_pitch(11u, 128u);
-            w_u16(0x800F3118u, 1u);
+            front_flow.transition_pending = (uint16)(1u);
             w_u32(0x8010D130u, 0u);
         }
     } else if (state == 7u) {
         front_configure_layer(0u, 0xFFFFFFFFu, 0xA9u);
         front_configure_layer(1u, 0xFFFFFFFFu, 0xA8u);
         port = r_u32(0x8010D11Cu);
-        w_u32(0x800FB870u, 0xFDu);
+        front_font.bank = 0xFDu;
         destination = port == 0u ? 1u : 0u;
         labels = r_u32(0x8010D15Cu);
         front_draw_colored_text(r_u32(labels + (destination == 0u ? 0x48u : 0x4Cu)), 44u, 136u, 0x808080u);
@@ -1868,7 +1454,7 @@ void front_update_card_copy_menu(void)
         }
         front_refresh_card_status(destination);
         if (r_u8(0x800F2D8Cu + destination) != 4u) {
-            w_u16(0x800F3118u, 1u);
+            front_flow.transition_pending = (uint16)(1u);
             w_u32(0x8010D130u, 0u);
             return;
         }
@@ -1881,7 +1467,7 @@ void front_update_card_copy_menu(void)
         front_configure_layer(0u, 5u, 0xA9u);
         front_configure_layer(1u, 3u, 0xA8u);
         labels = r_u32(0x8010D15Cu);
-        w_u32(0x800FB870u, 0xFDu);
+        front_font.bank = 0xFDu;
         front_draw_colored_text(r_u32(labels + 0x74u), 44u, 136u, 0x808080u);
         timer = r_u32(0x800F2D44u);
         if (timer == 0u) {
@@ -1889,15 +1475,15 @@ void front_update_card_copy_menu(void)
             destination = port == 0u ? 1u : 0u;
             w_u8(0x800F2D8Au + destination, 1u);
             w_u8(0x800F2D8Cu + destination, 0u);
-            w_u16(0x800F3118u, 1u);
+            front_flow.transition_pending = (uint16)(1u);
             timer = r_u32(0x800F2D44u);
         }
-        if ((sint32)timer <= 0 && (r_u32(0x80053684u) & 0x40u) != 0u) {
+        if ((sint32)timer <= 0 && (frame_buttons.pressed & 0x40u) != 0u) {
             sound_play_sample_pitch(11u, 128u);
             sound_play_sample_pitch(11u, 128u);
-            value = r_u32(0x80053684u);
+            value = frame_buttons.pressed;
             w_u32(0x8010D130u, 0u);
-            w_u32(0x80053684u, value & ~0x40u);
+            frame_buttons.pressed = value & ~0x40u;
         }
         timer = r_u32(0x800F2D44u);
         if ((sint32)timer >= 0)

@@ -37,12 +37,12 @@ sint32 game_stream_files_reset(void)
     return owned ? CdControl(CdlStop, NULL, NULL) : 1;
 }
 
-sint32 game_stream_file_start(uint32 record)
+sint32 game_stream_file_start(STREAM_REQUEST *record)
 {
     const GAME_STREAM_TRACK *track = NULL;
     uint32 index;
-    uint32 sector = r_u32(record + 28);
-    uint32 channel = r_u32(record + 12);
+    uint32 sector = record->sector;
+    uint32 channel = record->channel;
     char path[64];
     for (index = 0; index < sizeof(game_stream_tracks) / sizeof(game_stream_tracks[0]); ++index)
         if (game_stream_tracks[index].sector == sector && game_stream_tracks[index].channel == channel) {
@@ -59,7 +59,7 @@ sint32 game_stream_file_start(uint32 record)
 #else
         snprintf(path, sizeof(path), "DATA/1/%s/%04u.xa", track->package ? "DATABASE" : "MISSIONS", (uint32)track->id);
 #endif
-    if (!xport_xa_play_file_at(path, 0, (sint32)(sector + (uint32)(r_s32(record + 36) / 2)))) {
+    if (!xport_xa_play_file_at(path, 0, (sint32)(sector + (uint32)((sint32)record->elapsed / 2)))) {
         game_stream_files_reset();
         return 0;
     }
@@ -84,16 +84,16 @@ uint32 game_stream_file_remaining(void)
     return (uint32)(((uint64)(active_track->frames - frames) * 300 + 44099) / 44100);
 }
 
-void game_stream_file_advance(uint32 record)
+void game_stream_file_advance(STREAM_REQUEST *record)
 {
     uint32 frames, ticks, remaining;
     if (active_track == NULL || !xport_xa_file_position(NULL, &frames))
         return;
     ticks = (uint32)((uint64)frames * 300 / 44100);
-    remaining = r_u32(record + 40) - (ticks - last_file_ticks);
+    remaining = record->remaining - (ticks - last_file_ticks);
     last_file_ticks = ticks;
     if (frames >= active_track->frames)
         remaining = 0xFFFFFFFF;
-    w_u32(record + 40, remaining);
+    record->remaining = (uint32)(remaining);
 }
 #endif

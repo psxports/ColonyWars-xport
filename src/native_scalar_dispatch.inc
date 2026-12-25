@@ -1,42 +1,12 @@
 /* Generated from current game and reviewed SDK boundary bindings */
 sint32 anim_play_default_movie(void);
-sint32 anim_play_movie_with_skip_delay(uint32 path);
-sint32 anim_play_movie_without_clear(uint32 path);
 void front_clear_vram_regions(uint32 mode);
 uint32 front_initialize_video(void);
-uint32 front_reset_settings(void);
 sint32 front_run(void);
 void front_noop_b838(void);
 void front_noop_b840(void);
 uint32 front_reset_action_word(void);
 void front_select_screen(sint32 screen);
-void front_append_screen_link(uint32 type, uint32 link);
-uint32 front_descriptor_begin_pane(uint32 descriptor);
-uint32 front_descriptor_end_pane(uint32 descriptor);
-uint32 front_descriptor_font(uint32 descriptor);
-uint32 front_descriptor_sprite(uint32 descriptor);
-uint32 front_descriptor_highlight_sprite(uint32 descriptor);
-uint32 front_descriptor_button(uint32 descriptor);
-uint32 front_descriptor_highlight_button(uint32 descriptor);
-uint32 front_descriptor_rectangle(uint32 descriptor);
-uint32 front_descriptor_highlight_rectangle(uint32 descriptor);
-uint32 front_descriptor_string(uint32 descriptor);
-uint32 front_descriptor_highlight_string(uint32 descriptor);
-uint32 front_descriptor_strings(uint32 descriptor);
-uint32 front_descriptor_actions(uint32 descriptor);
-uint32 front_descriptor_enter(uint32 descriptor);
-uint32 front_descriptor_update(uint32 descriptor);
-uint32 front_descriptor_idle(uint32 descriptor);
-uint32 front_descriptor_leave(uint32 descriptor);
-uint32 front_descriptor_skip(uint32 descriptor);
-void front_draw_button_node(uint32 node);
-void front_draw_sprite_node(uint32 node);
-void front_draw_rectangle_node(uint32 node);
-void front_draw_string_node(uint32 node);
-void front_draw_screen_list(uint32 list);
-uint32 front_find_pane(sint32 action);
-void front_free_screen_list(uint32 list);
-uint32 front_initialize_screens(void);
 void front_store_screen_action(sint32 screen, sint32 action);
 uint32 front_load_screen_action(sint32 screen);
 sint32 front_next_screen(void);
@@ -54,8 +24,6 @@ void front_select_initial_campaign_file(void);
 void front_noop_f37c(void);
 uint32 front_leave_menu(void);
 uint32 front_replace_text_byte(uint32 text, uint32 from, uint32 to);
-void front_uppercase_text(uint32 text);
-void front_build_model_bounds(uint32 model, uint32 bounds);
 uint32 front_parse_view_configuration(uint32 source, uint32 size);
 uint32 front_update_preview_camera(uint32 object);
 uint32 front_init_model_lighting(void);
@@ -91,7 +59,6 @@ void front_free_preview_models(void);
 uint32 front_request_next_ship(void);
 uint32 front_request_previous_ship(void);
 uint32 front_close_ship_screen(void);
-uint32 front_finish_mode_transition(uint32 object);
 void front_draw_previous_ship_arrow(uint32 x, uint32 y, uint32 active);
 void front_draw_next_ship_arrow(uint32 x, uint32 y, uint32 active);
 void front_initialize_glyph_widths(void);
@@ -99,16 +66,9 @@ sint32 front_character_glyph(uint32 character);
 sint32 front_wide_character_glyph(uint32 character);
 uint32 front_initialize_character_map(void);
 uint32 front_wide_text_width(uint32 text);
-void front_free_text_panel(uint32 panel);
-void front_push_text_line(uint32 panel, uint32 text);
-void front_scroll_text_left(uint32 panel);
-void front_scroll_text_right(uint32 panel);
-void front_scroll_text_reverse(uint32 panel);
-void front_draw_text_panel(uint32 panel);
 void front_reset_text_emphasis(void);
 uint32 front_text_width_without_brackets(uint32 text);
 uint32 front_scan_text_emphasis(uint32 text);
-void front_parse_campaign_filename(uint32 text);
 void front_configure_background(uint32 columns, uint32 rows);
 void front_close_background(void);
 void front_initialize_background(void);
@@ -125,14 +85,7 @@ sint32 front_allocate_render_buffer(uint32 buffer, uint32 capacity);
 void front_initialize_render_buffers(uint32 entries, uint32 capacity);
 void front_free_render_buffer(uint32 buffer);
 void front_close_render_buffers(void);
-uint32 front_allocate_screen_state(uint32 screen);
 void front_screen_slide_idle(void);
-uint32 front_initialize_screen_slide(uint32 screen);
-void front_update_screen_slide(uint32 screen);
-void front_free_screen_slide(uint32 screen);
-uint32 front_initialize_string_fade(uint32 screen);
-void front_update_string_fade(uint32 screen);
-void front_free_string_fade(uint32 screen);
 void front_prepare_card_icons(void);
 void front_upload_card_icon(uint32 port, uint32 slot);
 uint32 front_open_card_events(void);
@@ -149,13 +102,9 @@ uint32 front_query_card_state(uint32 port);
 uint32 front_wait_card_check_event(void);
 uint32 front_request_card_load(uint32 port);
 uint32 front_read_card_directory(uint32 port);
-uint32 front_save_named_settings(uint32 name, uint32 port, uint32 data);
 uint32 front_initialize_card(void);
 uint32 front_shutdown_card(void);
 void front_run_card_monitor(uint32 enabled);
-uint32 front_snapshot_basic_settings(uint32 destination);
-uint32 front_snapshot_settings(uint32 destination);
-void front_restore_settings(uint32 settings);
 uint32 front_prepare_card_monitor(void);
 uint32 front_update_card_monitor(void);
 void front_append_card_draw_mode(void);
@@ -174,14 +123,12 @@ void front_update_card_delete_menu(void);
 void front_update_card_selection_for_copy(void);
 void front_update_card_selection_for_browse(void);
 void front_commit_loaded_settings(void);
-uint32 front_load_selected_settings(uint32 destination);
 void front_return_without_effects(void);
 uint32 front_copy_selected_card_file(void);
 sint32 front_erase_selected_card_file(void);
 void front_format_selected_card(void);
 uint32 front_erase_selected_card_media(void);
 uint32 front_probe_selected_card_media(void);
-void front_draw_control_diagram(uint32 diagram, uint32 bindings);
 void front_apply_control_preset(void);
 void front_select_control_viewer_device(void);
 uint32 front_update_control_viewer_animation(void);
@@ -192,9 +139,6 @@ void front_create_control_viewer_objects(void);
 void front_initialize_control_viewer(void);
 void front_release_control_viewer(void);
 uint32 front_update_control_viewer_objects(void);
-void front_assign_control_button_labels(uint32 diagram, uint32 buttons, uint32 action);
-void front_assign_control_axis_labels(uint32 diagram, uint32 mode, uint32 index);
-void front_prepare_control_diagram(uint32 diagram, uint32 bindings);
 void front_update_control_viewer_menu(void);
 void front_initialize_control_axis_calibration(void);
 void front_apply_control_axis_calibration(void);
@@ -223,7 +167,7 @@ void front_commit_screen_position(void);
 void front_initialize_screen_position_menu(void);
 void front_update_screen_position_menu(void);
 void front_apply_display_origin(void);
-uint32 front_store_vertical_adjustment(void);
+uint32 front_select_language(void);
 void front_select_pal_display(void);
 void front_select_ntsc_display(void);
 void front_snapshot_display_options(void);
@@ -249,13 +193,7 @@ void front_request_mode_seven(void);
 void front_initialize_diagnostic_overlay(void);
 void front_update_diagnostic_overlay(void);
 void front_restore_diagnostic_overlay(void);
-uint32 front_reset_code_text(void);
-void front_pack_settings_bits(uint32 settings);
-uint32 front_encode_settings_code(uint32 settings);
-uint32 front_apply_settings_code(void);
-uint32 front_validate_settings_bits(uint32 bits);
-void front_xor_bytes(uint32 bytes, uint32 length, uint32 command);
-uint32 front_settings_code_character(uint32 code);
+uint32 campaign_apply_code(void);
 uint32 front_settings_code_value(uint32 character);
 void front_apply_named_code(sint32 index);
 uint32 front_wrap_briefing_text(uint32 text, uint32 panel);
@@ -273,12 +211,8 @@ uint32 front_update_campaign_access_flags(void);
 uint32 front_configure_preview_lighting(uint32 object, uint32 bright);
 void front_draw_preview_primitives(uint32 object);
 uint32 front_create_preview_camera(void);
-void front_draw_celestial_ring(uint32 ring);
-uint32 front_count_celestial_descendants(uint32 node);
 void front_initialize_celestial_overview(void);
 void front_initialize_selected_celestial_system(void);
-uint32 front_index_celestial_systems(void);
-uint32 front_load_celestial_systems(void);
 void front_initialize_system_database(void);
 void front_update_system_database(void);
 void front_draw_system_database(void);
@@ -302,18 +236,14 @@ uint32 front_play_body_audio_first(void);
 uint32 front_play_body_audio_second(void);
 uint32 front_play_body_audio_third(void);
 uint32 front_stop_system_audio(void);
-uint32 front_initialize_layers(void);
 uint32 front_configure_layer(uint32 layer, uint32 mode, uint32 value);
 void front_render_begin(void);
 void front_initialize_bar_transitions(uint32 duration);
-void front_reset_bar_transition(uint32 bar, uint32 target);
-uint32 front_start_bar_transition(uint32 bar, uint32 target);
 uint32 front_prepare_bar_scale(void);
 sint32 front_bar_transition_extent(void);
 void front_update_bar_scale(void);
 void front_draw_bar_transition_labels(uint32 index);
 uint32 front_update_bar_transition(uint32 index);
-void front_draw_bar_transitions(uint32 list);
 void front_initialize_ranking_statistics(void);
 void front_draw_ranking_statistics(void);
 void front_initialize_mission_statistics(void);
@@ -325,11 +255,9 @@ void front_select_database_mission(void);
 void front_initialize_database_mission_list(void);
 void front_draw_database_mission_list(void);
 void front_database_mission_idle(void);
-void front_link_campaign_node(uint32 node);
 uint32 front_request_complete_campaign_map(void);
 uint32 front_initialize_campaign_map(void);
 void front_draw_campaign_map(void);
-uint32 front_select_campaign_mission(void);
 void front_finish_campaign_map(void);
 void front_play_selected_campaign_movie(void);
 uint32 front_save_campaign_selection(void);
@@ -351,11 +279,9 @@ void front_select_ship_view(void);
 void front_select_ship_comparison(void);
 uint32 front_poll_event_bank_b(void);
 uint32 front_poll_event_bank_a(void);
-uint32 front_save_named_settings(uint32 name, uint32 port, uint32 data);
 void front_free_cached_text(void);
 void front_update_mission_briefing(void);
 void front_select_mission_briefing_text(void);
-void front_update_string_fade(uint32 screen);
 uint32 front_update_menu_frame(void);
 void front_release_control_viewer(void);
 void front_initialize_display_confirmation(void);
@@ -415,7 +341,6 @@ void game_begin_target_effect_camera(uint32 object, uint32 target);
 void game_scale_mesh(uint32 mesh, uint32 scale);
 uint32 game_relocate_tmd_meshes(uint32 data);
 uint32 game_copy_tmd_meshes(uint32 source, uint32 destination, sint32 size);
-void game_measure_model_axis_bounds(uint32 model);
 sint32 game_measure_mesh_radius(uint32 mesh);
 uint32 game_initialize_weapon_profile_12(uint32 slot);
 uint32 game_initialize_weapon_profile_16(uint32 slot);
@@ -491,7 +416,6 @@ void game_draw_screen_flash(void);
 uint32 game_set_screen_tint(uint32 red, uint32 green, uint32 blue);
 sint32 game_run_scene(void);
 uint32 game_poll_frame_input(void);
-void game_initialize_model_bounds(uint32 model);
 void game_initialize_weapon_defaults(void);
 void game_update_and_draw_scene(void);
 void game_stop_scene_stream(void);
@@ -599,7 +523,6 @@ uint32 game_script_increment_data_count(void);
 void game_config_objective_text(void);
 void game_exit_level_script(void);
 void game_assign_ship_task_list(uint32 object, uint32 list);
-uint32 game_find_ship_start_callback(uint32 ship);
 void game_load_asteroid_bundles(void);
 void game_config_navy_defeated_objective(void);
 void game_config_league_defeated_objective(void);
@@ -607,7 +530,6 @@ void game_config_planet_destroyed_objective(void);
 void game_config_begin_task_commands(void);
 void game_config_no_navy_fighters_objective(void);
 void game_update_object_mission_boundary(uint32 object);
-void game_load_level_script(uint32 filename);
 sint32 game_lookup_script_task(uint32 text, uint32 table);
 void game_apply_script_ship_properties(uint32 object);
 void game_tick_script_ship_start(uint32 object);
@@ -619,18 +541,13 @@ void game_load_bound_bundle(uint32 name);
 void game_stop_config_parse(void);
 uint32 game_find_model_name(uint32 name);
 void game_bind_model_name(uint32 name, uint32 first);
-uint32 game_get_variable_address(uint32 name);
-uint32 game_initialize_model_name_cursor(void);
-uint32 game_relocate_collision_data(uint32 data);
 uint32 game_intersect_segment_with_face(uint32 face, uint32 start, uint32 end);
 sint32 game_transform_vector_by_transposed_basis(uint32 matrix, uint32 input, uint32 output);
 uint32 game_check_player_object_collision(uint32 object);
 void game_resolve_object_collision(uint32 object, uint32 obstacle);
 uint32 game_check_swept_object_collision(uint32 object, uint32 other);
-void game_initialize_demo_input(uint32 recording);
 void game_begin_input_recording(void);
 void game_finish_demo_input(void);
-void game_load_demo_input(uint32 level_name);
 uint32 game_reset_clock_after_600_ticks(void);
 void game_draw_demo_input_status(void);
 void game_reset_demo_selection(void);
@@ -650,7 +567,6 @@ void game_update_sensor_recovery(uint32 controller);
 void game_update_permanent_sensor_damage(uint32 object);
 void game_create_controller_behind_player(void);
 uint32 game_distance_to_nearest_large_ship(uint32 position);
-void game_record_destroyed_object(uint32 object, uint32 attacker, uint32 projectile);
 void game_check_object_collisions(uint32 object);
 void game_process_object_list_contacts(uint32 head, uint32 object, sint32 range);
 void game_notify_object_contact(uint32 first, uint32 second);
@@ -693,7 +609,6 @@ void game_update_object_fade_out(uint32 controller);
 void game_draw_fading_object(uint32 object);
 void game_update_object_fade_in(uint32 object);
 void game_update_belt_asteroid_spawner(uint32 controller);
-uint32 game_create_belt_asteroid(uint32 controller);
 void game_initialize_asteroid_belt(uint32 controller);
 void game_stop_and_launch_escape_pods(uint32 object);
 uint32 game_create_escape_pod(uint32 carrier);
@@ -754,43 +669,17 @@ uint32 game_count_objects_by_category(uint32 identifier, uint32 category);
 uint32 game_find_script_ship_health_below(uint32 identifier, uint32 threshold);
 uint32 game_copy_player_adjusted_basis_components(uint32 source, uint32 destination);
 uint32 game_get_object_forward(uint32 object, uint32 destination);
-uint32 game_create_aimed_projectile(uint32 source, uint32 target, uint32 mode);
-uint32 game_get_buffer_f4f80(void);
 void game_initialize_particle_tables(void);
 void game_clear_particle_records(void);
 uint32 game_clear_particle_activity(void);
 void game_draw_scene_descriptor_chain(void);
 void game_initialize_effect_pool(void);
-uint32 game_allocate_effect(uint32 type, uint32 owner);
 void game_return_without_effects(void);
-void game_update_line_effects(uint32 effect);
-void game_update_particle_effects(uint32 effect);
-void game_draw_camera_effects(uint32 effect);
-void game_update_effect_chain(uint32 effect);
-void game_expire_model_effect(uint32 effect);
 void game_process_effect_removals(void);
-void game_unlink_effect_type(uint32 effect);
-void game_mark_effect_for_removal(uint32 effect);
 void game_free_effect_payloads(void);
-uint32 game_create_scatter_laser(uint32 owner, uint32 target, uint32 offset);
-uint32 game_create_emp_laser(uint32 owner, uint32 target, uint32 offset);
-uint32 game_create_ki_plasma_laser(uint32 owner, uint32 target, uint32 offset);
-uint32 game_create_hull_laser(uint32 owner, uint32 target, uint32 offset);
-uint32 game_create_rear_laser(uint32 owner, uint32 target, uint32 offset);
-uint32 game_create_antishield_laser(uint32 owner, uint32 target, uint32 offset);
-uint32 game_create_profile_12_effect(uint32 owner, uint32 target, uint32 offset);
-uint32 game_create_profile_16_effect(uint32 owner, uint32 target, uint32 offset);
-uint32 game_create_profile_18_effect(uint32 owner, uint32 target, uint32 offset);
-uint32 game_create_profile_14_effect(uint32 owner, uint32 target, uint32 offset);
-uint32 game_create_profile_10_effect(uint32 owner, uint32 target, uint32 offset);
-uint32 game_create_profile_1a_effect(uint32 owner, uint32 target, uint32 offset);
-uint32 game_create_model_effect(uint32 position, sint32 model_index);
 void game_update_scene_effects(void);
 void game_finish_effect_updates(void);
 void game_collide_scene_effects(void);
-void game_resolve_sphere_effect_hit(uint32 object, uint32 effect);
-void game_resolve_model_effect_hit(uint32 object, uint32 effect);
-void game_handle_effect_contact(uint32 effect, uint32 other);
 void game_clear_trail_slots(void);
 void game_attach_object_trail(uint32 object, uint32 type);
 uint32 game_draw_twisted_particle_trail(uint32 trail, uint32 color_shift);
@@ -808,18 +697,9 @@ void game_bind_overlay_effect_textures(void);
 uint32 game_pack_palette_color(sint32 red, sint32 green, sint32 blue);
 sint32 game_upload_palette_row(uint32 x, uint32 y, uint32 pixels);
 void game_initialize_head_models_and_palettes(void);
-void game_draw_radar(uint32 alternate_origin, uint32 rotation_matrix);
-void game_draw_flight_hud(uint32 cockpit_rotation, uint32 cockpit_transform, uint32 view_rotation);
 sint32 game_bind_mesh_effect_texture(uint32 texture, uint32 slot);
-uint32 game_initialize_mesh_effect_pool(void);
-uint32 game_allocate_flash(uint32 type);
-void game_process_mesh_effect_removals(void);
-void game_unlink_mesh_effect_type(uint32 effect);
-uint32 game_append_flash_reference(uint32 reference);
 void game_draw_scene_mesh_effects(void);
-void game_draw_mesh_effect_chain(uint32 effect);
 void game_emit_fragment_flash(uint32 x, uint32 y, uint32 z);
-void game_emit_sized_fragment_flash(uint32 position, uint32 size);
 void game_clear_auxiliary_effect_slots(void);
 uint32 game_emit_flash_bca38(uint32 x, uint32 y, uint32 z);
 void game_emit_projectile_impact(uint32 x, uint32 y, uint32 z);
@@ -832,7 +712,6 @@ void game_emit_model_breakup(uint32 object);
 void game_initialize_fragment_slots(void);
 void game_emit_object_debris(uint32 object);
 void game_dispatch_destruction_shape(uint32 object);
-void game_emit_timed_point_effect(uint32 position, uint32 size);
 void game_update_timed_point_effects(uint32 emit_particles);
 void game_draw_attached_record(uint32 object, uint32 record, uint32 mode);
 void game_draw_attached_record_small(uint32 object, uint32 record);
@@ -860,24 +739,15 @@ sint32 game_begin_roll_transition_maneuver(uint32 object, uint32 completion);
 void game_start_ai_mode_maneuver(uint32 object, uint32 update, uint32 ticks);
 sint32 game_update_pitch_alignment_timer(uint32 object);
 uint32 game_initialize_curve_tables(void);
-void game_render_nearby_patch(uint32 descriptor);
 void game_draw_model_arcs(uint32 object, uint32 first_index, uint32 second_index);
 void game_update_selected_object_link(void);
 void game_separate_object_overlaps(uint32 object);
-void game_draw_descriptor_chain(uint32 descriptors, uint32 camera, uint32 frozen);
 void game_process_camera_particle_field(uint32 position, uint32 colors);
 void game_update_camera_streaks(uint32 particles, uint32 camera);
-void game_update_and_draw_streak_list(uint32 record, uint32 camera);
-void game_collide_effect_chains(uint32 effect, uint32 other);
-void game_collide_effects_with_object(uint32 effect, uint32 object);
 void game_draw_twisted_ring(uint32 descriptor, uint32 first_angle_offset, uint32 second_angle_offset);
 void game_draw_annulus(uint32 descriptor);
-void game_render_interpolated_patch(uint32 descriptor, uint32 camera);
-void game_draw_weighted_curve(uint32 points, uint32 camera);
-void game_draw_mesh_effects_from_camera(uint32 effect, uint32 camera);
 void game_load_scene_texture_page(void);
 void game_initialize_level_script(void);
-void game_parse_level_numbers(uint32 text);
 void game_measure_level_model_extent(void);
 void game_draw_scene_object(uint32 object);
 void game_draw_carrier_launch_bay(uint32 carrier, uint32 bay);
@@ -977,7 +847,6 @@ void game_initialize_scene_engine_voices(void);
 void game_stop_auxiliary_scene_voices(void);
 void game_suspend_scene_engine_audio(void);
 sint32 game_set_voice_and_overlay_volume(uint32 voice, uint32 volume);
-void game_update_engine_audio(uint32 controls);
 void game_initialize_scene_effect_voices(void);
 void game_accumulate_effect_audio(uint32 position, uint32 intensity);
 void game_accumulate_effect_audio_from_camera(uint32 position, uint32 intensity, uint32 camera);
@@ -1034,7 +903,6 @@ uint32 game_script_event_category_flag_count(uint32 event);
 uint32 game_script_event_ship_count_with_type_three(uint32 event);
 uint32 game_check_object_count_message(uint32 event);
 uint32 game_check_ring_count_message(uint32 event);
-void game_emit_ring_fragments(uint32 object, uint32 position, uint32 mode);
 void game_process_ring_crossing(uint32 object, uint32 direction);
 void game_draw_paired_glows(void);
 void game_update_ring_glow(uint32 object);
@@ -1101,12 +969,10 @@ void game_emit_velocity_fragments(uint32 position, uint32 velocity, uint32 count
 void game_update_warphole_lifetime(uint32 object);
 void game_begin_mission_completion(uint32 player);
 uint32 game_draw_target_lock_reticle(void);
-void game_draw_flight_hud(uint32 cockpit_rotation, uint32 cockpit_transform, uint32 view_rotation);
 void game_draw_attached_record_small(uint32 object, uint32 record);
 uint32 game_poll_resource_job(void);
 void game_update_docking_camera(uint32 object);
 void game_update_view_controller(uint32 object);
-void game_render_nearby_patch(uint32 descriptor);
 uint32 game_draw_horizontal_reticle(uint32 packet);
 uint32 game_draw_player_view(void);
 void game_free_player_view(void);
@@ -1121,7 +987,7 @@ void game_update_transition_warp_controller(uint32 object);
 void game_update_ring_glow(uint32 object);
 void game_update_missile_target_training(uint32 object);
 uint32 game_init_defaults(void);
-sint32 resource_clear_flags(void);
+sint32 campaign_clear_mission_flags(void);
 sint32 sound_init_loops(void);
 sint32 sound_stop_loops(void);
 void render_init_lights(void);
@@ -1139,11 +1005,11 @@ void scene_stars_update(void);
 uint32 scene_stars_draw(void);
 void scene_hangar_frame(void);
 void scene_stars_frame(void);
-uint32 scene_start_hangar(void);
-uint32 scene_start_stars(void);
+PsxInterruptCallback scene_start_hangar(void);
+PsxInterruptCallback scene_start_stars(void);
 sint32 level_load_callback(sint32 mode);
 void scene_suspend_loading(void);
-uint32 scene_resume_loading(void);
+PsxInterruptCallback scene_resume_loading(void);
 sint32 message_init(void);
 uint32 input_next_rec(sint32 cancel);
 sint32 input_append_rec(uint32 value);
@@ -1159,28 +1025,12 @@ sint32 vector_average_u8_pair(uint32 destination, uint32 first, uint32 second);
 sint32 triangle_max_edge(uint32 first, uint32 second, uint32 third);
 void mesh_render_fixed(uint32 mesh);
 void mesh_render_fixed_alternate(uint32 mesh);
-uint32 mesh_render_adaptive(uint32 mesh, uint32 mode);
-uint32 mesh_render_adaptive_alternate(uint32 mesh, uint32 mode);
 void mesh_render_adaptive_single(uint32 mesh);
 void object_draw_mesh(uint32 object);
-sint32 mesh_rebuild_normals(uint32 mesh);
-uint32 model_load_bundle(uint32 name, uint32 page, uint32 clut_x);
 sint32 render_set_semi_trans(sint32 enabled);
 uint32 vector_pack_xy(uint32 vector);
-uint32 mesh_extract_fragment(sint32 selected_count, uint32 selected_faces, uint32 source_mesh);
-uint32 mesh_build_bounds(uint32 mesh);
-sint32 mesh_load_fragments(uint32 chunk, uint32 output, uint32 source_mesh);
-void render_emit_mesh_lit(uint32 mesh);
-uint32 render_emit_mesh_wire(uint32 mesh, uint32 color);
-uint32 render_emit_mesh_wire_front(uint32 mesh, uint32 color);
-void render_subdivide_triangle_medium(uint32 mesh, uint32 face);
-void render_subdivide_triangle_large(uint32 mesh, uint32 face);
-void render_subdivide_quad_medium(uint32 mesh, uint32 face);
-void render_subdivide_quad_large(uint32 mesh, uint32 face);
 void gte_save_data(uint32 destination);
 void gte_restore_data(uint32 source);
-void render_emit_mesh_overlay(uint32 mesh);
-void render_emit_mesh_depth(uint32 mesh);
 sint32 video_init_front(void);
 uint32 game_main_loop(void);
 void resource_init_index(void);
@@ -1320,12 +1170,8 @@ sint32 pad_update(uint32 pad);
 sint32 pad_update_replay(uint32 pad);
 void object_check_model_address(uint32 object);
 void object_draw_primitives(uint32 object);
-sint32 matrix_from_angles(uint32 matrix, uint32 transform);
 uint32 matrix_rotate_x_before(uint32 destination, uint32 source, uint32 angle);
-sint32 matrix_shift(uint32 source, uint32 destination, uint32 shift);
-uint32 matrix_rotate_y_before(uint32 destination, uint32 source, uint32 angle);
 uint32 matrix_rotate_z_before(uint32 destination, uint32 source, uint32 angle);
-uint32 matrix_apply_vector(uint32 destination, uint32 matrix, uint32 vector);
 uint32 camera_from_transform(uint32 transform);
 uint32 camera_from_direction(uint32 object);
 uint32 camera_look_at_object_point(uint32 object);
@@ -1430,7 +1276,7 @@ static uint32 game_dispatch_main(uint32 target, uint32 count, uint32 a0, uint32 
         return (uint32)game_init_defaults();
     case 0x800101D0:
         if (count > 3) game_unbound_native_call(target, count);
-        return (uint32)resource_clear_flags();
+        return (uint32)campaign_clear_mission_flags();
     case 0x80011F4C:
         if (count > 3) game_unbound_native_call(target, count);
         return (uint32)sound_init_loops();
@@ -1492,12 +1338,6 @@ static uint32 game_dispatch_main(uint32 target, uint32 count, uint32 a0, uint32 
         if (count > 3) game_unbound_native_call(target, count);
         scene_stars_frame();
         return 0;
-    case 0x8001480C:
-        if (count > 3) game_unbound_native_call(target, count);
-        return (uint32)scene_start_hangar();
-    case 0x800148F0:
-        if (count > 3) game_unbound_native_call(target, count);
-        return (uint32)scene_start_stars();
     case 0x800149BC:
         if (count < 1 || count > 3) game_unbound_native_call(target, count);
         return (uint32)level_load_callback((sint32)a0);
@@ -1505,9 +1345,6 @@ static uint32 game_dispatch_main(uint32 target, uint32 count, uint32 a0, uint32 
         if (count > 3) game_unbound_native_call(target, count);
         scene_suspend_loading();
         return 0;
-    case 0x80014F64:
-        if (count > 3) game_unbound_native_call(target, count);
-        return (uint32)scene_resume_loading();
     case 0x80014FB0:
         if (count > 3) game_unbound_native_call(target, count);
         return (uint32)message_init();
@@ -1556,12 +1393,6 @@ static uint32 game_dispatch_main(uint32 target, uint32 count, uint32 a0, uint32 
         if (count < 1 || count > 3) game_unbound_native_call(target, count);
         mesh_render_fixed_alternate((uint32)a0);
         return 0;
-    case 0x800165B0:
-        if (count < 2 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)mesh_render_adaptive((uint32)a0, (uint32)a1);
-    case 0x800166D4:
-        if (count < 2 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)mesh_render_adaptive_alternate((uint32)a0, (uint32)a1);
     case 0x800167F8:
         if (count < 1 || count > 3) game_unbound_native_call(target, count);
         mesh_render_adaptive_single((uint32)a0);
@@ -1570,53 +1401,12 @@ static uint32 game_dispatch_main(uint32 target, uint32 count, uint32 a0, uint32 
         if (count < 1 || count > 3) game_unbound_native_call(target, count);
         object_draw_mesh((uint32)a0);
         return 0;
-    case 0x80016930:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)mesh_rebuild_normals((uint32)a0);
-    case 0x80016BEC:
-        if (count < 3 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)model_load_bundle((uint32)a0, (uint32)a1, (uint32)a2);
     case 0x80016E20:
         if (count < 1 || count > 3) game_unbound_native_call(target, count);
         return (uint32)render_set_semi_trans((sint32)a0);
     case 0x80016E58:
         if (count < 1 || count > 3) game_unbound_native_call(target, count);
         return (uint32)vector_pack_xy((uint32)a0);
-    case 0x80016E6C:
-        if (count < 3 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)mesh_extract_fragment((sint32)a0, (uint32)a1, (uint32)a2);
-    case 0x80017D10:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)mesh_build_bounds((uint32)a0);
-    case 0x80017F78:
-        if (count < 3 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)mesh_load_fragments((uint32)a0, (uint32)a1, (uint32)a2);
-    case 0x80018094:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        render_emit_mesh_lit((uint32)a0);
-        return 0;
-    case 0x80018AA4:
-        if (count < 2 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)render_emit_mesh_wire((uint32)a0, (uint32)a1);
-    case 0x80018F10:
-        if (count < 2 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)render_emit_mesh_wire_front((uint32)a0, (uint32)a1);
-    case 0x800192DC:
-        if (count < 2 || count > 3) game_unbound_native_call(target, count);
-        render_subdivide_triangle_medium((uint32)a0, (uint32)a1);
-        return 0;
-    case 0x80019AEC:
-        if (count < 2 || count > 3) game_unbound_native_call(target, count);
-        render_subdivide_triangle_large((uint32)a0, (uint32)a1);
-        return 0;
-    case 0x8001B614:
-        if (count < 2 || count > 3) game_unbound_native_call(target, count);
-        render_subdivide_quad_medium((uint32)a0, (uint32)a1);
-        return 0;
-    case 0x8001BF44:
-        if (count < 2 || count > 3) game_unbound_native_call(target, count);
-        render_subdivide_quad_large((uint32)a0, (uint32)a1);
-        return 0;
     case 0x8001DF64:
         if (count < 1 || count > 3) game_unbound_native_call(target, count);
         gte_save_data((uint32)a0);
@@ -1624,14 +1414,6 @@ static uint32 game_dispatch_main(uint32 target, uint32 count, uint32 a0, uint32 
     case 0x8001E048:
         if (count < 1 || count > 3) game_unbound_native_call(target, count);
         gte_restore_data((uint32)a0);
-        return 0;
-    case 0x8001E12C:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        render_emit_mesh_overlay((uint32)a0);
-        return 0;
-    case 0x8001E564:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        render_emit_mesh_depth((uint32)a0);
         return 0;
     case 0x8001EDC0:
         if (count > 3) game_unbound_native_call(target, count);
@@ -2076,24 +1858,12 @@ static uint32 game_dispatch_main(uint32 target, uint32 count, uint32 a0, uint32 
         if (count < 1 || count > 3) game_unbound_native_call(target, count);
         object_draw_primitives((uint32)a0);
         return 0;
-    case 0x8002B948:
-        if (count < 2 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)matrix_from_angles((uint32)a0, (uint32)a1);
     case 0x8002BD50:
         if (count < 3 || count > 3) game_unbound_native_call(target, count);
         return (uint32)matrix_rotate_x_before((uint32)a0, (uint32)a1, (uint32)a2);
-    case 0x8002BDDC:
-        if (count < 3 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)matrix_shift((uint32)a0, (uint32)a1, (uint32)a2);
-    case 0x8002BEFC:
-        if (count < 3 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)matrix_rotate_y_before((uint32)a0, (uint32)a1, (uint32)a2);
     case 0x8002C014:
         if (count < 3 || count > 3) game_unbound_native_call(target, count);
         return (uint32)matrix_rotate_z_before((uint32)a0, (uint32)a1, (uint32)a2);
-    case 0x8002C0A0:
-        if (count < 3 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)matrix_apply_vector((uint32)a0, (uint32)a1, (uint32)a2);
     case 0x8002C0F8:
         if (count < 1 || count > 3) game_unbound_native_call(target, count);
         return (uint32)camera_from_transform((uint32)a0);
@@ -2413,9 +2183,6 @@ static uint32 game_dispatch_front(uint32 target, uint32 count, uint32 a0, uint32
     case 0x8008B0BC:
         if (count > 3) game_unbound_native_call(target, count);
         return (uint32)front_initialize_video();
-    case 0x8008B154:
-        if (count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_reset_settings();
     case 0x8008B2D0:
         if (count > 3) game_unbound_native_call(target, count);
         return (uint32)front_run();
@@ -2434,94 +2201,6 @@ static uint32 game_dispatch_front(uint32 target, uint32 count, uint32 a0, uint32
         if (count < 1 || count > 3) game_unbound_native_call(target, count);
         front_select_screen((sint32)a0);
         return 0;
-    case 0x8008BC24:
-        if (count < 2 || count > 3) game_unbound_native_call(target, count);
-        front_append_screen_link((uint32)a0, (uint32)a1);
-        return 0;
-    case 0x8008BD74:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_descriptor_begin_pane((uint32)a0);
-    case 0x8008BEB4:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_descriptor_end_pane((uint32)a0);
-    case 0x8008BEC4:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_descriptor_font((uint32)a0);
-    case 0x8008BF08:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_descriptor_sprite((uint32)a0);
-    case 0x8008BFB0:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_descriptor_highlight_sprite((uint32)a0);
-    case 0x8008C084:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_descriptor_button((uint32)a0);
-    case 0x8008C138:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_descriptor_highlight_button((uint32)a0);
-    case 0x8008C218:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_descriptor_rectangle((uint32)a0);
-    case 0x8008C2CC:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_descriptor_highlight_rectangle((uint32)a0);
-    case 0x8008C3AC:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_descriptor_string((uint32)a0);
-    case 0x8008C488:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_descriptor_highlight_string((uint32)a0);
-    case 0x8008C58C:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_descriptor_strings((uint32)a0);
-    case 0x8008C5D4:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_descriptor_actions((uint32)a0);
-    case 0x8008C60C:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_descriptor_enter((uint32)a0);
-    case 0x8008C644:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_descriptor_update((uint32)a0);
-    case 0x8008C67C:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_descriptor_idle((uint32)a0);
-    case 0x8008C6B4:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_descriptor_leave((uint32)a0);
-    case 0x8008C6EC:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_descriptor_skip((uint32)a0);
-    case 0x8008C6F4:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        front_draw_button_node((uint32)a0);
-        return 0;
-    case 0x8008CD3C:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        front_draw_sprite_node((uint32)a0);
-        return 0;
-    case 0x8008CFB4:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        front_draw_rectangle_node((uint32)a0);
-        return 0;
-    case 0x8008D170:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        front_draw_string_node((uint32)a0);
-        return 0;
-    case 0x8008D2E0:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        front_draw_screen_list((uint32)a0);
-        return 0;
-    case 0x8008D3DC:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_find_pane((sint32)a0);
-    case 0x8008D418:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        front_free_screen_list((uint32)a0);
-        return 0;
-    case 0x8008D4C0:
-        if (count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_initialize_screens();
     case 0x8008D4E8:
         if (count < 2 || count > 3) game_unbound_native_call(target, count);
         front_store_screen_action((sint32)a0, (sint32)a1);
@@ -2585,14 +2264,6 @@ static uint32 game_dispatch_front(uint32 target, uint32 count, uint32 a0, uint32
     case 0x8008F4DC:
         if (count < 3 || count > 3) game_unbound_native_call(target, count);
         return (uint32)front_replace_text_byte((uint32)a0, (uint32)a1, (uint32)a2);
-    case 0x8008F518:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        front_uppercase_text((uint32)a0);
-        return 0;
-    case 0x8008F56C:
-        if (count < 2 || count > 3) game_unbound_native_call(target, count);
-        front_build_model_bounds((uint32)a0, (uint32)a1);
-        return 0;
     case 0x8008FA94:
         if (count < 2 || count > 3) game_unbound_native_call(target, count);
         return (uint32)front_parse_view_configuration((uint32)a0, (uint32)a1);
@@ -2712,9 +2383,6 @@ static uint32 game_dispatch_front(uint32 target, uint32 count, uint32 a0, uint32
     case 0x80095B88:
         if (count > 3) game_unbound_native_call(target, count);
         return (uint32)front_close_ship_screen();
-    case 0x80095D5C:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_finish_mode_transition((uint32)a0);
     case 0x80095D90:
         if (count < 3 || count > 3) game_unbound_native_call(target, count);
         front_draw_previous_ship_arrow((uint32)a0, (uint32)a1, (uint32)a2);
@@ -2739,30 +2407,6 @@ static uint32 game_dispatch_front(uint32 target, uint32 count, uint32 a0, uint32
     case 0x80096B84:
         if (count < 1 || count > 3) game_unbound_native_call(target, count);
         return (uint32)front_wide_text_width((uint32)a0);
-    case 0x80097FF8:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        front_free_text_panel((uint32)a0);
-        return 0;
-    case 0x8009822C:
-        if (count < 2 || count > 3) game_unbound_native_call(target, count);
-        front_push_text_line((uint32)a0, (uint32)a1);
-        return 0;
-    case 0x8009830C:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        front_scroll_text_left((uint32)a0);
-        return 0;
-    case 0x800985AC:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        front_scroll_text_right((uint32)a0);
-        return 0;
-    case 0x80098914:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        front_scroll_text_reverse((uint32)a0);
-        return 0;
-    case 0x80098C10:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        front_draw_text_panel((uint32)a0);
-        return 0;
     case 0x80099360:
         if (count > 3) game_unbound_native_call(target, count);
         front_reset_text_emphasis();
@@ -2773,10 +2417,6 @@ static uint32 game_dispatch_front(uint32 target, uint32 count, uint32 a0, uint32
     case 0x80099408:
         if (count < 1 || count > 3) game_unbound_native_call(target, count);
         return (uint32)front_scan_text_emphasis((uint32)a0);
-    case 0x8009A354:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        front_parse_campaign_filename((uint32)a0);
-        return 0;
     case 0x8009A550:
         if (count < 2 || count > 3) game_unbound_native_call(target, count);
         front_configure_background((uint32)a0, (uint32)a1);
@@ -2839,34 +2479,9 @@ static uint32 game_dispatch_front(uint32 target, uint32 count, uint32 a0, uint32
         if (count > 3) game_unbound_native_call(target, count);
         front_close_render_buffers();
         return 0;
-    case 0x8009BD1C:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_allocate_screen_state((uint32)a0);
     case 0x8009BDC0:
         if (count > 3) game_unbound_native_call(target, count);
         front_screen_slide_idle();
-        return 0;
-    case 0x8009BDC8:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_initialize_screen_slide((uint32)a0);
-    case 0x8009BECC:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        front_update_screen_slide((uint32)a0);
-        return 0;
-    case 0x8009C518:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        front_free_screen_slide((uint32)a0);
-        return 0;
-    case 0x8009C554:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_initialize_string_fade((uint32)a0);
-    case 0x8009C7A0:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        front_update_string_fade((uint32)a0);
-        return 0;
-    case 0x8009C968:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        front_free_string_fade((uint32)a0);
         return 0;
     case 0x8009C9CC:
         if (count > 3) game_unbound_native_call(target, count);
@@ -2918,9 +2533,6 @@ static uint32 game_dispatch_front(uint32 target, uint32 count, uint32 a0, uint32
     case 0x8009D97C:
         if (count < 1 || count > 3) game_unbound_native_call(target, count);
         return (uint32)front_read_card_directory((uint32)a0);
-    case 0x8009DD98:
-        if (count < 3 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_save_named_settings((uint32)a0, (uint32)a1, (uint32)a2);
     case 0x8009E034:
         if (count > 3) game_unbound_native_call(target, count);
         return (uint32)front_initialize_card();
@@ -2930,16 +2542,6 @@ static uint32 game_dispatch_front(uint32 target, uint32 count, uint32 a0, uint32
     case 0x8009E0A4:
         if (count < 1 || count > 3) game_unbound_native_call(target, count);
         front_run_card_monitor((uint32)a0);
-        return 0;
-    case 0x8009E0E8:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_snapshot_basic_settings((uint32)a0);
-    case 0x8009E27C:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_snapshot_settings((uint32)a0);
-    case 0x8009E50C:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        front_restore_settings((uint32)a0);
         return 0;
     case 0x8009E880:
         if (count > 3) game_unbound_native_call(target, count);
@@ -3009,9 +2611,6 @@ static uint32 game_dispatch_front(uint32 target, uint32 count, uint32 a0, uint32
         if (count > 3) game_unbound_native_call(target, count);
         front_commit_loaded_settings();
         return 0;
-    case 0x800A26A0:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_load_selected_settings((uint32)a0);
     case 0x800A27E8:
         if (count > 3) game_unbound_native_call(target, count);
         front_return_without_effects();
@@ -3032,10 +2631,6 @@ static uint32 game_dispatch_front(uint32 target, uint32 count, uint32 a0, uint32
     case 0x800A2AD0:
         if (count > 3) game_unbound_native_call(target, count);
         return (uint32)front_probe_selected_card_media();
-    case 0x800A2B0C:
-        if (count < 2 || count > 3) game_unbound_native_call(target, count);
-        front_draw_control_diagram((uint32)a0, (uint32)a1);
-        return 0;
     case 0x800A2E28:
         if (count > 3) game_unbound_native_call(target, count);
         front_apply_control_preset();
@@ -3074,18 +2669,6 @@ static uint32 game_dispatch_front(uint32 target, uint32 count, uint32 a0, uint32
     case 0x800A3E3C:
         if (count > 3) game_unbound_native_call(target, count);
         return (uint32)front_update_control_viewer_objects();
-    case 0x800A3FAC:
-        if (count < 3 || count > 3) game_unbound_native_call(target, count);
-        front_assign_control_button_labels((uint32)a0, (uint32)a1, (uint32)a2);
-        return 0;
-    case 0x800A4030:
-        if (count < 3 || count > 3) game_unbound_native_call(target, count);
-        front_assign_control_axis_labels((uint32)a0, (uint32)a1, (uint32)a2);
-        return 0;
-    case 0x800A4120:
-        if (count < 2 || count > 3) game_unbound_native_call(target, count);
-        front_prepare_control_diagram((uint32)a0, (uint32)a1);
-        return 0;
     case 0x800A4224:
         if (count > 3) game_unbound_native_call(target, count);
         front_update_control_viewer_menu();
@@ -3197,7 +2780,7 @@ static uint32 game_dispatch_front(uint32 target, uint32 count, uint32 a0, uint32
         return 0;
     case 0x800A6EE4:
         if (count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_store_vertical_adjustment();
+        return (uint32)front_select_language();
     case 0x800A6F04:
         if (count > 3) game_unbound_native_call(target, count);
         front_select_pal_display();
@@ -3296,29 +2879,9 @@ static uint32 game_dispatch_front(uint32 target, uint32 count, uint32 a0, uint32
         if (count > 3) game_unbound_native_call(target, count);
         front_restore_diagnostic_overlay();
         return 0;
-    case 0x800AAEB8:
-        if (count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_reset_code_text();
-    case 0x800AAEF8:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        front_pack_settings_bits((uint32)a0);
-        return 0;
-    case 0x800AB578:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_encode_settings_code((uint32)a0);
     case 0x800AB94C:
         if (count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_apply_settings_code();
-    case 0x800AC0C8:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_validate_settings_bits((uint32)a0);
-    case 0x800AC1EC:
-        if (count < 3 || count > 3) game_unbound_native_call(target, count);
-        front_xor_bytes((uint32)a0, (uint32)a1, (uint32)a2);
-        return 0;
-    case 0x800AC3A4:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_settings_code_character((uint32)a0);
+        return (uint32)campaign_apply_code();
     case 0x800AC3F4:
         if (count < 1 || count > 3) game_unbound_native_call(target, count);
         return (uint32)front_settings_code_value((uint32)a0);
@@ -3379,13 +2942,6 @@ static uint32 game_dispatch_front(uint32 target, uint32 count, uint32 a0, uint32
     case 0x800AE410:
         if (count > 3) game_unbound_native_call(target, count);
         return (uint32)front_create_preview_camera();
-    case 0x800AF4E0:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        front_draw_celestial_ring((uint32)a0);
-        return 0;
-    case 0x800AF8F8:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_count_celestial_descendants((uint32)a0);
     case 0x800AF98C:
         if (count > 3) game_unbound_native_call(target, count);
         front_initialize_celestial_overview();
@@ -3394,12 +2950,6 @@ static uint32 game_dispatch_front(uint32 target, uint32 count, uint32 a0, uint32
         if (count > 3) game_unbound_native_call(target, count);
         front_initialize_selected_celestial_system();
         return 0;
-    case 0x800B023C:
-        if (count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_index_celestial_systems();
-    case 0x800B033C:
-        if (count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_load_celestial_systems();
     case 0x800B03E0:
         if (count > 3) game_unbound_native_call(target, count);
         front_initialize_system_database();
@@ -3479,9 +3029,6 @@ static uint32 game_dispatch_front(uint32 target, uint32 count, uint32 a0, uint32
     case 0x800B14D8:
         if (count > 3) game_unbound_native_call(target, count);
         return (uint32)front_stop_system_audio();
-    case 0x800B25D0:
-        if (count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_initialize_layers();
     case 0x800B2680:
         if (count < 3 || count > 3) game_unbound_native_call(target, count);
         return (uint32)front_configure_layer((uint32)a0, (uint32)a1, (uint32)a2);
@@ -3493,13 +3040,6 @@ static uint32 game_dispatch_front(uint32 target, uint32 count, uint32 a0, uint32
         if (count < 1 || count > 3) game_unbound_native_call(target, count);
         front_initialize_bar_transitions((uint32)a0);
         return 0;
-    case 0x800B2F70:
-        if (count < 2 || count > 3) game_unbound_native_call(target, count);
-        front_reset_bar_transition((uint32)a0, (uint32)a1);
-        return 0;
-    case 0x800B2F84:
-        if (count < 2 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_start_bar_transition((uint32)a0, (uint32)a1);
     case 0x800B30EC:
         if (count > 3) game_unbound_native_call(target, count);
         return (uint32)front_prepare_bar_scale();
@@ -3517,10 +3057,6 @@ static uint32 game_dispatch_front(uint32 target, uint32 count, uint32 a0, uint32
     case 0x800B352C:
         if (count < 1 || count > 3) game_unbound_native_call(target, count);
         return (uint32)front_update_bar_transition((uint32)a0);
-    case 0x800B3698:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        front_draw_bar_transitions((uint32)a0);
-        return 0;
     case 0x800B3B90:
         if (count > 3) game_unbound_native_call(target, count);
         front_initialize_ranking_statistics();
@@ -3564,10 +3100,6 @@ static uint32 game_dispatch_front(uint32 target, uint32 count, uint32 a0, uint32
         if (count > 3) game_unbound_native_call(target, count);
         front_database_mission_idle();
         return 0;
-    case 0x800B4C98:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        front_link_campaign_node((uint32)a0);
-        return 0;
     case 0x800B4EDC:
         if (count > 3) game_unbound_native_call(target, count);
         return (uint32)front_request_complete_campaign_map();
@@ -3578,9 +3110,6 @@ static uint32 game_dispatch_front(uint32 target, uint32 count, uint32 a0, uint32
         if (count > 3) game_unbound_native_call(target, count);
         front_draw_campaign_map();
         return 0;
-    case 0x800B62E0:
-        if (count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_select_campaign_mission();
     case 0x800B643C:
         if (count > 3) game_unbound_native_call(target, count);
         front_finish_campaign_map();
@@ -3659,9 +3188,6 @@ static uint32 game_dispatch_front(uint32 target, uint32 count, uint32 a0, uint32
     case 0x8009D2AC:
         if (count > 3) game_unbound_native_call(target, count);
         return (uint32)front_poll_event_bank_a();
-    case 0x8009DD90:
-        if (count < 3 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)front_save_named_settings((uint32)a0, (uint32)a1, (uint32)a2);
     case 0x800B6580:
         if (count > 3) game_unbound_native_call(target, count);
         front_free_cached_text();
@@ -3673,10 +3199,6 @@ static uint32 game_dispatch_front(uint32 target, uint32 count, uint32 a0, uint32
     case 0x800A5540:
         if (count > 3) game_unbound_native_call(target, count);
         front_select_mission_briefing_text();
-        return 0;
-    case 0x8009C794:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        front_update_string_fade((uint32)a0);
         return 0;
     case 0x8008DC54:
         if (count > 3) game_unbound_native_call(target, count);
@@ -3905,10 +3427,6 @@ static uint32 game_dispatch_game(uint32 target, uint32 count, uint32 a0, uint32 
     case 0x8007D150:
         if (count < 3 || count > 3) game_unbound_native_call(target, count);
         return (uint32)game_copy_tmd_meshes((uint32)a0, (uint32)a1, (sint32)a2);
-    case 0x8007D1EC:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        game_measure_model_axis_bounds((uint32)a0);
-        return 0;
     case 0x8007D2FC:
         if (count < 1 || count > 3) game_unbound_native_call(target, count);
         return (uint32)game_measure_mesh_radius((uint32)a0);
@@ -4173,10 +3691,6 @@ static uint32 game_dispatch_game(uint32 target, uint32 count, uint32 a0, uint32 
     case 0x80082A48:
         if (count > 3) game_unbound_native_call(target, count);
         return (uint32)game_poll_frame_input();
-    case 0x80082C44:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        game_initialize_model_bounds((uint32)a0);
-        return 0;
     case 0x80082CCC:
         if (count > 3) game_unbound_native_call(target, count);
         game_initialize_weapon_defaults();
@@ -4590,9 +4104,6 @@ static uint32 game_dispatch_game(uint32 target, uint32 count, uint32 a0, uint32 
         if (count < 2 || count > 3) game_unbound_native_call(target, count);
         game_assign_ship_task_list((uint32)a0, (uint32)a1);
         return 0;
-    case 0x80094058:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)game_find_ship_start_callback((uint32)a0);
     case 0x80094210:
         if (count > 3) game_unbound_native_call(target, count);
         game_load_asteroid_bundles();
@@ -4620,10 +4131,6 @@ static uint32 game_dispatch_game(uint32 target, uint32 count, uint32 a0, uint32 
     case 0x80095CD0:
         if (count < 1 || count > 3) game_unbound_native_call(target, count);
         game_update_object_mission_boundary((uint32)a0);
-        return 0;
-    case 0x8009674C:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        game_load_level_script((uint32)a0);
         return 0;
     case 0x80096904:
         if (count < 2 || count > 3) game_unbound_native_call(target, count);
@@ -4666,15 +4173,6 @@ static uint32 game_dispatch_game(uint32 target, uint32 count, uint32 a0, uint32 
         if (count < 2 || count > 3) game_unbound_native_call(target, count);
         game_bind_model_name((uint32)a0, (uint32)a1);
         return 0;
-    case 0x80097740:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)game_get_variable_address((uint32)a0);
-    case 0x80097AB4:
-        if (count > 3) game_unbound_native_call(target, count);
-        return (uint32)game_initialize_model_name_cursor();
-    case 0x80098124:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)game_relocate_collision_data((uint32)a0);
     case 0x80098140:
         if (count < 3 || count > 3) game_unbound_native_call(target, count);
         return (uint32)game_intersect_segment_with_face((uint32)a0, (uint32)a1, (uint32)a2);
@@ -4691,10 +4189,6 @@ static uint32 game_dispatch_game(uint32 target, uint32 count, uint32 a0, uint32 
     case 0x8009A050:
         if (count < 2 || count > 3) game_unbound_native_call(target, count);
         return (uint32)game_check_swept_object_collision((uint32)a0, (uint32)a1);
-    case 0x8009A29C:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        game_initialize_demo_input((uint32)a0);
-        return 0;
     case 0x8009A354:
         if (count > 3) game_unbound_native_call(target, count);
         game_begin_input_recording();
@@ -4702,10 +4196,6 @@ static uint32 game_dispatch_game(uint32 target, uint32 count, uint32 a0, uint32 
     case 0x8009A534:
         if (count > 3) game_unbound_native_call(target, count);
         game_finish_demo_input();
-        return 0;
-    case 0x8009A53C:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        game_load_demo_input((uint32)a0);
         return 0;
     case 0x8009A99C:
         if (count > 3) game_unbound_native_call(target, count);
@@ -4776,10 +4266,6 @@ static uint32 game_dispatch_game(uint32 target, uint32 count, uint32 a0, uint32 
     case 0x800A138C:
         if (count < 1 || count > 3) game_unbound_native_call(target, count);
         return (uint32)game_distance_to_nearest_large_ship((uint32)a0);
-    case 0x800A1490:
-        if (count < 3 || count > 3) game_unbound_native_call(target, count);
-        game_record_destroyed_object((uint32)a0, (uint32)a1, (uint32)a2);
-        return 0;
     case 0x800A1680:
         if (count < 1 || count > 3) game_unbound_native_call(target, count);
         game_check_object_collisions((uint32)a0);
@@ -4942,9 +4428,6 @@ static uint32 game_dispatch_game(uint32 target, uint32 count, uint32 a0, uint32 
         if (count < 1 || count > 3) game_unbound_native_call(target, count);
         game_update_belt_asteroid_spawner((uint32)a0);
         return 0;
-    case 0x800A54F0:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)game_create_belt_asteroid((uint32)a0);
     case 0x800A5850:
         if (count < 1 || count > 3) game_unbound_native_call(target, count);
         game_initialize_asteroid_belt((uint32)a0);
@@ -5154,12 +4637,6 @@ static uint32 game_dispatch_game(uint32 target, uint32 count, uint32 a0, uint32 
     case 0x800AE8DC:
         if (count < 2 || count > 3) game_unbound_native_call(target, count);
         return (uint32)game_get_object_forward((uint32)a0, (uint32)a1);
-    case 0x800AED2C:
-        if (count < 3 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)game_create_aimed_projectile((uint32)a0, (uint32)a1, (uint32)a2);
-    case 0x800AF6DC:
-        if (count > 3) game_unbound_native_call(target, count);
-        return (uint32)game_get_buffer_f4f80();
     case 0x800AF6EC:
         if (count > 3) game_unbound_native_call(target, count);
         game_initialize_particle_tables();
@@ -5179,88 +4656,18 @@ static uint32 game_dispatch_game(uint32 target, uint32 count, uint32 a0, uint32 
         if (count > 3) game_unbound_native_call(target, count);
         game_initialize_effect_pool();
         return 0;
-    case 0x800B01CC:
-        if (count < 2 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)game_allocate_effect((uint32)a0, (uint32)a1);
     case 0x800B03E0:
         if (count > 3) game_unbound_native_call(target, count);
         game_return_without_effects();
-        return 0;
-    case 0x800B03E8:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        game_update_line_effects((uint32)a0);
-        return 0;
-    case 0x800B0748:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        game_update_particle_effects((uint32)a0);
-        return 0;
-    case 0x800B0928:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        game_draw_camera_effects((uint32)a0);
-        return 0;
-    case 0x800B0994:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        game_update_effect_chain((uint32)a0);
-        return 0;
-    case 0x800B11B8:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        game_expire_model_effect((uint32)a0);
         return 0;
     case 0x800B12A4:
         if (count > 3) game_unbound_native_call(target, count);
         game_process_effect_removals();
         return 0;
-    case 0x800B13DC:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        game_unlink_effect_type((uint32)a0);
-        return 0;
-    case 0x800B1478:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        game_mark_effect_for_removal((uint32)a0);
-        return 0;
     case 0x800B14BC:
         if (count > 3) game_unbound_native_call(target, count);
         game_free_effect_payloads();
         return 0;
-    case 0x800B177C:
-        if (count < 3 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)game_create_scatter_laser((uint32)a0, (uint32)a1, (uint32)a2);
-    case 0x800B1884:
-        if (count < 3 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)game_create_emp_laser((uint32)a0, (uint32)a1, (uint32)a2);
-    case 0x800B18CC:
-        if (count < 3 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)game_create_ki_plasma_laser((uint32)a0, (uint32)a1, (uint32)a2);
-    case 0x800B1994:
-        if (count < 3 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)game_create_hull_laser((uint32)a0, (uint32)a1, (uint32)a2);
-    case 0x800B19D8:
-        if (count < 3 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)game_create_rear_laser((uint32)a0, (uint32)a1, (uint32)a2);
-    case 0x800B1A40:
-        if (count < 3 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)game_create_antishield_laser((uint32)a0, (uint32)a1, (uint32)a2);
-    case 0x800B1A84:
-        if (count < 3 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)game_create_profile_12_effect((uint32)a0, (uint32)a1, (uint32)a2);
-    case 0x800B1AF8:
-        if (count < 3 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)game_create_profile_16_effect((uint32)a0, (uint32)a1, (uint32)a2);
-    case 0x800B1B90:
-        if (count < 3 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)game_create_profile_18_effect((uint32)a0, (uint32)a1, (uint32)a2);
-    case 0x800B1C84:
-        if (count < 3 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)game_create_profile_14_effect((uint32)a0, (uint32)a1, (uint32)a2);
-    case 0x800B1CF8:
-        if (count < 3 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)game_create_profile_10_effect((uint32)a0, (uint32)a1, (uint32)a2);
-    case 0x800B1E68:
-        if (count < 3 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)game_create_profile_1a_effect((uint32)a0, (uint32)a1, (uint32)a2);
-    case 0x800B1FE4:
-        if (count < 2 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)game_create_model_effect((uint32)a0, (sint32)a1);
     case 0x800B20E8:
         if (count > 3) game_unbound_native_call(target, count);
         game_update_scene_effects();
@@ -5272,18 +4679,6 @@ static uint32 game_dispatch_game(uint32 target, uint32 count, uint32 a0, uint32 
     case 0x800B2194:
         if (count > 3) game_unbound_native_call(target, count);
         game_collide_scene_effects();
-        return 0;
-    case 0x800B22CC:
-        if (count < 2 || count > 3) game_unbound_native_call(target, count);
-        game_resolve_sphere_effect_hit((uint32)a0, (uint32)a1);
-        return 0;
-    case 0x800B2390:
-        if (count < 2 || count > 3) game_unbound_native_call(target, count);
-        game_resolve_model_effect_hit((uint32)a0, (uint32)a1);
-        return 0;
-    case 0x800B2520:
-        if (count < 2 || count > 3) game_unbound_native_call(target, count);
-        game_handle_effect_contact((uint32)a0, (uint32)a1);
         return 0;
     case 0x800B2710:
         if (count > 3) game_unbound_native_call(target, count);
@@ -5347,49 +4742,16 @@ static uint32 game_dispatch_game(uint32 target, uint32 count, uint32 a0, uint32 
         if (count > 3) game_unbound_native_call(target, count);
         game_initialize_head_models_and_palettes();
         return 0;
-    case 0x800B6454:
-        if (count < 2 || count > 3) game_unbound_native_call(target, count);
-        game_draw_radar((uint32)a0, (uint32)a1);
-        return 0;
-    case 0x800B8E4C:
-        if (count < 3 || count > 3) game_unbound_native_call(target, count);
-        game_draw_flight_hud((uint32)a0, (uint32)a1, (uint32)a2);
-        return 0;
     case 0x800BB828:
         if (count < 2 || count > 3) game_unbound_native_call(target, count);
         return (uint32)game_bind_mesh_effect_texture((uint32)a0, (uint32)a1);
-    case 0x800BB944:
-        if (count > 3) game_unbound_native_call(target, count);
-        return (uint32)game_initialize_mesh_effect_pool();
-    case 0x800BB9DC:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)game_allocate_flash((uint32)a0);
-    case 0x800BBAD0:
-        if (count > 3) game_unbound_native_call(target, count);
-        game_process_mesh_effect_removals();
-        return 0;
-    case 0x800BBBF0:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        game_unlink_mesh_effect_type((uint32)a0);
-        return 0;
-    case 0x800BBC8C:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)game_append_flash_reference((uint32)a0);
     case 0x800BBCC0:
         if (count > 3) game_unbound_native_call(target, count);
         game_draw_scene_mesh_effects();
         return 0;
-    case 0x800BBCF8:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        game_draw_mesh_effect_chain((uint32)a0);
-        return 0;
     case 0x800BBD64:
         if (count < 3 || count > 3) game_unbound_native_call(target, count);
         game_emit_fragment_flash((uint32)a0, (uint32)a1, (uint32)a2);
-        return 0;
-    case 0x800BBE0C:
-        if (count < 2 || count > 3) game_unbound_native_call(target, count);
-        game_emit_sized_fragment_flash((uint32)a0, (uint32)a1);
         return 0;
     case 0x800BC9F0:
         if (count > 3) game_unbound_native_call(target, count);
@@ -5437,10 +4799,6 @@ static uint32 game_dispatch_game(uint32 target, uint32 count, uint32 a0, uint32 
     case 0x800C2428:
         if (count < 1 || count > 3) game_unbound_native_call(target, count);
         game_dispatch_destruction_shape((uint32)a0);
-        return 0;
-    case 0x800C2468:
-        if (count < 2 || count > 3) game_unbound_native_call(target, count);
-        game_emit_timed_point_effect((uint32)a0, (uint32)a1);
         return 0;
     case 0x800C2488:
         if (count < 1 || count > 3) game_unbound_native_call(target, count);
@@ -5539,10 +4897,6 @@ static uint32 game_dispatch_game(uint32 target, uint32 count, uint32 a0, uint32 
     case 0x800CA100:
         if (count > 3) game_unbound_native_call(target, count);
         return (uint32)game_initialize_curve_tables();
-    case 0x800CA294:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        game_render_nearby_patch((uint32)a0);
-        return 0;
     case 0x800CABFC:
         if (count < 3 || count > 3) game_unbound_native_call(target, count);
         game_draw_model_arcs((uint32)a0, (uint32)a1, (uint32)a2);
@@ -5555,10 +4909,6 @@ static uint32 game_dispatch_game(uint32 target, uint32 count, uint32 a0, uint32 
         if (count < 1 || count > 3) game_unbound_native_call(target, count);
         game_separate_object_overlaps((uint32)a0);
         return 0;
-    case 0x800CB68C:
-        if (count < 3 || count > 3) game_unbound_native_call(target, count);
-        game_draw_descriptor_chain((uint32)a0, (uint32)a1, (uint32)a2);
-        return 0;
     case 0x800CBA0C:
         if (count < 2 || count > 3) game_unbound_native_call(target, count);
         game_process_camera_particle_field((uint32)a0, (uint32)a1);
@@ -5566,18 +4916,6 @@ static uint32 game_dispatch_game(uint32 target, uint32 count, uint32 a0, uint32 
     case 0x800CBD88:
         if (count < 2 || count > 3) game_unbound_native_call(target, count);
         game_update_camera_streaks((uint32)a0, (uint32)a1);
-        return 0;
-    case 0x800CC3BC:
-        if (count < 2 || count > 3) game_unbound_native_call(target, count);
-        game_update_and_draw_streak_list((uint32)a0, (uint32)a1);
-        return 0;
-    case 0x800CD428:
-        if (count < 2 || count > 3) game_unbound_native_call(target, count);
-        game_collide_effect_chains((uint32)a0, (uint32)a1);
-        return 0;
-    case 0x800CE104:
-        if (count < 2 || count > 3) game_unbound_native_call(target, count);
-        game_collide_effects_with_object((uint32)a0, (uint32)a1);
         return 0;
     case 0x800CE9EC:
         if (count < 3 || count > 3) game_unbound_native_call(target, count);
@@ -5587,18 +4925,6 @@ static uint32 game_dispatch_game(uint32 target, uint32 count, uint32 a0, uint32 
         if (count < 1 || count > 3) game_unbound_native_call(target, count);
         game_draw_annulus((uint32)a0);
         return 0;
-    case 0x800CF648:
-        if (count < 2 || count > 3) game_unbound_native_call(target, count);
-        game_render_interpolated_patch((uint32)a0, (uint32)a1);
-        return 0;
-    case 0x800D02FC:
-        if (count < 2 || count > 3) game_unbound_native_call(target, count);
-        game_draw_weighted_curve((uint32)a0, (uint32)a1);
-        return 0;
-    case 0x800D1240:
-        if (count < 2 || count > 3) game_unbound_native_call(target, count);
-        game_draw_mesh_effects_from_camera((uint32)a0, (uint32)a1);
-        return 0;
     case 0x800D164C:
         if (count > 3) game_unbound_native_call(target, count);
         game_load_scene_texture_page();
@@ -5606,10 +4932,6 @@ static uint32 game_dispatch_game(uint32 target, uint32 count, uint32 a0, uint32 
     case 0x800D1704:
         if (count > 3) game_unbound_native_call(target, count);
         game_initialize_level_script();
-        return 0;
-    case 0x800D196C:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        game_parse_level_numbers((uint32)a0);
         return 0;
     case 0x800D1A80:
         if (count > 3) game_unbound_native_call(target, count);
@@ -5993,10 +5315,6 @@ static uint32 game_dispatch_game(uint32 target, uint32 count, uint32 a0, uint32 
     case 0x800E0058:
         if (count < 2 || count > 3) game_unbound_native_call(target, count);
         return (uint32)game_set_voice_and_overlay_volume((uint32)a0, (uint32)a1);
-    case 0x800E0090:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        game_update_engine_audio((uint32)a0);
-        return 0;
     case 0x800E02A4:
         if (count > 3) game_unbound_native_call(target, count);
         game_initialize_scene_effect_voices();
@@ -6186,10 +5504,6 @@ static uint32 game_dispatch_game(uint32 target, uint32 count, uint32 a0, uint32 
     case 0x800E560C:
         if (count < 1 || count > 3) game_unbound_native_call(target, count);
         return (uint32)game_check_ring_count_message((uint32)a0);
-    case 0x800E56CC:
-        if (count < 3 || count > 3) game_unbound_native_call(target, count);
-        game_emit_ring_fragments((uint32)a0, (uint32)a1, (uint32)a2);
-        return 0;
     case 0x800E5710:
         if (count < 2 || count > 3) game_unbound_native_call(target, count);
         game_process_ring_crossing((uint32)a0, (uint32)a1);
@@ -6445,10 +5759,6 @@ static uint32 game_dispatch_game(uint32 target, uint32 count, uint32 a0, uint32 
     case 0x800B43D8:
         if (count > 3) game_unbound_native_call(target, count);
         return (uint32)game_draw_target_lock_reticle();
-    case 0x800B8E44:
-        if (count < 3 || count > 3) game_unbound_native_call(target, count);
-        game_draw_flight_hud((uint32)a0, (uint32)a1, (uint32)a2);
-        return 0;
     case 0x800C45F4:
         if (count < 2 || count > 3) game_unbound_native_call(target, count);
         game_draw_attached_record_small((uint32)a0, (uint32)a1);
@@ -6463,10 +5773,6 @@ static uint32 game_dispatch_game(uint32 target, uint32 count, uint32 a0, uint32 
     case 0x80081D84:
         if (count < 1 || count > 3) game_unbound_native_call(target, count);
         game_update_view_controller((uint32)a0);
-        return 0;
-    case 0x800CA28C:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        game_render_nearby_patch((uint32)a0);
         return 0;
     case 0x800B5C6C:
         if (count > 3) game_unbound_native_call(target, count);
@@ -6530,12 +5836,6 @@ static uint32 game_dispatch_anim(uint32 target, uint32 count, uint32 a0, uint32 
     case 0x80091824:
         if (count > 3) game_unbound_native_call(target, count);
         return (uint32)anim_play_default_movie();
-    case 0x80091860:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)anim_play_movie_with_skip_delay((uint32)a0);
-    case 0x80091898:
-        if (count < 1 || count > 3) game_unbound_native_call(target, count);
-        return (uint32)anim_play_movie_without_clear((uint32)a0);
     default:
         game_unbound_native_call(target, count);
         return 0;

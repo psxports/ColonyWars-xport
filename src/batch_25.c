@@ -15,7 +15,7 @@ void game_try_fire_motion_missile(uint32 object)
     target = r_u32(object + 0x178);
     offset = r_u32(metadata + 0x150);
     game_create_profile_06_projectile(object, target, offset, 1);
-    w_u32(metadata + 0x170, r_u32(0x800311B8));
+    w_u32(metadata + 0x170, frame_number);
     game_synchronize_missile_cooldowns(object);
 }
 
@@ -31,7 +31,7 @@ void game_try_fire_stun_missile(uint32 object)
     if (r_u32(metadata + 0x1A0) == 0)
         return;
     game_create_stun_missile(object);
-    w_u32(metadata + 0x19C, r_u32(0x800311B8));
+    w_u32(metadata + 0x19C, frame_number);
     game_synchronize_missile_cooldowns(object);
 }
 
@@ -49,7 +49,7 @@ void game_try_fire_antishield_missile(uint32 object)
     target = r_u32(object + 0x178);
     offset = r_u32(metadata + 0x1D4);
     game_create_antishield_missile(object, target, offset, 2);
-    w_u32(metadata + 0x1F4, r_u32(0x800311B8));
+    w_u32(metadata + 0x1F4, frame_number);
     game_synchronize_missile_cooldowns(object);
 }
 
@@ -76,7 +76,7 @@ void game_try_fire_rear_lasers(uint32 object)
             index += 1;
         } while ((sint32)index < r_s32(row + 4));
     }
-    w_u32(row + 0x24, r_u32(0x800311B8));
+    w_u32(row + 0x24, frame_number);
 }
 
 void game_try_fire_scatter_lasers(uint32 object)
@@ -102,13 +102,16 @@ void game_try_fire_scatter_lasers(uint32 object)
             index += 1;
         } while ((sint32)index < r_s32(row + 4));
     }
-    w_u32(row + 0x24, r_u32(0x800311B8));
+    w_u32(row + 0x24, frame_number);
 }
 
 void game_try_fire_hull_lasers(uint32 object)
 {
     FUNCTION_MARKER(0x800EB8A4, "GAME.OVL");
-    uint32 metadata, row, count, target, offset, first, second, third;
+    uint32 metadata, row, count, target, offset;
+    EFFECT *third;
+    EFFECT *second;
+    EFFECT *first;
     metadata = r_u32(object + 0x110);
     row = metadata + 0x0;
     if (r_u8(row) == 0) {
@@ -127,25 +130,28 @@ void game_try_fire_hull_lasers(uint32 object)
             offset = r_u32(row + 0xC);
             second = game_create_hull_laser(object, target, offset);
             if (count == 2) {
-                w_u32(first + 0x70, second);
+                first->linked_shot = second;
             } else {
                 target = r_u32(object + 0x178);
                 offset = r_u32(row + 0x10);
                 third = game_create_hull_laser(object, target, offset);
-                w_u32(first + 0x70, third);
-                w_u32(second + 0x70, third);
+                first->linked_shot = third;
+                second->linked_shot = third;
             }
         }
     } else {
         diagnostic_report(r_u32(object + 4), 0x80076C54, 0x80076BD0);
     }
-    w_u32(row + 0x24, r_u32(0x800311B8));
+    w_u32(row + 0x24, frame_number);
 }
 
 void game_try_fire_antishield_lasers(uint32 object)
 {
     FUNCTION_MARKER(0x800EBABC, "GAME.OVL");
-    uint32 metadata, row, count, target, offset, first, second, third;
+    uint32 metadata, row, count, target, offset;
+    EFFECT *third;
+    EFFECT *second;
+    EFFECT *first;
     metadata = r_u32(object + 0x110);
     row = metadata + 0x60;
     if (r_u8(row) == 0) {
@@ -164,25 +170,28 @@ void game_try_fire_antishield_lasers(uint32 object)
             offset = r_u32(row + 0xC);
             second = game_create_antishield_laser(object, target, offset);
             if (count == 2) {
-                w_u32(first + 0x70, second);
+                first->linked_shot = second;
             } else {
                 target = r_u32(object + 0x178);
                 offset = r_u32(row + 0x10);
                 third = game_create_antishield_laser(object, target, offset);
-                w_u32(first + 0x70, third);
-                w_u32(second + 0x70, third);
+                first->linked_shot = third;
+                second->linked_shot = third;
             }
         }
     } else {
         diagnostic_report(r_u32(object + 4), 0x80076C54, 0x80076BD0);
     }
-    w_u32(row + 0x24, r_u32(0x800311B8));
+    w_u32(row + 0x24, frame_number);
 }
 
 void game_try_fire_emp_lasers(uint32 object)
 {
     FUNCTION_MARKER(0x800EBC58, "GAME.OVL");
-    uint32 metadata, row, count, target, offset, first, second, third;
+    uint32 metadata, row, count, target, offset;
+    EFFECT *third;
+    EFFECT *second;
+    EFFECT *first;
     metadata = r_u32(object + 0x110);
     row = metadata + 0x90;
     if (r_u8(row) == 0) {
@@ -201,25 +210,28 @@ void game_try_fire_emp_lasers(uint32 object)
             offset = r_u32(row + 0xC);
             second = game_create_emp_laser(object, target, offset);
             if (count == 2) {
-                w_u32(first + 0x70, second);
+                first->linked_shot = second;
             } else {
                 target = r_u32(object + 0x178);
                 offset = r_u32(row + 0x10);
                 third = game_create_emp_laser(object, target, offset);
-                w_u32(first + 0x70, third);
-                w_u32(second + 0x70, third);
+                first->linked_shot = third;
+                second->linked_shot = third;
             }
         }
     } else {
         diagnostic_report(r_u32(object + 4), 0x80076C54, 0x80076BD0);
     }
-    w_u32(row + 0x24, r_u32(0x800311B8));
+    w_u32(row + 0x24, frame_number);
 }
 
 void game_try_fire_ki_plasma_lasers(uint32 object)
 {
     FUNCTION_MARKER(0x800EBDAC, "GAME.OVL");
-    uint32 metadata, row, count, target, offset, first, second, third;
+    uint32 metadata, row, count, target, offset;
+    EFFECT *third;
+    EFFECT *second;
+    EFFECT *first;
     metadata = r_u32(object + 0x110);
     row = metadata + 0xC0;
     if (r_u8(row) == 0) {
@@ -238,19 +250,19 @@ void game_try_fire_ki_plasma_lasers(uint32 object)
             offset = r_u32(row + 0xC);
             second = game_create_ki_plasma_laser(object, target, offset);
             if (count == 2) {
-                w_u32(first + 0x70, second);
+                first->linked_shot = second;
             } else {
                 target = r_u32(object + 0x178);
                 offset = r_u32(row + 0x10);
                 third = game_create_ki_plasma_laser(object, target, offset);
-                w_u32(first + 0x70, third);
-                w_u32(second + 0x70, third);
+                first->linked_shot = third;
+                second->linked_shot = third;
             }
         }
     } else {
         diagnostic_report(r_u32(object + 4), 0x80076C54, 0x80076BD0);
     }
-    w_u32(row + 0x24, r_u32(0x800311B8));
+    w_u32(row + 0x24, frame_number);
 }
 
 void game_try_fire_primary_lasers(uint32 object)
@@ -264,165 +276,162 @@ void game_try_fire_primary_lasers(uint32 object)
         game_try_fire_hull_lasers(object);
 }
 
-uint32 game_create_emp_laser(uint32 owner, uint32 target, uint32 offset)
+EFFECT *game_create_emp_laser(uint32 owner, uint32 target, uint32 offset)
 {
     FUNCTION_MARKER(0x800B1884, "GAME.OVL");
-    uint32 effect;
-    effect = game_create_profile_effect(owner, target, offset, 0x800EF12C);
-    w_u32(effect + 0x10, 0x40FFC800);
-    w_u32(effect + 0xC, 0x40FF5A00);
-    w_u32(effect + 0x68, 0x800EEB6C);
+    EFFECT *effect;
+    effect = game_create_profile_effect(owner, target, offset, &combat_settings.shots.emp);
+    effect->alternate_color = 0x40FFC800;
+    effect->color = 0x40FF5A00;
+    effect->damage_source = DAMAGE_EMP;
     return effect;
 }
 
-static uint32 game_create_hull_laser_body(uint32 owner, uint32 target, uint32 offset, SVECTOR *native_offset)
+static EFFECT *game_create_hull_laser_body(uint32 owner, uint32 target, uint32 offset, SVECTOR *native_offset)
 {
-    uint32 effect;
-    effect = native_offset != NULL ? game_create_profile_effect_native(owner, target, native_offset, 0x800EF140) : game_create_profile_effect(owner, target, offset, 0x800EF140);
-    w_u32(effect + 0x14, 0x800EF1F4);
-    w_u32(effect + 0x1C, 3);
-    w_u32(effect + 0x68, 0x800EEB2C);
+    EFFECT *effect;
+    effect = native_offset != NULL
+        ? game_create_profile_effect_native(owner, target, native_offset, &combat_settings.shots.hull)
+        : game_create_profile_effect(owner, target, offset, &combat_settings.shots.hull);
+    effect->palette = &streak_colors[STREAK_HULL];
+    effect->maximum_shift = 3;
+    effect->damage_source = DAMAGE_LASER;
     return effect;
 }
 
-uint32 game_create_hull_laser(uint32 owner, uint32 target, uint32 offset)
+EFFECT *game_create_hull_laser(uint32 owner, uint32 target, uint32 offset)
 {
     FUNCTION_MARKER(0x800B1994, "GAME.OVL");
     return game_create_hull_laser_body(owner, target, offset, NULL);
 }
 
-uint32 game_create_hull_laser_native(uint32 owner, uint32 target, SVECTOR *offset)
+EFFECT *game_create_hull_laser_native(uint32 owner, uint32 target, SVECTOR *offset)
 {
     return game_create_hull_laser_body(owner, target, 0, offset);
 }
 
-uint32 game_create_antishield_laser(uint32 owner, uint32 target, uint32 offset)
+EFFECT *game_create_antishield_laser(uint32 owner, uint32 target, uint32 offset)
 {
     FUNCTION_MARKER(0x800B1A40, "GAME.OVL");
-    uint32 effect;
-    effect = game_create_profile_effect(owner, target, offset, 0x800EF168);
-    w_u32(effect + 0x14, 0x800EF274);
-    w_u32(effect + 0x1C, 3);
-    w_u32(effect + 0x68, 0x800EEB4C);
+    EFFECT *effect;
+    effect = game_create_profile_effect(owner, target, offset, &combat_settings.shots.anti_shield);
+    effect->palette = &streak_colors[STREAK_ANTI_SHIELD];
+    effect->maximum_shift = 3;
+    effect->damage_source = DAMAGE_ANTI_SHIELD_LASER;
     return effect;
 }
 
-uint32 game_create_rear_laser(uint32 owner, uint32 target, uint32 offset)
+EFFECT *game_create_rear_laser(uint32 owner, uint32 target, uint32 offset)
 {
     FUNCTION_MARKER(0x800B19D8, "GAME.OVL");
-    uint32 effect, x, z, y;
-    effect = game_create_profile_effect(owner, target, offset, 0x800EF140);
-    w_u32(effect + 0x14, 0x800EF1F4);
-    w_u32(effect + 0x1C, 3);
-    x = r_u32(effect + 0x20);
-    w_u32(effect + 0x68, 0x800EEB2C);
-    z = r_u32(effect + 0x28);
-    w_u32(effect + 0x20, 0 - x);
-    y = r_u32(effect + 0x24);
-    w_u32(effect + 0x28, 0 - z);
-    w_u32(effect + 0x24, 0 - y);
+    uint32 x, z, y;
+    EFFECT *effect;
+    effect = game_create_profile_effect(owner, target, offset, &combat_settings.shots.hull);
+    effect->palette = &streak_colors[STREAK_HULL];
+    effect->maximum_shift = 3;
+    x = (uint32)effect->velocity.vx;
+    effect->damage_source = DAMAGE_LASER;
+    z = (uint32)effect->velocity.vz;
+    effect->velocity.vx = (sint32)(0 - x);
+    y = (uint32)effect->velocity.vy;
+    effect->velocity.vz = (sint32)(0 - z);
+    effect->velocity.vy = (sint32)(0 - y);
     return effect;
 }
 
-uint32 game_create_ki_plasma_laser(uint32 owner, uint32 target, uint32 offset)
+EFFECT *game_create_ki_plasma_laser(uint32 owner, uint32 target, uint32 offset)
 {
-    uint32 effect, x, y, z, owner_y, owner_z, position;
+    uint32 x, y, z, owner_y, owner_z, position;
+    EFFECT *effect;
     FUNCTION_MARKER(0x800B18CC, "GAME.OVL");
-    effect = game_create_profile_effect(owner, target, offset, 0x800EF1E0);
-    if (effect == 0)
-        return 0;
-    x = r_u32(effect + 0x20);
-    w_u32(effect + 0x14, 0x800EF1F4);
-    w_u32(effect + 0x18, 0);
+    effect = game_create_profile_effect(owner, target, offset, &combat_settings.shots.ki_plasma);
+    if (effect == NULL)
+        return NULL;
+    x = (uint32)effect->velocity.vx;
+    effect->palette = &streak_colors[STREAK_HULL];
+
     x += r_u32(owner + 0xFC);
-    w_u32(effect + 0x20, x);
-    y = r_u32(effect + 0x24);
+    effect->velocity.vx = (sint32)(x);
+    y = (uint32)effect->velocity.vy;
     owner_y = r_u32(owner + 0x100);
-    x = r_u32(effect + 0x20);
-    w_u32(effect + 0x24, y + owner_y);
-    position = r_u32(effect);
+    x = (uint32)effect->velocity.vx;
+    effect->velocity.vy = (sint32)(y + owner_y);
+    position = (uint32)effect->position.vx;
     owner_z = r_u32(owner + 0x104);
-    w_u32(effect, position + (x << 1));
-    z = r_u32(effect + 0x28);
-    w_u32(effect + 0x68, 0x800EEB3C);
-    w_u32(effect + 0x28, z + owner_z);
-    y = r_u32(effect + 0x24);
-    position = r_u32(effect + 4);
-    z = r_u32(effect + 0x28);
-    w_u32(effect + 4, position + (y << 1));
-    position = r_u32(effect + 8);
-    w_u32(effect + 8, position + (z << 1));
+    effect->position.vx = (sint32)(position + (x << 1));
+    z = (uint32)effect->velocity.vz;
+    effect->damage_source = DAMAGE_PLASMA;
+    effect->velocity.vz = (sint32)(z + owner_z);
+    y = (uint32)effect->velocity.vy;
+    position = (uint32)effect->position.vy;
+    z = (uint32)effect->velocity.vz;
+    effect->position.vy = (sint32)(position + (y << 1));
+    position = (uint32)effect->position.vz;
+    effect->position.vz = (sint32)(position + (z << 1));
     return effect;
 }
 
-uint32 game_create_scatter_laser(uint32 owner, uint32 target, uint32 offset)
+EFFECT *game_create_scatter_laser(uint32 owner, uint32 target, uint32 offset)
 {
-    uint32 effect, component;
+    MATRIX yaw_rotation = {0}, spread = {0};
+    uint32 component;
+    EFFECT *effect;
     sint32 angle;
     FUNCTION_MARKER(0x800B177C, "GAME.OVL");
-    effect = game_create_profile_effect(owner, target, offset, 0x800EF118);
-    w_u32(effect + 0x14, 0x800EF2F4);
+    effect = game_create_profile_effect(owner, target, offset, &combat_settings.shots.scatter);
+    effect->palette = &streak_colors[STREAK_SCATTER];
     angle = random_between(-56, 56);
-    matrix_rotate_y((MATRIX *)psx_addr(0x80042188, 20),
+    matrix_rotate_y(&yaw_rotation,
         (MATRIX *)psx_addr(owner + 0x11C, 20), (uint32)angle);
     angle = random_between(-56, 56);
-    matrix_rotate_x((MATRIX *)psx_addr(0x8004EAF8, 20),
-        (MATRIX *)psx_addr(0x80042188, 20), (uint32)angle);
-    component = (uint32)r_s16(0x8004EAFC);
+    matrix_rotate_x(&spread,
+        &yaw_rotation, (uint32)angle);
+    component = (uint32)spread.m[0][2];
     component = (((component << 5) - component) << 2) + component;
-    w_u32(effect + 0x20, (sint32)component >> 8);
-    component = (uint32)r_s16(0x8004EB02);
+    effect->velocity.vx = (sint32)((sint32)component >> 8);
+    component = (uint32)spread.m[1][2];
     component = (((component << 5) - component) << 2) + component;
-    w_u32(effect + 0x24, (sint32)component >> 8);
-    component = (uint32)r_s16(0x8004EB08);
-    w_u32(effect + 0x68, 0x800EEB5C);
+    effect->velocity.vy = (sint32)((sint32)component >> 8);
+    component = (uint32)spread.m[2][2];
+    effect->damage_source = DAMAGE_SCATTER;
     component = (((component << 5) - component) << 2) + component;
-    w_u32(effect + 0x28, (sint32)component >> 8);
+    effect->velocity.vz = (sint32)((sint32)component >> 8);
     return effect;
 }
 
-static uint32 game_create_model_effect_body(uint32 position, const VECTOR *native_position, sint32 model_index)
+static EFFECT *game_create_model_effect_body(uint32 position, const VECTOR *native_position, sint32 model_index)
 {
-    uint32 effect, payload, index, table, value;
+    uint32 index, value;
+    EFFECT *effect;
     effect = game_allocate_effect(3, 0);
-    payload = heap_alloc_back(0x3C);
+    /* retain the original heap budget and allocation order */
+    effect->heap_reservation = heap_alloc_back(0x3C);
     index = (uint32)(sint32)(sint16)model_index;
-    w_u32(effect + 0x6C, payload);
-    w_u32(payload + 0x24, index);
-    table = r_u32(0x80046178);
-    payload = r_u32(effect + 0x6C);
-    value = r_u32(table + (((index << 5) + index) << 2));
-    w_u32(payload + 0x28, value);
-    payload = r_u32(effect + 0x6C);
-    w_u16(effect + 0x3C, 1);
-    matrix_set_identity_native((MATRIX *)psx_addr(payload + 4, 18));
+    effect->model.index = index;
+    XASSERT(index < MODEL_CAPACITY);
+    value = model_table.records[index].mesh;
+    effect->model.mesh = value;
+    effect->category = (uint16)(1);
+    matrix_set_identity_native(&effect->model.rotation);
     value = native_position ? (uint32)native_position->vx : r_u32(position);
-    payload = r_u32(effect + 0x6C);
-    w_u32(effect, value);
-    w_u32(effect + 4, native_position ? (uint32)native_position->vy : r_u32(position + 4));
-    w_u32(effect + 8, native_position ? (uint32)native_position->vz : r_u32(position + 8));
-    w_u16(payload + 0x2E, 0);
-    payload = r_u32(effect + 0x6C);
-    w_u16(payload + 0x30, 0);
-    payload = r_u32(effect + 0x6C);
-    w_u16(payload + 0x32, 0);
-    payload = r_u32(effect + 0x6C);
-    w_u16(payload + 0x2C, 1);
-    payload = r_u32(effect + 0x6C);
-    w_u32(effect + 0x2C, 0x12C);
-    w_u16(effect + 0x34, 0);
-    w_u32(payload, 0);
-    w_u16(effect + 0x40, 0x1B58);
+    effect->position.vx = (sint32)(value);
+    effect->position.vy = (sint32)(native_position ? (uint32)native_position->vy : r_u32(position + 4));
+    effect->position.vz = (sint32)(native_position ? (uint32)native_position->vz : r_u32(position + 8));
+    effect->model.normalize_countdown = 1;
+    effect->lifetime = 0x12C;
+    effect->scale = (uint16)(0);
+    effect->model.detail_distances = NULL;
+    effect->radius = (uint16)(0x1B58);
     return effect;
 }
 
-uint32 game_create_model_effect(uint32 position, sint32 model_index)
+EFFECT *game_create_model_effect(uint32 position, sint32 model_index)
 {
     FUNCTION_MARKER(0x800B1FE4, "GAME.OVL");
     return game_create_model_effect_body(position, 0, model_index);
 }
 
-uint32 game_create_model_effect_native(const VECTOR *position, sint32 model_index)
+EFFECT *game_create_model_effect_native(const VECTOR *position, sint32 model_index)
 {
     return game_create_model_effect_body(0, position, model_index);
 }
@@ -487,12 +496,12 @@ void game_initialize_head_models_and_palettes(void)
 {
     char bundle_name[32], model_name[32];
     uint16 palette[16];
-    uint32 type, table, index, offset, model, first, second, geometry, value, row, slot;
+    uint32 type, index, model, first, second, geometry, value, row, slot;
     sint32 count, scan, width, height, color;
     FUNCTION_MARKER(0x800B5EA0, "GAME.OVL");
     w_u32(0x80118260, 300);
-    width = r_s32(0x8003119C);
-    height = r_s32(0x800311B0);
+    width = (sint32)video_view.width;
+    height = (sint32)video_view.height;
     w_u32(0x800FB420, 0);
     w_u32(0x800EF4A4, 0);
     width >>= 1;
@@ -515,30 +524,29 @@ void game_initialize_head_models_and_palettes(void)
         if (value == 0)
             continue;
         sprintf(bundle_name, "W_%d_HD.BND", (int)type);
-        w_u32(0x80118264, 1);
+        game_model_load.selected_count = (uint32)(1);
         index = game_load_resource_bundle(bundle_name);
-        w_u32(0x800EDD1C, index);
+        game_model_load.first_model = (uint32)(index);
         game_bind_model_name_native(bundle_name, index);
         sprintf(model_name, "W_%d_HD", (int)type);
         index = game_find_model_name_native(model_name);
-        offset = ((index << 5) + index) << 2;
-        table = r_u32(0x80046178);
-        model = r_u32(table + offset);
+        XASSERT(index < MODEL_CAPACITY);
+        MODEL_RECORD *head = &model_table.records[index];
+        model = head->mesh;
         model = mesh_import_primitives(model);
-        table = r_u32(0x80046178);
         w_u32(0x8010AC90 + (type - 1) * 4, model);
-        value = r_u32(table + offset);
+        value = head->mesh;
         heap_free(value - 0xC);
-        table = r_u32(0x80046178);
         value = r_u32(0x8010AC90 + (type - 1) * 4);
-        w_u32(table + offset, value);
-        w_u32(table + offset + 0x74, 1);
+        head->mesh = value;
+        head->imported = 1;
     }
     first = r_u32(0x800EC890);
-    table = r_u32(0x80046178);
     second = r_u32(0x800EC894);
-    first = r_u32(table + (((first << 5) + first) << 2));
-    second = r_u32(table + (((second << 5) + second) << 2));
+    XASSERT(first < MODEL_CAPACITY);
+    first = model_table.records[first].mesh;
+    XASSERT(second < MODEL_CAPACITY);
+    second = model_table.records[second].mesh;
     geometry = r_u32(first + 0x10);
     w_u32(geometry + 0x1014, 0xFF808080);
     w_u32(r_u32(first + 0x10) + 0x10C8, 0xFF808080);
@@ -599,10 +607,11 @@ void game_initialize_head_models_and_palettes(void)
 static void game_emit_model_fragments_body(uint32 position, const VECTOR *native_position, sint32 count, uint32 mode)
 {
     MATRIX first_rotation, second_rotation;
-    uint32 used, limit, index, effect, payload, next_payload, value, speed, product;
+    uint32 used, limit, index, value, speed, product;
+    EFFECT *effect;
     sint32 random_value;
-    used = r_u32(0x80042178);
-    limit = r_u32(0x80010238);
+    used = frame_vsync_sample;
+    limit = mission_limits.asteroid_fragments;
     if (mode != 0) {
         if ((sint32)limit < (sint32)used)
             count >>= 1;
@@ -613,50 +622,41 @@ static void game_emit_model_fragments_body(uint32 position, const VECTOR *native
             count = 1;
     }
     for (index = 0; (sint32)index < count; ++index) {
-        value = r_u32(0x800EDFCC) + 3;
+        value = model_indices.astera + 3;
         effect = native_position != NULL ? game_create_model_effect_native(native_position, (sint32)(sint16)value) : game_create_model_effect(position, (sint32)(sint16)value);
-        payload = r_u32(effect + 0x6C);
-        w_u16(effect + 0x3C, 0x6B);
-        w_u16(effect + 0x46, 0);
-        w_u32(payload, 0);
+        effect->category = (uint16)(0x6B);
+        effect->flags = (uint16)(0);
+        effect->model.detail_distances = NULL;
         random_value = random_signed_between(3, 24);
-        payload = r_u32(effect + 0x6C);
-        w_u16(payload + 0x34, random_value);
+        effect->model.spin[0] = (sint16)random_value;
         random_value = random_signed_between(3, 24);
-        payload = r_u32(effect + 0x6C);
-        w_u16(payload + 0x36, random_value);
+        effect->model.spin[1] = (sint16)random_value;
         random_value = random_signed_between(3, 24);
-        payload = r_u32(effect + 0x6C);
-        w_u16(payload + 0x38, random_value);
+        effect->model.spin[2] = (sint16)random_value;
         random_value = random_between(0, 0xFFF);
-        payload = r_u32(effect + 0x6C);
-        matrix_rotate_y(&first_rotation, (MATRIX *)psx_addr(payload + 4, 20), 0 - (uint32)random_value);
+        matrix_rotate_y(&first_rotation, &effect->model.rotation, 0 - (uint32)random_value);
         random_value = random_between(0, 0xFFF);
         matrix_rotate_x(&second_rotation, &first_rotation, (uint32)random_value);
         random_value = random_between(0, 0xFFF);
-        payload = r_u32(effect + 0x6C);
-        matrix_rotate_z((MATRIX *)psx_addr(payload + 4, 20), &second_rotation, 0 - (uint32)random_value);
+        matrix_rotate_z(&effect->model.rotation, &second_rotation, 0 - (uint32)random_value);
         if (index == 0 && mode != 0) {
-            w_u16(effect + 0x34, (uint16)-2);
+            effect->scale = (uint16)-2;
             speed = 0x226;
         } else {
-            w_u16(effect + 0x34, (uint16)-3);
+            effect->scale = (uint16)-3;
             speed = (uint32)random_between(0x172, 0x1F4);
         }
-        payload = r_u32(effect + 0x6C);
-        product = (uint32)r_s16(payload + 8) * speed;
-        next_payload = r_u32(effect + 0x6C);
-        w_u32(effect + 0x20, (sint32)product >> 12);
-        product = (uint32)r_s16(next_payload + 0xE) * speed;
-        payload = r_u32(effect + 0x6C);
-        w_u32(effect + 0x24, (sint32)product >> 12);
-        product = (uint32)r_s16(payload + 0x14) * speed;
-        w_u32(effect + 0x30, 0x7FFFFFF);
-        w_u32(effect + 0x60, 0x8002493C);
-        w_u32(effect + 0x2C, 0x96);
-        w_u32(effect + 0x28, (sint32)product >> 12);
-        value = r_u32(0x800595CC);
-        w_u32(0x800595CC, value + 1);
+        product = (uint32)effect->model.rotation.m[0][2] * speed;
+        effect->velocity.vx = (sint32)((sint32)product >> 12);
+        product = (uint32)effect->model.rotation.m[1][2] * speed;
+        effect->velocity.vy = (sint32)((sint32)product >> 12);
+        product = (uint32)effect->model.rotation.m[2][2] * speed;
+        effect->previous_distance = 0x7FFFFFF;
+        effect->contact = NULL;
+        effect->lifetime = 0x96;
+        effect->velocity.vz = (sint32)((sint32)product >> 12);
+        value = active_fragments;
+        active_fragments = value + 1;
     }
 }
 
@@ -671,50 +671,50 @@ void game_emit_model_fragments_native(const VECTOR *position, sint32 count, uint
     game_emit_model_fragments_body(0, position, count, mode);
 }
 
-void game_handle_effect_contact(uint32 effect, uint32 other)
+void game_handle_effect_contact(EFFECT *effect, EFFECT *other)
 {
     uint32 kind, x, y, z, vx, vy, vz, value;
     sint32 random_value;
     FUNCTION_MARKER(0x800B2520, "GAME.OVL");
-    kind = (uint32)r_s16(effect + 0x3C);
+    kind = (uint32)(sint16)effect->category;
     if (kind != 0x64 && kind != 0x69)
         return;
-    vx = r_u32(effect) - r_u32(other);
-    vy = r_u32(effect + 4) - r_u32(other + 4);
-    vz = r_u32(effect + 8) - r_u32(other + 8);
-    x = r_u32(effect);
-    y = r_u32(effect + 4);
-    z = r_u32(effect + 8);
+    vx = (uint32)effect->position.vx - (uint32)other->position.vx;
+    vy = (uint32)effect->position.vy - (uint32)other->position.vy;
+    vz = (uint32)effect->position.vz - (uint32)other->position.vz;
+    x = (uint32)effect->position.vx;
+    y = (uint32)effect->position.vy;
+    z = (uint32)effect->position.vz;
     game_emit_narrow_particles(kind == 0x64 ? 8 : 12, x, y, z, vx, vy, vz);
     if (kind == 0x64) {
         random_value = random_between(-50, 50);
-        value = r_u32(effect + 0x28);
-        w_u32(effect + 0x28, value + (uint32)random_value);
+        value = (uint32)effect->velocity.vz;
+        effect->velocity.vz = (sint32)(value + (uint32)random_value);
         random_value = random_between(-50, 50);
-        value = r_u32(effect + 0x20);
-        w_u32(effect + 0x20, value + (uint32)random_value);
+        value = (uint32)effect->velocity.vx;
+        effect->velocity.vx = (sint32)(value + (uint32)random_value);
         sound_play_sample(4);
         if (random_between(0, 120) < 3) {
-            value = r_u16(effect + 0x34) - 1;
-            w_u16(effect + 0x34, value);
+            value = (uint16)effect->scale - 1;
+            effect->scale = (uint16)(value);
             if ((sint16)value < -3)
                 game_mark_effect_for_removal(effect);
             random_value = random_between(12, 18);
-            game_emit_model_fragments(effect, random_value, 1);
+            game_emit_model_fragments_native(&effect->position, random_value, 1);
         } else {
             random_value = random_between(1, 2);
-            game_emit_model_fragments(effect, random_value, 0);
+            game_emit_model_fragments_native(&effect->position, random_value, 0);
         }
     } else {
-        x = r_u32(effect);
-        vx = r_u32(other + 0x20);
-        w_u32(effect, x + vx);
-        y = r_u32(effect + 4);
-        vy = r_u32(other + 0x24);
-        w_u32(effect + 4, y + vy);
-        z = r_u32(effect + 8);
-        vz = r_u32(other + 0x28);
-        w_u32(effect + 8, z + vz);
+        x = (uint32)effect->position.vx;
+        vx = (uint32)other->velocity.vx;
+        effect->position.vx = (sint32)(x + vx);
+        y = (uint32)effect->position.vy;
+        vy = (uint32)other->velocity.vy;
+        effect->position.vy = (sint32)(y + vy);
+        z = (uint32)effect->position.vz;
+        vz = (uint32)other->velocity.vz;
+        effect->position.vz = (sint32)(z + vz);
         sound_play_sample(4);
     }
 }
@@ -724,8 +724,8 @@ uint32 game_draw_horizontal_reticle(uint32 packet)
     uint32 x, y, ordering, current;
     FUNCTION_MARKER(0x800B5C74, "GAME.OVL");
     w_u32(packet + 4, 0x8040);
-    x = r_u32(0x80031198);
-    y = r_u32(0x800311B4);
+    x = (uint32)video_view.center_x;
+    y = (uint32)video_view.center_y;
     w_u16(packet + 8, x - 8);
     w_u16(packet + 0xA, y);
     w_u16(packet + 0xC, x - 16);
@@ -740,8 +740,8 @@ uint32 game_draw_horizontal_reticle(uint32 packet)
     packet = current + 0x10;
     w_u32(0x80040690, packet);
     w_u32(current + 0x14, 0x8040);
-    x = r_u32(0x80031198);
-    y = r_u32(0x800311B4);
+    x = (uint32)video_view.center_x;
+    y = (uint32)video_view.center_y;
     w_u16(current + 0x18, x + 8);
     w_u16(current + 0x1A, y);
     w_u16(current + 0x1C, x + 16);
@@ -763,11 +763,11 @@ void game_draw_burst_effect(uint32 object)
     sint32 screen, projection, flags, divisor, radius;
     uint32 camera, x, y, z, ax, ay, az, shifts, depth;
     FUNCTION_MARKER(0x800B3C08, "GAME.OVL");
-    w_u32(0x80034D6C, 0);
-    w_u32(0x80034D70, 0);
-    w_u32(0x80034D74, 0);
-    SetRotMatrix((MATRIX *)psx_addr(0x80034D58, 20));
-    SetTransMatrix((MATRIX *)psx_addr(0x80034D58, 32));
+    camera_state.render.t[0] = 0;
+    camera_state.render.t[1] = 0;
+    camera_state.render.t[2] = 0;
+    SetRotMatrix(&camera_state.render);
+    SetTransMatrix(&camera_state.render);
     camera = r_u32(0x80040C94);
     x = r_u32(object + 8) - r_u32(camera + 8);
     y = r_u32(object + 0xC) - r_u32(camera + 0xC);
@@ -814,12 +814,12 @@ void game_draw_pulsing_burst_effect(uint32 object)
     sint32 screen, projection, flags, divisor, radius;
     uint32 factor, camera, x, y, z, ax, ay, az, shifts, depth, size, product;
     FUNCTION_MARKER(0x800B4184, "GAME.OVL");
-    factor = (uint32)((rsin(r_u32(0x800311B8) << 8) >> 2) + 0x1000);
-    w_u32(0x80034D6C, 0);
-    w_u32(0x80034D70, 0);
-    w_u32(0x80034D74, 0);
-    SetRotMatrix((MATRIX *)psx_addr(0x80034D58, 20));
-    SetTransMatrix((MATRIX *)psx_addr(0x80034D58, 32));
+    factor = (uint32)((rsin(frame_number << 8) >> 2) + 0x1000);
+    camera_state.render.t[0] = 0;
+    camera_state.render.t[1] = 0;
+    camera_state.render.t[2] = 0;
+    SetRotMatrix(&camera_state.render);
+    SetTransMatrix(&camera_state.render);
     camera = r_u32(0x80040C94);
     x = r_u32(object + 8) - r_u32(camera + 8);
     y = r_u32(object + 0xC) - r_u32(camera + 0xC);
@@ -928,15 +928,15 @@ static void game_draw_position_glow_body(uint32 position, const uint32 *native_p
     uint32 camera, x, y, z, ax, ay, az, scaled_size, size_shifts, shifts, angle, depth;
     uint32 numerator, large_radius, small_radius, packet, secondary_angle, product;
     uint32 sx, sy, iteration, side, dim_color;
-    w_u32(0x80034D6C, 0);
-    w_u32(0x80034D70, 0);
-    w_u32(0x80034D74, 0);
-    SetRotMatrix((MATRIX *)psx_addr(0x80034D58, 20));
-    SetTransMatrix((MATRIX *)psx_addr(0x80034D58, 32));
+    camera_state.render.t[0] = 0;
+    camera_state.render.t[1] = 0;
+    camera_state.render.t[2] = 0;
+    SetRotMatrix(&camera_state.render);
+    SetTransMatrix(&camera_state.render);
     camera = r_u32(0x80040C94);
     x = (native_position ? native_position[0] : r_u32(position)) - r_u32(camera + 8);
     y = (native_position ? native_position[1] : r_u32(position + 4)) - r_u32(camera + 0xC);
-    angle = r_u32(0x800311B8) << 5;
+    angle = frame_number << 5;
     z = (native_position ? native_position[2] : r_u32(position + 8)) - r_u32(camera + 0x10);
     scaled_size = size;
     size_shifts = 0;
@@ -1026,24 +1026,25 @@ void game_draw_position_glow_native(const uint32 position[3], uint32 color, uint
 sint32 anim_play_default_movie(void)
 {
     FUNCTION_MARKER(0x80091824, "ANIM.OVL");
-    w_u8(0x8009191A, 1);
-    w_u32(0x80091928, 0);
-    return anim_play_movie(0x8001117C);
+    anim_movie.clear = 1;
+    anim_movie.skip_delay = 0;
+    // the default movie name starts at projected vertex 133
+    return anim_play_movie((const char *)&geometry_workspace.raw_screen + 133 * sizeof(sint32));
 }
 
-sint32 anim_play_movie_with_skip_delay(uint32 path)
+sint32 anim_play_movie_with_skip_delay(const char *path)
 {
     FUNCTION_MARKER(0x80091860, "ANIM.OVL");
-    w_u8(0x8009191A, 1);
-    w_u32(0x80091928, 0x37);
+    anim_movie.clear = 1;
+    anim_movie.skip_delay = 0x37;
     return anim_play_movie(path);
 }
 
-sint32 anim_play_movie_without_clear(uint32 path)
+sint32 anim_play_movie_without_clear(const char *path)
 {
     FUNCTION_MARKER(0x80091898, "ANIM.OVL");
-    w_u8(0x8009191A, 0);
-    w_u32(0x80091928, 0);
+    anim_movie.clear = 0;
+    anim_movie.skip_delay = 0;
     return anim_play_movie(path);
 }
 
@@ -1087,7 +1088,7 @@ void game_draw_orbiting_projectile_effect(uint32 object)
     outer_radius = 0x400;
     for (ring = 0; ring < 3; ++ring) {
         leading_radius = radius + (radius >> 1);
-        angle = (ring + r_u32(0x800311B8)) << 8;
+        angle = (ring + frame_number) << 8;
         for (quarter = 0; quarter < 4; ++quarter) {
             game_project_orbit_point(radius, angle, &first);
             game_project_orbit_point(outer_radius, angle - 0x100, &outer);
@@ -1103,11 +1104,11 @@ void game_draw_orbiting_projectile_effect(uint32 object)
         outer_radius += 0x100;
         radius += 0x80;
     }
-    w_u32(0x80034D6C, 0);
-    w_u32(0x80034D70, 0);
-    w_u32(0x80034D74, 0);
-    SetRotMatrix((MATRIX *)psx_addr(0x80034D58, 20));
-    SetTransMatrix((MATRIX *)psx_addr(0x80034D58, 32));
+    camera_state.render.t[0] = 0;
+    camera_state.render.t[1] = 0;
+    camera_state.render.t[2] = 0;
+    SetRotMatrix(&camera_state.render);
+    SetTransMatrix(&camera_state.render);
     x = r_u32(object + 8);
     y = r_u32(object + 0xC);
     z = r_u32(object + 0x10);
@@ -1131,8 +1132,8 @@ void game_begin_mesh_effect_sequence(uint32 object)
     w_u32(object, 0x29B);
     w_u32(object + 0x238, 0x29B);
     game_initialize_radial_mesh(0x12C, 0x64, 0x400);
-    w_u32(0x800ED394, 0xF);
-    w_u16(0x800595F2, 1);
+    sky_mesh.warphole_ticks = 0xF;
+    radial_mesh_active = 1;
 }
 
 void game_orient_radial_mesh(uint32 x, uint32 y, uint32 z)
@@ -1155,11 +1156,11 @@ void game_orient_radial_mesh(uint32 x, uint32 y, uint32 z)
     direction.vz = (sint32)z;
     vector_normalize(&direction, &direction);
     product = (uint32)direction.vx * 1500;
-    w_u32(0x800ED3AC, (sint32)product >> 12);
+    sky_mesh.radial_offset.vx = (sint32)product >> 12;
     product = (uint32)direction.vy * 1500;
-    w_u32(0x800ED3B0, (sint32)product >> 12);
+    sky_mesh.radial_offset.vy = (sint32)product >> 12;
     product = (uint32)direction.vz * 1500;
-    w_u32(0x800ED3B4, (sint32)product >> 12);
+    sky_mesh.radial_offset.vz = (sint32)product >> 12;
     direction.vx = (sint32)(0 - (uint32)direction.vx);
     direction.vy = (sint32)(0 - (uint32)direction.vy);
     direction.vz = (sint32)(0 - (uint32)direction.vz);
@@ -1201,10 +1202,10 @@ void game_initialize_radial_mesh(uint32 x, uint32 y, uint32 z)
     allocation = heap_alloc_back(0x6800);
     w_u32(0x80123F60, allocation);
     w_u32(0x800ED3A8, 1);
-    w_u32(0x800ED394, 0);
+    sky_mesh.warphole_ticks = 0;
     game_orient_radial_mesh(x, y, z);
-    base_u = r_u32(0x80126B1C);
-    base_v = r_u32(0x80126B9C);
+    base_u = mesh_effect_textures[31].u;
+    base_v = mesh_effect_textures[31].v;
     for (sector = 0; sector < 16; ++sector) {
         height = 0;
         rise = 150;
@@ -1289,11 +1290,11 @@ void game_initialize_radial_mesh(uint32 x, uint32 y, uint32 z)
                 w_u8(packet + 0x25, base_v + uv[5]);
                 w_u8(packet + 0x30, base_u + uv[6]);
                 w_u8(packet + 0x31, base_v + uv[7]);
-                page_x = r_u32(0x800F3CEC);
-                page_y = r_u32(0x800F3D94);
+                page_x = (uint32)mesh_effect_textures[31].page_x;
+                page_y = (uint32)mesh_effect_textures[31].page_y;
                 w_u16(packet + 0x1A, GetTPage(0, 1, page_x, page_y));
-                palette_x = r_u32(0x800F3244);
-                palette_y = r_u32(0x800F32C4);
+                palette_x = (uint32)mesh_effect_textures[31].clut_x;
+                palette_y = (uint32)mesh_effect_textures[31].clut_y;
                 w_u16(packet + 0xE, GetClut(palette_x, palette_y));
             }
         }
@@ -1303,10 +1304,10 @@ void game_initialize_radial_mesh(uint32 x, uint32 y, uint32 z)
         rise = 150;
         radius = 64;
         for (radial = 0; radial < 16; ++radial) {
-            seed = r_u32(0x800EF50C);
+            seed = random_streams.scene_seed;
             seed = (uint32)((sint32)seed >> 1) ^ (seed << 3);
             actual_radius = radius + (seed & 0x7FFF) % (radius >> 4);
-            w_u32(0x800EF50C, seed);
+            random_streams.scene_seed = (uint32)(seed);
             product = actual_radius * (uint32)rsin(sector * 0x100);
             vertex = 0x800F4658 + sector * 128 + radial * 8;
             w_u16(vertex, (sint32)product >> 12);
@@ -1324,24 +1325,16 @@ void game_initialize_radial_mesh(uint32 x, uint32 y, uint32 z)
 
 void game_clear_model_binding_slots(void)
 {
-    uint32 offset;
+    uint32 index;
     FUNCTION_MARKER(0x80091210, "GAME.OVL");
-    w_u16(0x800FD6F8, 0xFFFF);
-    for (offset = 0; offset < 0x21C0; offset += 0x10) {
-        w_u16(0x80121D82 + offset, 0xFFFF);
-        w_u16(0x80121D80 + offset, 0xFFFF);
+    game_model_textures.shared_count = 0xFFFFu;
+    for (index = 0; index < 540; ++index) {
+        game_model_textures.slots[index].clut_ready = 0xFFFFu;
+        game_model_textures.slots[index].pixel_ready = 0xFFFFu;
     }
 }
 
-void game_clear_scene_resource_state(void)
-{
-    FUNCTION_MARKER(0x80091BA4, "GAME.OVL");
-    w_u32(0x800F2B1C, 0);
-    w_u32(0x800F2B10, 0);
-    w_u32(0x800F2B14, 0);
-    w_u32(0x800F2B18, 0);
-    w_u32(0x800F2B20, 0);
-}
+
 
 void game_apply_control_rotation(uint32 matrix, uint32 yaw, uint32 pitch, uint32 roll)
 {
@@ -1353,7 +1346,7 @@ void game_apply_control_rotation(uint32 matrix, uint32 yaw, uint32 pitch, uint32
     target = (MATRIX *)psx_addr(matrix, 20);
     if (yaw != 0) {
         if (pitch != 0) {
-            matrix_rotate_y_before_native(&first, target, yaw);
+            matrix_rotate_y_before(&first, target, yaw);
             if (roll != 0) {
                 matrix_rotate_x_before_native(&second, &first, pitch);
                 matrix_rotate_z_before_native(target, &second, roll);
@@ -1361,7 +1354,7 @@ void game_apply_control_rotation(uint32 matrix, uint32 yaw, uint32 pitch, uint32
                 matrix_rotate_x_before_native(target, &first, pitch);
             }
         } else {
-            matrix_rotate_y_before_native(&first, target, yaw);
+            matrix_rotate_y_before(&first, target, yaw);
             if (roll != 0)
                 matrix_rotate_z_before_native(target, &first, roll);
             else
@@ -1380,335 +1373,11 @@ void game_apply_control_rotation(uint32 matrix, uint32 yaw, uint32 pitch, uint32
     }
 }
 
-static void game_track_control_axis(uint32 current_address, uint32 accumulator_address, uint32 target, uint32 step,
-    uint32 reduction_address, uint32 accumulator_step, sint32 limit, uint32 third_axis)
-{
-    uint32 value, accumulator, reduced, reduction;
-    if (target == 0) {
-        value = r_u32(current_address);
-        if (third_axis != 0) {
-            accumulator = r_u32(accumulator_address);
-            reduction = r_u32(reduction_address);
-            w_u32(accumulator_address, accumulator - (uint32)((sint32)accumulator >> 3));
-            reduced = (uint32)game_reduce_without_sign_change((sint32)value, reduction);
-            w_u32(current_address, reduced);
-        } else {
-            reduction = r_u32(reduction_address);
-            reduced = (uint32)game_reduce_without_sign_change((sint32)value, reduction);
-            accumulator = r_u32(accumulator_address);
-            w_u32(current_address, reduced);
-            w_u32(accumulator_address, accumulator - (uint32)((sint32)accumulator >> 4));
-        }
-        return;
-    }
-    value = r_u32(current_address);
-    if ((sint32)value < (sint32)target) {
-        accumulator = r_u32(accumulator_address);
-        if ((sint32)accumulator > -limit) {
-            accumulator -= accumulator_step;
-            w_u32(accumulator_address, accumulator);
-            if ((sint32)accumulator < -limit)
-                w_u32(accumulator_address, (uint32)-limit);
-        }
-        value = r_u32(current_address) + step;
-        w_u32(current_address, value);
-        if ((sint32)target < (sint32)value)
-            w_u32(current_address, target);
-    } else if ((sint32)target < (sint32)value) {
-        accumulator = r_u32(accumulator_address);
-        if ((sint32)accumulator < limit) {
-            accumulator += accumulator_step;
-            w_u32(accumulator_address, accumulator);
-            if ((sint32)accumulator > limit)
-                w_u32(accumulator_address, (uint32)limit);
-        }
-        value = r_u32(current_address) - step;
-        w_u32(current_address, value);
-        if ((sint32)value < (sint32)target)
-            w_u32(current_address, target);
-    }
-}
 
-void game_update_flight_controls(uint32 object)
-{
-    uint32 mode, intensity, value, product, boost, yaw, pitch, roll, yaw_step, pitch_step, roll_step;
-    uint32 thrust, thrust_target, thrust_step, bound, current, camera, first_input, second_input;
-    sint32 first_angle, second_angle, third_angle;
-    mode = r_u32(0x800313DC);
-    FUNCTION_MARKER(0x80091BDC, "GAME.OVL");
-    if ((sint32)mode < 4)
-        w_u32(0x800313DC, 3);
-    if (r_u32(0x800311DC) == 0) {
-        if ((r_u8(0x80040F33) != 0 || r_u32(0x800ED430) != 0) &&
-            (r_u8(0x80040F34) != 0 || r_u32(0x800ED434) != 0)) {
-            w_u8(0x80040F33, 0);
-            w_u8(0x80040F34, 0);
-            w_u32(0x800311DC, 1);
-        }
-    } else if (r_u8(0x80040F2C) == 0 || r_u8(0x80040F2D) == 0) {
-        w_u32(0x800311DC, 0);
-    }
-    if (r_u32(0x800EC884) == 0) {
-        intensity = r_u8(0x80040F20);
-        if (intensity != 0) {
-            product = r_u32(0x800F2B40) * intensity;
-            yaw = (uint32)((sint32)(0 - product) >> 7);
-            product = r_u32(0x800F2B3C) * intensity;
-            value = r_u32(0x800F2B10);
-            yaw_step = (uint32)((sint32)product >> 7);
-            if ((sint32)value > 0) {
-                boost = r_u32(0x800F2B44) * intensity;
-                yaw_step += (uint32)((sint32)boost >> 8);
-            }
-        } else {
-            intensity = r_u8(0x80040F21);
-            yaw = yaw_step = 0;
-            if (intensity != 0) {
-                product = r_u32(0x800F2B40) * intensity;
-                yaw = (uint32)((sint32)product >> 7);
-                product = r_u32(0x800F2B3C) * intensity;
-                value = r_u32(0x800F2B10);
-                yaw_step = (uint32)((sint32)product >> 7);
-                if ((sint32)value < 0) {
-                    boost = r_u32(0x800F2B44) * intensity;
-                    yaw_step += (uint32)((sint32)boost >> 8);
-                }
-            }
-        }
-        intensity = r_u8(0x80040F22);
-        if (intensity != 0) {
-            product = r_u32(0x800F2B4C) * intensity;
-            pitch = (uint32)((sint32)product >> 7);
-            product = r_u32(0x800F2B48) * intensity;
-            value = r_u32(0x800F2B14);
-            pitch_step = (uint32)((sint32)product >> 7);
-            if ((sint32)value < 0) {
-                boost = r_u32(0x800F2B50) * intensity;
-                pitch_step += (uint32)((sint32)boost >> 8);
-            }
-        } else {
-            intensity = r_u8(0x80040F23);
-            pitch = pitch_step = 0;
-            if (intensity != 0) {
-                product = r_u32(0x800F2B4C) * intensity;
-                pitch = (uint32)((sint32)(0 - product) >> 7);
-                product = r_u32(0x800F2B48) * intensity;
-                value = r_u32(0x800F2B14);
-                pitch_step = (uint32)((sint32)product >> 7);
-                if ((sint32)value > 0) {
-                    boost = r_u32(0x800F2B50) * intensity;
-                    pitch_step += (uint32)((sint32)boost >> 8);
-                }
-            }
-        }
-        intensity = r_u8(0x80040F24);
-        if (intensity != 0 && r_u32(0x800311DC) == 0) {
-            product = r_u32(0x800F2B58) * intensity;
-            roll = (uint32)((sint32)(0 - product) >> 7);
-            product = r_u32(0x800F2B54) * intensity;
-            value = r_u32(0x800F2B18);
-            roll_step = (uint32)((sint32)product >> 7);
-            if ((sint32)value > 0) {
-                boost = r_u32(0x800F2B5C) * intensity;
-                roll_step += (uint32)((sint32)boost >> 8);
-            }
-        } else {
-            intensity = r_u8(0x80040F25);
-            roll = roll_step = 0;
-            if (intensity != 0 && r_u32(0x800311DC) == 0) {
-                product = r_u32(0x800F2B58) * intensity;
-                roll = (uint32)((sint32)product >> 7);
-                product = r_u32(0x800F2B54) * intensity;
-                value = r_u32(0x800F2B18);
-                roll_step = (uint32)((sint32)product >> 7);
-                if ((sint32)value < 0) {
-                    boost = r_u32(0x800F2B5C) * intensity;
-                    roll_step += (uint32)((sint32)boost >> 8);
-                }
-            }
-        }
-        value = r_u32(0x800EF4E4);
-        thrust = r_u32(0x800F2B24);
-        if (value != 0)
-            thrust = (uint32)((sint32)thrust >> 1);
-        intensity = r_u8(0x80040F27);
-        if (intensity != 0) {
-            product = thrust * intensity;
-            boost = r_u32(0x800F2B28) * intensity;
-            thrust_target = (uint32)((sint32)product >> 7);
-            thrust_step = (uint32)((sint32)boost >> 7);
-        } else {
-            intensity = r_u8(0x80040F26);
-            thrust_target = thrust_step = 0;
-            if (intensity != 0) {
-                value = (uint32)((sint32)((thrust << 1) + thrust) >> 2);
-                product = value * intensity;
-                boost = r_u32(0x800F2B28) * intensity;
-                thrust_target = (uint32)((sint32)(0 - product) >> 7);
-                thrust_step = (uint32)((sint32)boost >> 7);
-            }
-        }
-        game_track_control_axis(0x800F2B10, 0x800ECE78, yaw, yaw_step, 0x800F2B44, 0x400, 0x2000, 0);
-        game_track_control_axis(0x800F2B14, 0x800ECE74, pitch, pitch_step, 0x800F2B50, 0x300, 0x1800, 0);
-        if (roll != 0 && r_u8(0x80040F24) != 0 && r_u8(0x80040F25) != 0)
-            roll = 0;
-        game_track_control_axis(0x800F2B18, 0x800ECE7C, roll, roll_step, 0x800F2B5C, 0x1000, 0x8000, 1);
-        if (thrust_target == 0) {
-            w_u32(0x800F2B1C, 0);
-        } else {
-            current = r_u32(0x800F2B1C);
-            if ((sint32)thrust_target >= (sint32)current) {
-                current += thrust_step;
-                w_u32(0x800F2B1C, current);
-                if ((sint32)thrust_target < (sint32)current)
-                    w_u32(0x800F2B1C, thrust_target);
-            } else if ((sint32)thrust_target < 0) {
-                if ((sint32)current > 0)
-                    w_u32(0x800F2B1C, 0);
-                current = r_u32(0x800F2B1C);
-                if ((sint32)thrust_target < (sint32)current)
-                    w_u32(0x800F2B1C, current - thrust_step);
-            }
-        }
-        thrust = r_u32(0x800F2B1C);
-        value = r_u32(0x800F2B40);
-        current = r_u32(0x800F2B10);
-        w_u32(0x800ECE84, (sint32)thrust >> 11);
-        boost = (uint32)((sint32)thrust >> 5);
-        bound = value - boost;
-        if ((sint32)bound < (sint32)current)
-            w_u32(0x800F2B10, bound);
-        else {
-            bound = boost - value;
-            if ((sint32)current < (sint32)bound)
-                w_u32(0x800F2B10, bound);
-        }
-        thrust = r_u32(0x800F2B1C);
-        value = r_u32(0x800F2B4C);
-        current = r_u32(0x800F2B14);
-        boost = (uint32)((sint32)thrust >> 5);
-        bound = value - boost;
-        if ((sint32)bound < (sint32)current)
-            w_u32(0x800F2B14, bound);
-        else {
-            bound = boost - value;
-            if ((sint32)current < (sint32)bound)
-                w_u32(0x800F2B14, bound);
-        }
-    }
-    first_angle = integer_shift_away(r_s32(0x800F2B10), 8);
-    second_angle = integer_shift_away(r_s32(0x800F2B14), 8);
-    third_angle = integer_shift_away(r_s32(0x800F2B18), 8);
-    game_apply_control_rotation(object + 0x11C, first_angle, second_angle, third_angle);
-    if (r_u32(0x800F2B10) != 0 || r_u32(0x800F2B14) != 0 || r_u32(0x800F2B18) != 0)
-        matrix_normalize(object + 0x11C, 1);
-    object_extract_angles(object, object);
-    if (r_s32(0x800313DC) < 4) {
-        if (r_u32(0x800311DC) != 0) {
-            matrix_rotate_y_before(0x8004EAF8, object + 0x11C, 0x800);
-            matrix_copy_rotation(0x80035060, 0x8004EAF8);
-        } else {
-            matrix_copy_rotation(0x80035060, object + 0x11C);
-        }
-    }
-    camera = r_u32(0x80042174);
-    matrix_copy_rotation(camera + 0x11C, 0x80035060);
-    first_angle = r_s16(0x80035060) * 8;
-    second_angle = r_s16(0x80035062) * 8;
-    third_angle = r_s16(0x80035064) * 8;
-    w_u16(0x80035060, first_angle / 5);
-    w_u16(0x80035062, second_angle / 5);
-    w_u16(0x80035064, third_angle / 5);
-    thrust = r_u32(0x800F2B1C);
-    value = (uint32)r_s16(object + 0x128);
-    product = value * (uint32)((sint32)thrust >> 8);
-    w_u32(object + 0xFC, (sint32)product >> 12);
-    thrust = r_u32(0x800F2B1C);
-    value = (uint32)r_s16(object + 0x12A);
-    product = value * (uint32)((sint32)thrust >> 8);
-    w_u32(object + 0x100, (sint32)product >> 12);
-    thrust = r_u32(0x800F2B1C);
-    value = (uint32)r_s16(object + 0x12C);
-    product = value * (uint32)((sint32)thrust >> 8);
-    w_u32(object + 0x104, (sint32)product >> 12);
-    w_u32(object + 0xEC, r_u32(0x800F2B1C));
-    game_update_object_movement(object);
-    if (r_s32(0x800313DC) >= 4)
-        w_u32(0x80040C94, r_u32(0x80042174));
-    else
-        w_u32(0x80040C94, object);
-    game_update_engine_audio(0x800F2B10);
-    camera_dispatch();
-    first_input = r_u8(0x80040F33);
-    second_input = r_u8(0x80040F34);
-    w_u32(0x800ED430, first_input);
-    w_u32(0x800ED434, second_input);
-}
 
-void game_update_engine_audio(uint32 controls)
-{
-    uint32 thrust, limit, level, value, product, voice, numerator, divisor, magnitude;
-    uint32 adjust_volume;
-    FUNCTION_MARKER(0x800E0090, "GAME.OVL");
-    thrust = r_u32(controls + 0xC);
-    limit = r_u32(controls + 0x14);
-    adjust_volume = 0;
-    if ((sint32)limit < (sint32)thrust) {
-        level = r_u32(0x8010AC48);
-        if ((sint32)level < 0x50) {
-            level += 0x10;
-            w_u32(0x8010AC48, level);
-            if ((sint32)level > 0x50)
-                w_u32(0x8010AC48, 0x50);
-            adjust_volume = 1;
-        }
-    } else {
-        level = r_u32(0x8010AC48);
-        if ((sint32)level > 0) {
-            level -= 0x10;
-            w_u32(0x8010AC48, level);
-            if ((sint32)level < 0)
-                w_u32(0x8010AC48, 0);
-            adjust_volume = 1;
-        }
-    }
-    if (adjust_volume != 0) {
-        if (r_u32(0x800EC884) != 0 || r_u32(0x800EC868) != 0)
-            w_u32(0x8010AC48, 0);
-        value = (uint32)r_s16(0x800118FC);
-        level = r_u32(0x8010AC48);
-        product = level * value;
-        voice = r_u32(0x800FB438);
-        sound_set_voice_volume(voice, (uint32)((sint32)product >> 8) & 0xFF);
-    }
-    divisor = r_u32(controls + 0x14);
-    if (divisor == 0)
-        divisor = 1;
-    thrust = r_u32(controls + 0xC);
-    limit = r_u32(controls + 0x14);
-    magnitude = (sint32)thrust < 0 ? 0 - thrust : thrust;
-    if ((sint32)limit < (sint32)magnitude)
-        magnitude = limit;
-    numerator = ((((magnitude << 1) + magnitude) << 3) + magnitude) << 2;
-    if (divisor == 0)
-        xport_mips_break(7);
-    if (divisor == 0xFFFFFFFF && numerator == 0x80000000)
-        xport_mips_break(0x5D);
-    level = (uint32)((sint32)numerator / (sint32)divisor) + 0x50;
-    if ((sint32)level >= 0x100)
-        level = 0xFF;
-    if (r_u32(0x800EC884) != 0 || r_u32(0x800EC868) != 0)
-        level = 0;
-    if (level != r_u32(0x80108A20)) {
-        voice = r_u32(0x800F8100);
-        sound_set_voice_pitch(voice, level + 0x64);
-        value = (uint32)r_s16(0x800118FC);
-        product = level * value;
-        voice = r_u32(0x800F8100);
-        sound_set_voice_volume(voice, (uint32)((sint32)product >> 8) & 0xFF);
-        w_u32(0x80108A20, level);
-    }
-}
+
+
+
 
 uint32 game_get_controller_state(void)
 {
@@ -1782,7 +1451,7 @@ void game_config_set_ship_model(const uint32 *arguments, uint32 first)
         identifier = r_u32(0x8012401C);
         w_u32(0x800ED468, 0);
         offset = ((identifier << 4) - identifier) << 2;
-        gate_model = r_u32(0x800ED498);
+        gate_model = MODEL_WARPGATE;
         w_u16(0x800536B8 + offset, gate_model);
         return;
     }
@@ -1790,11 +1459,11 @@ void game_config_set_ship_model(const uint32 *arguments, uint32 first)
         identifier = r_u32(0x8012401C);
         w_u32(0x800ED468, 0);
         offset = ((identifier << 4) - identifier) << 2;
-        gate_model = r_u32(0x800ED494);
+        gate_model = MODEL_JUMPGATE;
         w_u16(0x800536B8 + offset, gate_model);
         return;
     }
-    if (r_u32(0x800EDCF0) == 0 && game_find_model_name(text) == 0) {
+    if (game_model_load.condition == 0 && game_find_model_name(text) == 0) {
         strcpy(path, name);
         strcat(path, ".BND");
         game_load_bound_bundle_native(path);
@@ -1847,56 +1516,13 @@ void game_config_set_ship_type(const uint32 *arguments, uint32 first)
 void game_update_stream_callback(void)
 {
     uint32 active;
-    active = r_u32(0x800ED43C);
+    active = sound_scene.stream_callback_active;
     FUNCTION_MARKER(0x80092B3C, "GAME.OVL");
     if (active != 0)
         return;
-    w_u32(0x800ED43C, 1);
+    sound_scene.stream_callback_active = (uint32)(1);
     stream_update();
-    w_u32(0x800ED43C, 0);
-}
-
-void game_initialize_effect_pool(void)
-{
-    static const uint32 divisor_addresses[6] = {0x800EF184, 0x800EF1AC, 0x800EF15C, 0x800EF148, 0x800EF170, 0x800EF134};
-    sint32 quotient[6], divisor;
-    uint32 node, previous, index, table;
-    FUNCTION_MARKER(0x800AFFA4, "GAME.OVL");
-    node = 0x800FE340;
-    previous = 0;
-    while (node < 0x801075F8) {
-        w_u32(node + 0x4C, previous);
-        previous = node;
-        w_u16(node + 0x3C, 0);
-        w_u32(node + 0x50, 0);
-        w_u32(node + 0x54, 0);
-        w_u32(node + 0x48, node + 0x78);
-        node += 0x78;
-    }
-    w_u32(node + 0x4C, previous);
-    w_u32(node + 0x48, 0);
-    w_u32(0x800FB408, 0x800FE340);
-    w_u32(0x80124928, 0);
-    table = 0x800F3394;
-    for (index = 0; index < 10; ++index) {
-        w_u32(table, 0);
-        table -= 4;
-    }
-    for (index = 0; index < 6; ++index) {
-        divisor = r_s32(divisor_addresses[index]);
-        if (divisor == 0)
-            xport_mips_break(7);
-        quotient[index] = 150000 / divisor;
-    }
-    w_u32(0x800EF110, 0);
-    w_u32(0x800EF18C, quotient[0]);
-    w_u32(0x800EF1B4, quotient[1]);
-    w_u32(0x800EF164, quotient[2]);
-    w_u32(0x800EF18C, quotient[0]);
-    w_u32(0x800EF1B4, quotient[1]);
-    w_u32(0x800EF150, quotient[3]);
-    w_u32(0x800EF178, quotient[4]);
-    w_u32(0x800EF13C, quotient[5]);
+    sound_scene.stream_callback_active = (uint32)(0);
 }
 
 void game_clear_scene_effect_flags(void)
@@ -1930,27 +1556,6 @@ void game_clear_auxiliary_effect_slots(void)
         w_u32(0x800FD53C + (uint32)offset, 0);
 }
 
-void game_clear_particle_records(void)
-{
-    uint32 index, offset, record, fresh_base;
-    FUNCTION_MARKER(0x800AFEA0, "GAME.OVL");
-    offset = 0;
-    for (index = 0; index < 0x1C2; ++index) {
-        record = r_u32(0x80123F64) + offset;
-        w_u8(record, 0);
-        fresh_base = r_u32(0x80123F64);
-        w_u32(record + 8, 0);
-        w_u32(record + 0xC, 0);
-        w_u32(record + 0x10, 0);
-        w_u16(record + 2, 0);
-        w_u16(record + 4, 0);
-        w_u16(record + 6, 0);
-        w_u32(record + 0x18, 0);
-        w_u8(fresh_base + offset + 1, 0);
-        offset += 0x1C;
-    }
-}
-
 void game_clear_ship_effect_counters(void)
 {
     sint32 offset;
@@ -1976,10 +1581,10 @@ void game_initialize_local_starfield(void)
         value = (uint32)random_between(-0x4000, 0x4000);
         w_u16(0x80116564 + offset, value);
         value = (uint32)random_between(0, 2);
-        state = r_u32(0x800EF50C);
+        state = random_streams.scene_seed;
         w_u16(0x80116570 + offset, value);
         state = (uint32)((sint32)state >> 1) ^ (state << 3);
-        w_u32(0x800EF50C, state);
+        random_streams.scene_seed = (uint32)(state);
         value = (uint32)random_between(0x50, 0xFF);
         w_u32(0x80116568 + offset, 0x68000000 + (value << 16) + (value << 8) + value);
         offset += 0x14;
@@ -2002,7 +1607,7 @@ void game_initialize_spherical_starfield(void)
     }
     w_u32(0x800ED38C, 0);
     for (index = 0; index < 0x38E; ++index) {
-        state = r_u32(0x800EF50C);
+        state = random_streams.scene_seed;
         first_state = (uint32)((sint32)state >> 1) ^ (state << 3);
         x = (sint32)(first_state & 0xFFF) - 0x800;
         second_state = (uint32)((sint32)first_state >> 1) ^ (first_state << 3);
@@ -2010,7 +1615,7 @@ void game_initialize_spherical_starfield(void)
         y = (sint32)(state & 0xFFF) - 0x800;
         z = (sint32)(second_state & 0xFFF) - 0x800;
         squared = (uint32)x * (uint32)x + (uint32)y * (uint32)y;
-        w_u32(0x800EF50C, state);
+        random_streams.scene_seed = (uint32)(state);
         length = (sint32)SquareRoot0((sint32)squared);
         azimuth = ratan2(x, y);
         elevation = ratan2(length, z);
@@ -2052,7 +1657,7 @@ void game_insert_spherical_star(uint32 x, uint32 y, uint32 z, uint32 elevation, 
         w_u32(0x80118C88 + ((band * 16 + column) << 2), record);
     } else {
         jitter_x = r_u16(record);
-        state = r_u32(0x800EF50C);
+        state = random_streams.scene_seed;
         jitter_y = r_u16(record + 2);
         first_state = (uint32)((sint32)state >> 1) ^ (state << 3);
         jitter_x = jitter_x - 0x200 + (first_state & 0x3FF);
@@ -2066,9 +1671,9 @@ void game_insert_spherical_star(uint32 x, uint32 y, uint32 z, uint32 elevation, 
         w_u16(record + 4, z);
         tail = r_u32(cell);
         next = r_u32(tail + 8);
-        w_u32(0x800EF50C, first_state);
-        w_u32(0x800EF50C, second_state);
-        w_u32(0x800EF50C, third_state);
+        random_streams.scene_seed = (uint32)(first_state);
+        random_streams.scene_seed = (uint32)(second_state);
+        random_streams.scene_seed = (uint32)(third_state);
         while (next != 0) {
             tail = r_u32(tail + 8);
             next = r_u32(tail + 8);
@@ -2080,21 +1685,22 @@ void game_insert_spherical_star(uint32 x, uint32 y, uint32 z, uint32 elevation, 
 
 static sint32 anim_movie_source_frame(void *context, uint32 number)
 {
-    w_u16(0x80091934, number);
+    anim_movie.frame = (uint16)number;
     return 1;
 }
 
-sint32 anim_play_movie(uint32 path)
+sint32 anim_play_movie(const char *path)
 {
     char logical_path[64];
     uint32 index;
     const char *runtime_path;
     XportFmvPresentation presentation;
     sint32 result;
-    if (path == 0)
+    if (path == NULL)
         return 0;
-    for (index = 0; index < sizeof(logical_path); ++index) {
-        logical_path[index] = (char)r_u8(path + index);
+    for (index = 0; index < sizeof(logical_path); ++index)
+    {
+        logical_path[index] = path[index];
         if (logical_path[index] == 0)
             break;
     }
@@ -2103,12 +1709,12 @@ sint32 anim_play_movie(uint32 path)
     runtime_path = game_movie_resolve_path(logical_path);
     if (runtime_path == NULL)
         return 0;
-    w_u16(0x8009191C, 1);
-    w_u32(0x80091904, 448);
-    w_u16(0x80091918, 240);
-    w_u16(0x80091908, 320);
-    w_u32(0x80091924, 0);
-    w_u16(0x80091934, 0);
+    anim_movie.active = 1;
+    anim_movie.display_parameter = 448;
+    anim_movie.height = 240;
+    anim_movie.width = 320;
+    anim_movie.result = 0;
+    anim_movie.frame = 0;
     memset(&presentation, 0, sizeof(presentation));
     presentation.width = 320;
     presentation.height = 240;
@@ -2121,6 +1727,6 @@ sint32 anim_play_movie(uint32 path)
         result = -1;
     if (result < 0)
         return 0;
-    w_u32(0x80091924, result == 2 ? 2 : 1);
+    anim_movie.result = result == 2 ? 2 : 1;
     return 2;
 }

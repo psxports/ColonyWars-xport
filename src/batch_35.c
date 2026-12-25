@@ -18,25 +18,22 @@ static uint32 game_curve_checked_subtract(uint32 first, uint32 second, uint32 pc
     return first - second;
 }
 
-static uint32 game_curve_component(uint32 points, const VECTOR *native, uint32 camera, uint32 axis, const uint32 weights[3])
+static uint32 game_curve_component(const VECTOR *points, const VECTOR *camera_position, uint32 axis, const uint32 weights[3])
 {
-    uint32 origin = r_u32(camera + 8 + axis * 4);
+    const sint32 *origin_component[3] = {&camera_position->vx, &camera_position->vy, &camera_position->vz};
+    uint32 origin = (uint32)*origin_component[axis];
     uint32 first, second, third, fourth;
     uint32 pc = 0x800D0390 + axis * 0x54, value;
-    if (native)
-    {
-        memcpy(&first, (const uint8 *)&native[0] + axis * 4, 4);
-        memcpy(&second, (const uint8 *)&native[1] + axis * 4, 4);
-        memcpy(&third, (const uint8 *)&native[2] + axis * 4, 4);
-        memcpy(&fourth, (const uint8 *)&native[3] + axis * 4, 4);
-    }
-    else
-    {
-        first = r_u32(points + axis * 4);
-        second = r_u32(points + 16 + axis * 4);
-        third = r_u32(points + 32 + axis * 4);
-        fourth = r_u32(points + 48 + axis * 4);
-    }
+    const sint32 *coordinate[4][3] = {
+        {&points[0].vx, &points[0].vy, &points[0].vz},
+        {&points[1].vx, &points[1].vy, &points[1].vz},
+        {&points[2].vx, &points[2].vy, &points[2].vz},
+        {&points[3].vx, &points[3].vy, &points[3].vz}
+    };
+    first = (uint32)*coordinate[0][axis];
+    second = (uint32)*coordinate[1][axis];
+    third = (uint32)*coordinate[2][axis];
+    fourth = (uint32)*coordinate[3][axis];
     second = game_curve_checked_subtract(second, first, pc);
     third = game_curve_checked_subtract(third, first, pc + 4);
     fourth = game_curve_checked_subtract(fourth, first, pc + 8);
@@ -73,7 +70,7 @@ static void game_curve_line(uint32 x0, uint32 y0, uint32 x1, uint32 y1, uint32 c
     w_u32(0x80040690, game_curve_checked_add(packet, 20, advance_pc));
 }
 
-static void game_draw_curve_buffer(uint32 points, const VECTOR *native, uint32 camera)
+static void game_draw_curve_buffer(const VECTOR *points, const VECTOR *camera_position)
 {
     uint32 weights[3], coordinates[3], index, axis, pass, phase, color_address, color, depth;
     uint32 x0, y0, x1, y1;
@@ -84,7 +81,9 @@ static void game_draw_curve_buffer(uint32 points, const VECTOR *native, uint32 c
         weights[1] = r_u32(0x800F8150 + index * 4);
         weights[2] = r_u32(0x800F8190 + index * 4);
         for (axis = 0; axis < 3; ++axis)
-            coordinates[axis] = game_curve_component(points, native, camera, axis, weights);
+        {
+            coordinates[axis] = game_curve_component(points, camera_position, axis, weights);
+        }
         range_sum = 0;
         for (axis = 0; axis < 3; ++axis) {
             coordinates[axis] = (uint32)((sint32)coordinates[axis] >> 4);
@@ -94,18 +93,18 @@ static void game_draw_curve_buffer(uint32 points, const VECTOR *native, uint32 c
         point.vx = (sint16)coordinates[0]; point.vy = (sint16)coordinates[1]; point.vz = (sint16)coordinates[2];
         depth = (uint32)gte_project_full_depth(&point, &screen, &flags);
         w_u32(0x800F2AC8 + index * 4, (uint32)flags);
-        w_u32(0x800510F8 + index * 4, depth << 4);
-        w_u32(0x80033D50 + index * 4, (uint32)screen);
+        projection_workspace.depth[index] = depth << 4;
+        geometry_workspace.screen[index] = screen;
     }
     for (pass = 0; pass < 2; ++pass) {
         phase = r_u32(0x800EF550);
         for (index = 0; index < 15; ++index) {
-            x0 = (uint32)r_s16(0x80033D50 + index * 4);
-            y0 = (uint32)r_s16(0x80033D52 + index * 4);
-            x1 = (uint32)r_s16(0x80033D54 + index * 4);
-            y1 = (uint32)r_s16(0x80033D56 + index * 4);
+            x0 = (uint32)geometry_workspace.points[index].x;
+            y0 = (uint32)geometry_workspace.points[index].y;
+            x1 = (uint32)geometry_workspace.points[index + 1].x;
+            y1 = (uint32)geometry_workspace.points[index + 1].y;
             if ((r_u32(0x800F2AC8 + index * 4) >> 16) != 0) continue;
-            depth = r_u32(0x800510F8 + index * 4);
+            depth = projection_workspace.depth[index];
             depth = game_curve_checked_add(depth, (uint32)-16, pass == 0 ? 0x800D0580 : 0x800D0704);
             if ((sint32)depth <= 0) continue;
             color_address = game_curve_checked_add(0x8011A128 + pass * 64, phase << 2, pass == 0 ? 0x800D0590 : 0x800D0714);
@@ -127,15 +126,15 @@ static void game_draw_curve_buffer(uint32 points, const VECTOR *native, uint32 c
     }
 }
 
-void game_draw_weighted_curve(uint32 points, uint32 camera)
+void game_draw_weighted_curve(const VECTOR *points, const VECTOR *camera_position)
 {
     FUNCTION_MARKER(0x800D02FC, "GAME.OVL");
-    game_draw_curve_buffer(points, NULL, camera);
+    game_draw_curve_buffer(points, camera_position);
 }
 
 void game_draw_tractor_curve_native(const VECTOR *points, uint32 camera)
 {
-    game_draw_curve_buffer(0, points, camera);
+    game_draw_curve_buffer(points, (const VECTOR *)psx_addr(camera + 8u, 12u));
 }
 
 uint32 game_finish_object_action(uint32 object)
@@ -207,7 +206,7 @@ void game_remove_object_and_resources(uint32 object)
             slot = (uint32)r_s16(object + 0x24E);
             w_u16(0x80059E90 + slot * 44, 1);
         }
-        if (r_u32(0x800F18AC) == 0 && (r_u32(object + 0x114) & 0x10)) {
+        if (training.active == 0 && (r_u32(object + 0x114) & 0x10)) {
             value = r_u32(object);
             slot = (uint32)r_s16(object + 0x24E);
             format = r_u32(value == 3 ? 0x800F246C : 0x800F2470);
@@ -460,11 +459,11 @@ uint32 game_initialize_object_control_alternate(uint32 object)
 static void game_attach_initial_random_light(uint32 object, uint32 type, uint32 color)
 {
     uint32 seed, mixed, intensity, parameter;
-    seed = r_u32(0x800EF50C);
+    seed = random_streams.scene_seed;
     mixed = (uint32)((sint32)seed >> 1) ^ (seed << 3);
     intensity = (mixed & 15) | 32;
     seed = (uint32)((sint32)mixed >> 1) ^ (mixed << 3);
-    w_u32(0x800EF50C, seed);
+    random_streams.scene_seed = (uint32)(seed);
     parameter = seed & 31;
     game_attach_object_light(object, type, color, intensity, parameter);
 }
@@ -632,11 +631,11 @@ uint32 game_initialize_object_variant_5144(uint32 object)
     FUNCTION_MARKER(0x800D5144, "GAME.OVL");
     game_initialize_object_control_alternate(object);
     flags = r_u32(object + 0x114);
-    seed = r_u32(0x800EF50C);
+    seed = random_streams.scene_seed;
     mixed = (uint32)((sint32)seed >> 1) ^ (seed << 3);
     w_u32(object + 0x114, flags | 0x200000);
     seed = (uint32)((sint32)mixed >> 1) ^ (mixed << 3);
-    w_u32(0x800EF50C, seed);
+    random_streams.scene_seed = (uint32)(seed);
     game_attach_object_light(object, 10, 0xBBBBBB, (mixed & 15) | 32, seed & 31);
     w_u32(object + 0x3C, 0x800A5E84);
     return 0x800A5E84;
@@ -727,14 +726,14 @@ static void game_initialize_carrier_bay_center(uint32 object, uint32 record)
 
 static void game_initialize_carrier_bay_geometry_body(uint32 object, uint32 configuration, const uint32 *native_configuration, int native_input)
 {
-    uint32 metadata, type, scale, radius, count, first_parameter, second_parameter, model, vertices;
+    uint32 type, scale, radius, count, first_parameter, second_parameter, model, vertices;
     uint32 record, index, corner, axis, vertex, coordinate, far_distance, center, product, left, right;
     uint32 normal_components[3];
     VECTOR first, second, normal;
     type = r_u32(object + 0x74);
-    metadata = r_u32(0x80046178) + type * 132;
     scale = r_u32(object + 0x84);
-    radius = r_u32(metadata + 108);
+    XASSERT(type < MODEL_CAPACITY);
+    radius = model_table.records[type].radius;
     if ((sint32)scale > 0) radius <<= scale & 31;
     else {
         if ((sint32)scale < 0) scale = 0 - scale;
@@ -821,7 +820,8 @@ void game_add_attack_run(uint32 object, uint32 first_vertex, uint32 last_vertex,
     uint32 type, model, vertices, vertex_count, index, offset, scale, first, last, pointer, coordinate, axis;
     FUNCTION_MARKER(0x800D7FB4, "GAME.OVL");
     type = r_u32(object + 0x74);
-    model = r_u32(r_u32(0x80046178) + type * 132);
+    XASSERT(type < MODEL_CAPACITY);
+    model = model_table.records[type].mesh;
     vertices = r_u32(model); vertex_count = r_u32(model + 4);
     if ((sint32)first_vertex < 0 || (sint32)vertex_count < (sint32)(first_vertex + 1))
         diagnostic_report(r_u32(object + 4), 0x80076398, 0);
@@ -890,7 +890,7 @@ uint32 game_create_linked_object_part(uint32 parent, uint32 previous, uint32 ind
     value = r_u32(parent + 0x114); w_u32(part + 0x114, value | 0x2480);
     value = r_u32(parent + 0x238); w_u32(part + 0x238, value);
     value = r_u32(parent + 0x234);
-    w_u32(part + 0x1E4, 0x800EEC5C); w_u32(part + 0x234, value);
+    w_u32(part + 0x1E4, DAMAGE_SMALL_SHIP); w_u32(part + 0x234, value);
     game_attach_linked_part_effect(previous, part, index);
     w_u32(part + 0x160, previous); w_u32(previous + 0x168, part);
     type = r_u32(part);
@@ -940,11 +940,11 @@ void game_initialize_object_variant_5c3c(uint32 object)
     game_initialize_object_state_204(object);
     w_u32(object + 0x6C, 0x800F03A4);
     game_configure_object_subsystems(object, 0x800EFC04);
-    seed = r_u32(0x800EF50C);
+    seed = random_streams.scene_seed;
     w_u32(object + 0x60, 0x800EC484);
     mixed = (uint32)((sint32)seed >> 1) ^ (seed << 3);
     seed = (uint32)((sint32)mixed >> 1) ^ (mixed << 3);
-    w_u32(0x800EF50C, seed);
+    random_streams.scene_seed = (uint32)(seed);
     game_attach_object_light(object, 5, 0xFFFFFF, (mixed & 15) | 32, seed & 31);
     for (run = 0; run < 10; ++run)
         game_add_attack_run(object, runs[run][0], runs[run][1], run + 1);
@@ -1278,11 +1278,11 @@ void game_initialize_object_variant_8210(uint32 object)
     w_u32(object + 0x6C, 0x800F03A4);
     game_configure_object_subsystems(object, 0x800F02DC);
     game_initialize_carrier_bay_geometry_native(object, configuration);
-    seed = r_u32(0x800EF50C);
+    seed = random_streams.scene_seed;
     w_u32(object + 0x60, 0x800EC484);
     mixed = (uint32)((sint32)seed >> 1) ^ (seed << 3);
     seed = (uint32)((sint32)mixed >> 1) ^ (mixed << 3);
-    w_u32(0x800EF50C, seed);
+    random_streams.scene_seed = (uint32)(seed);
     game_attach_object_light(object, 5, 0x025E22, (mixed & 15) | 32, seed & 31);
     for (run = 0; run < 10; ++run)
         game_add_attack_run(object, runs[run][0], runs[run][1], run + 1);
@@ -1351,7 +1351,7 @@ void game_update_attached_model_object(uint32 object)
     w_u32(object + 0x20, value);
 }
 
-void game_handle_attached_model_hit_native(uint32 object, VECTOR *position, VECTOR *vector, uint32 other, uint32 projectile, uint32 kind, uint32 profile)
+void game_handle_attached_model_hit_native(uint32 object, VECTOR *position, VECTOR *vector, uint32 other, EFFECT *projectile, uint32 kind, DAMAGE_SOURCE damage_source)
 {
     uint32 type, parent, value;
     FUNCTION_MARKER(0x800D8BE4, "GAME.OVL");
@@ -1360,7 +1360,7 @@ void game_handle_attached_model_hit_native(uint32 object, VECTOR *position, VECT
     if (r_u32(parent) == 0) return;
     value = r_u32(object + 0x1A8); w_u32(parent + 0x1A8, value);
     value = r_u16(object + 0x1AC); w_u16(parent + 0x1AC, value);
-    game_handle_ship_hit_native(parent, position, vector, other, projectile, kind, profile);
+    game_handle_ship_hit_native(parent, position, vector, other, projectile, kind, damage_source);
 }
 
 void game_initialize_object_variant_8944(uint32 object)
@@ -1373,14 +1373,14 @@ void game_initialize_object_variant_8944(uint32 object)
     for (run = 0; run < 10; ++run)
         game_add_attack_run(object, runs[run][0], runs[run][1], run + 1);
     x = r_u32(object + 8); y = r_u32(object + 12);
-    model = r_u32(0x800EDDD0); z = r_u32(object + 16);
+    model = model_indices.lcomms; z = r_u32(object + 16);
     child = game_create_object(model + 3, x, y, z, 6);
     w_u32(child + 0x40, 0x800D8B64); w_u32(child + 0x44, 0x800D8BE4);
     w_u32(child, 6); w_u32(child + 0x3C, 0x8002D2BC);
     w_u32(child + 0x170, object);
     generation = r_u16(object + 0x24A); w_u16(child + 0x174, generation);
     scale = r_u32(object + 0x84);
-    w_u32(child + 0x58, 0x8002493C); w_u32(child + 0x1E4, 0x800EEC5C);
+    w_u32(child + 0x58, 0x8002493C); w_u32(child + 0x1E4, DAMAGE_SMALL_SHIP);
     w_u32(child + 0x114, 0); w_u32(child + 0x214, 0); w_u32(child + 0xA8, 0);
     w_u32(child + 0x84, scale);
     first_shift = r_u32(child + 0x84); second_shift = r_u32(child + 0x84);
@@ -1635,11 +1635,11 @@ void game_update_target_collision_avoidance(uint32 object)
     if ((r_u32(target + 0x114) & 0x10) != 0) goto clear_avoidance;
     game_evaluate_target_occlusion(object, target, 0);
     value = r_u16(object + 0x24A);
-    if (((r_u32(0x800311B8) + value) & 3) != 0) goto check_distance;
-    value = r_u32(0x80033D18);
+    if (((frame_number + value) & 3) != 0) goto check_distance;
+    value = target_geometry.base_yaw;
     if ((sint32)value < 0) value = 0 - value;
     if ((sint32)value >= 1024) goto check_distance;
-    value = r_u32(0x80033D20);
+    value = target_geometry.base_pitch;
     if ((sint32)value < 0) value = 0 - value;
     if ((sint32)value >= 1024) goto check_distance;
     first = r_u32(object + 0xFC); second = r_u32(target + 0xFC); vx = first - second;
@@ -1658,7 +1658,7 @@ void game_update_target_collision_avoidance(uint32 object)
     result = time * (denominator * time + (dot << 1)) + x * x + y * y + z * z + 0xFA0A1F00;
     if ((sint32)result < 0) active = 1;
 check_distance:
-    if (r_s32(0x80046174) < 5000) active = 1;
+    if ((sint32)target_geometry.distance < 5000) active = 1;
     if (active != 0) {
         w_u8(r_u32(object + 0x200), 14);
         return;
@@ -1714,7 +1714,7 @@ uint32 game_copy_attack_run_to_control(uint32 owner, uint32 object, uint32 run)
     }
     source = r_u32(owner + 0x204);
     value = r_u32(source + offset + 0xA8);
-    frame = r_u32(0x800311B8);
+    frame = frame_number;
     destination = r_u32(object + 0x200);
     w_u32(destination + 0x54, value);
     if ((frame & 1) == 0) return 0;
@@ -1746,7 +1746,7 @@ void game_release_linked_part_effects(uint32 object)
 }
 void game_attach_linked_part_effect(uint32 previous, uint32 part, uint32 index)
 {
-    uint32 slot, offset, vertices, model, table, first_vertex, axis, value, second, third, fourth, scale, x, y, z, next_x, next_y, next_z, field;
+    uint32 slot, offset, vertices, model, first_vertex, axis, value, second, third, fourth, scale, x, y, z, next_x, next_y, next_z, field;
     sint32 sum;
     static const uint32 fields[6] = {0x801094B8, 0x801094BC, 0x801094C0, 0x801094C8, 0x801094CC, 0x801094D0};
     FUNCTION_MARKER(0x800DE774, "GAME.OVL");
@@ -1759,8 +1759,8 @@ void game_attach_linked_part_effect(uint32 previous, uint32 part, uint32 index)
         return;
     }
     model = r_u32(previous + 0x74);
-    table = r_u32(0x80046178);
-    vertices = r_u32(r_u32(table + model * 132));
+    XASSERT(model < MODEL_CAPACITY);
+    vertices = r_u32(model_table.records[model].mesh);
     offset = slot * 52;
     w_u8(0x801094E8 + offset, 1);
     first_vertex = index == 0 ? 0x3C0 : 0x60;
@@ -1782,8 +1782,8 @@ void game_attach_linked_part_effect(uint32 previous, uint32 part, uint32 index)
     w_u32(0x801094C0 + offset, (uint32)(sum >> 2));
     if (index == 0) {
         model = r_u32(part + 0x74);
-        table = r_u32(0x80046178);
-        vertices = r_u32(r_u32(table + model * 132));
+        XASSERT(model < MODEL_CAPACITY);
+        vertices = r_u32(model_table.records[model].mesh);
     }
     for (axis = 0; axis < 3; ++axis) {
         value = (uint32)(sint32)r_s16(vertices + 0x40 + axis * 2);
@@ -1842,16 +1842,18 @@ static void game_aim_at_attack_run_point(uint32 object, uint32 target, uint32 fi
 }
 void game_update_large_target_attack(uint32 object)
 {
-    uint32 target, model, scale, table, metadata, radius, parent, state, mode, distance, old_distance, threshold, kind, value, yaw, pitch, x, y, z, px, py, pz, sum, quotient;
+    const MODEL_COLLISION *metadata;
+    uint32 target, model, scale, radius, parent, state, mode, distance, old_distance, threshold, kind, value, yaw, pitch, x, y, z, px, py, pz, sum, quotient;
     sint32 length, below, small;
     FUNCTION_MARKER(0x800DB588, "GAME.OVL");
     target = r_u32(object + 0x178);
     if (r_u32(target) == 0) goto reset_attack;
     model = r_u32(target + 0x74);
     scale = r_u32(target + 0x84);
-    table = r_u32(0x80046178);
-    metadata = r_u32(table + model * 132 + 4);
-    radius = r_u32(metadata + 0x10);
+    XASSERT(model < MODEL_CAPACITY);
+    metadata = model_table.records[model].collision;
+    XASSERT(metadata != NULL);
+    radius = metadata->radius;
     if ((sint32)scale > 0) radius <<= scale & 31;
     else radius = (uint32)((sint32)radius >> ((0 - scale) & 31));
     radius = (uint32)((sint32)(radius * 1448) >> 10);
@@ -1861,10 +1863,11 @@ void game_update_large_target_attack(uint32 object)
         px = r_u32(parent + 8); py = r_u32(parent + 12); pz = r_u32(parent + 16);
         length = vector_length_approx((sint32)(px - x), (sint32)(py - y), (sint32)(pz - z));
         model = r_u32(parent + 0x74);
-        table = r_u32(0x80046178);
         scale = r_u32(parent + 0x84);
-        metadata = r_u32(table + model * 132 + 4);
-        value = r_u32(metadata + 0x10);
+        XASSERT(model < MODEL_CAPACITY);
+        metadata = model_table.records[model].collision;
+        XASSERT(metadata != NULL);
+        value = metadata->radius;
         if ((sint32)scale > 0) value <<= scale & 31;
         else value = (uint32)((sint32)value >> ((0 - scale) & 31));
         if (length < (sint32)(radius + value)) {
@@ -1875,7 +1878,7 @@ void game_update_large_target_attack(uint32 object)
     game_evaluate_target_occlusion(object, target, 0);
     state = r_u32(object + 0x200);
     mode = r_u8(state);
-    old_distance = r_u32(0x80046174);
+    old_distance = target_geometry.distance;
     if (mode == 0) w_u8(state, 2);
     if ((sint32)radius < (sint32)old_distance) {
         state = r_u32(object + 0x200);
@@ -1888,12 +1891,12 @@ void game_update_large_target_attack(uint32 object)
     if (r_u8(r_u32(object + 0x200)) != 1) goto second_mode;
 first_point:
     game_aim_at_attack_run_point(object, target, 0x3C);
-    distance = r_u32(0x80046174);
+    distance = target_geometry.distance;
     if ((sint32)distance >= (sint32)old_distance) {
         w_u8(r_u32(object + 0x200), 2);
         goto second_mode;
     }
-    yaw = r_u32(0x80033D1C); pitch = r_u32(0x80033D30);
+    yaw = target_geometry.yaw; pitch = target_geometry.pitch;
     w_u16(object + 0x250, yaw); w_u16(object + 0x252, pitch);
     kind = r_u32(object + 4);
     value = r_u32(((sint32)distance <= 74999 ? 0x8005369C : 0x800536A0) + kind * 60);
@@ -1906,7 +1909,7 @@ first_point:
     if ((sint32)value < 128) {
         value = (uint32)(sint32)r_s16(object + 0x252);
         if ((sint32)value < 0) value = 0 - value;
-        if ((sint32)value < 128 && r_s32(0x80046174) < (sint32)threshold) {
+        if ((sint32)value < 128 && (sint32)target_geometry.distance < (sint32)threshold) {
             w_u32(object + 0x28, 32);
             if (random_between(1, 3) != 1) game_update_target_weapons(object);
         }
@@ -1916,7 +1919,7 @@ first_point:
     if ((sint32)threshold > 40000) threshold = 40000;
     small = r_s32(target + 0x84) < 4;
     if (!small) threshold += 40000;
-    distance = r_u32(0x80046174);
+    distance = target_geometry.distance;
     below = (sint32)distance < (sint32)threshold;
     if (!below) {
         value = r_u32(r_u32(object + 0x200) + 0x9C);
@@ -1928,13 +1931,13 @@ first_point:
     } else w_u8(r_u32(object + 0x200), 2);
 save_first_distance:
     state = r_u32(object + 0x200);
-    distance = r_u32(0x80046174);
+    distance = target_geometry.distance;
     w_u32(state + 0x9C, distance);
 second_mode:
     state = r_u32(object + 0x200);
     if (r_u8(state) != 3) goto retreat_mode;
     game_aim_at_attack_run_point(object, target, 0x4C);
-    yaw = r_u32(0x80033D1C); distance = r_u32(0x80046174); pitch = r_u32(0x80033D30);
+    yaw = target_geometry.yaw; distance = target_geometry.distance; pitch = target_geometry.pitch;
     w_u16(object + 0x250, yaw); w_u16(object + 0x252, pitch);
     kind = r_u32(object + 4);
     value = r_u32(((sint32)distance <= 74999 ? 0x8005369C : 0x800536A0) + kind * 60);
@@ -1946,7 +1949,7 @@ second_mode:
     if ((sint32)value < 128) {
         value = (uint32)(sint32)r_s16(object + 0x252);
         if ((sint32)value < 0) value = 0 - value;
-        if ((sint32)value < 128 && r_s32(0x80046174) < (sint32)threshold) {
+        if ((sint32)value < 128 && (sint32)target_geometry.distance < (sint32)threshold) {
             w_u32(object + 0x28, 32);
             if (random_between(1, 3) != 1) game_update_target_weapons(object);
         }
@@ -1954,7 +1957,7 @@ second_mode:
     scale = r_u32(target + 0x84);
     threshold = (sint32)scale > 0 ? 5000u << (scale & 31) : (uint32)((sint32)5000 >> ((0 - scale) & 31));
     if ((sint32)threshold > 40000) threshold = 40000;
-    distance = r_u32(0x80046174);
+    distance = target_geometry.distance;
     threshold += 10000;
     if ((sint32)distance >= (sint32)threshold) {
         value = r_u32(r_u32(object + 0x200) + 0x9C);
@@ -1963,19 +1966,19 @@ second_mode:
     w_u8(r_u32(object + 0x200), 2);
 save_second_distance:
     state = r_u32(object + 0x200);
-    distance = r_u32(0x80046174);
+    distance = target_geometry.distance;
     w_u32(state + 0x9C, distance);
 retreat_mode:
     if (r_u8(r_u32(object + 0x200)) == 2) {
         game_evaluate_target_occlusion(object, target, 0);
-        yaw = r_u32(0x80033D1C);
+        yaw = target_geometry.yaw;
         if ((sint32)yaw >= -959) w_u16(object + 0x250, 0 - yaw);
-        pitch = r_u32(0x80033D30); yaw = r_u32(0x80033D1C);
+        pitch = target_geometry.pitch; yaw = target_geometry.yaw;
         w_u16(object + 0x252, 0 - pitch);
         if (yaw == 0 && pitch == 0) w_u16(object + 0x252, 1024);
         kind = r_u32(object + 4);
         value = r_u32(0x800536A0 + kind * 60);
-        yaw = 0 - r_u32(0x80033D1C);
+        yaw = 0 - target_geometry.yaw;
         w_u32(object + 0xE8, value);
         if ((sint32)yaw >= 1921) w_u32(object + 0x28, 48);
     }
@@ -1990,7 +1993,7 @@ retreat_mode:
     game_update_object_movement(object);
     if (r_u32(target) == 0) goto reset_attack;
     value = r_u16(object + 0x24A);
-    sum = r_u32(0x800311B8) + value;
+    sum = frame_number + value;
     quotient = (uint32)(((uint64)sum * 0x88888889) >> 32) >> 5;
     if (quotient * 60 != sum - 3) return;
 reset_attack:
@@ -2052,22 +2055,22 @@ world_points:
         delta[0] = (uint32)points[3].vx - (uint32)points[0].vx;
         delta[1] = (uint32)points[3].vy - (uint32)points[0].vy;
         delta[2] = (uint32)points[3].vz - (uint32)points[0].vz;
-        phase = r_u32(0x800311B8) << 6;
+        phase = frame_number << 6;
         product = amplitude * (uint32)rsin((sint32)phase);
         points[1].vx = (sint32)((uint32)points[0].vx + (uint32)((sint32)(delta[0] * 20) >> 6) + (uint32)((sint32)product >> 14));
-        phase = r_u32(0x800311B8) << 7;
+        phase = frame_number << 7;
         product = amplitude * (uint32)rcos((sint32)phase);
         points[1].vy = (sint32)((uint32)points[0].vy + (uint32)((sint32)(delta[1] * 20) >> 6) - (uint32)((sint32)product >> 14));
-        phase = (0 - r_u32(0x800311B8)) << 8;
+        phase = (0 - frame_number) << 8;
         product = amplitude * (uint32)rsin((sint32)phase);
         points[1].vz = (sint32)((uint32)points[0].vz + (uint32)((sint32)(delta[2] * 20) >> 6) + (uint32)((sint32)product >> 14));
-        phase = r_u32(0x800311B8) << 8;
+        phase = frame_number << 8;
         product = amplitude * (uint32)rsin((sint32)phase);
         points[2].vx = (sint32)((uint32)points[0].vx + (uint32)((sint32)(delta[0] * 40) >> 6) - (uint32)((sint32)product >> 14));
-        phase = r_u32(0x800311B8) << 7;
+        phase = frame_number << 7;
         product = amplitude * (uint32)rcos((sint32)phase);
         points[2].vy = (sint32)((uint32)points[0].vy + (uint32)((sint32)(delta[1] * 40) >> 6) + (uint32)((sint32)product >> 14));
-        phase = (0 - r_u32(0x800311B8)) << 6;
+        phase = (0 - frame_number) << 6;
         product = amplitude * (uint32)rsin((sint32)phase);
         points[2].vz = (sint32)((uint32)points[0].vz + (uint32)((sint32)(delta[2] * 40) >> 6) - (uint32)((sint32)product >> 14));
         game_draw_tractor_beam_native(points, 0);

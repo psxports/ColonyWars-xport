@@ -12,7 +12,7 @@ void front_update_diagnostic_overlay(void)
     uint32 source, destination;
     FUNCTION_MARKER(0x800AA298, "FRONT.OVL");
     state = r_s16(0x8010D82Eu);
-    w_u32(0x800FB870u, 0x154u);
+    front_font.bank = 0x154u;
     switch (state) {
     case 0:
         first = r_u8(0x8010D856u);
@@ -200,14 +200,20 @@ void front_update_diagnostic_overlay(void)
 void front_initialize_diagnostic_overlay(void)
 {
     PSX_RECT rectangle;
-    uint32 table, panel, depth, source, destination, offset, words[4];
+    uint32 table, depth, source, destination, offset, words[4], text, text_length;
+    FRONT_TEXT_PANEL *panel;
     uint32 stutter, timeouts, width, adjusted;
     uint16 dimension;
     sint32 half;
     FUNCTION_MARKER(0x800A9F64, "FRONT.OVL");
     table = r_u32(0x800FB0F4u);
-    panel = r_u32(0x800F312Cu);
-    front_push_text_line(panel, r_u32(table));
+    panel = front_text_panel;
+    text = r_u32(table);
+    text_length = 0u;
+    if (panel)
+        while (r_u8(text + text_length) != 0u)
+            ++text_length;
+    front_push_text_line(panel, panel ? (char *)psx_addr(text, (size_t)text_length + 1u) : NULL);
     rectangle.x = 0;
     rectangle.y = 0;
     rectangle.w = 640;
@@ -245,14 +251,14 @@ void front_initialize_diagnostic_overlay(void)
     stutter = r_u32(0x80113228u);
     timeouts = r_u32(0x80113220u);
     w_u8(0x800FB890u, 0u);
-    w_u32(0x800FB870u, 0x154u);
+    front_font.bank = 0x154u;
     sprintf((char *)psx_addr(0x8010D86Eu, 41u), "stutter %d timeouts %d",
         (sint32)stutter, (sint32)timeouts);
     width = front_text_width(0x8010D86Eu);
     adjusted = 640u - (uint32)(sint32)(sint16)width;
     adjusted += adjusted >> 31;
     w_u16(0x8010D846u, adjusted >> 1);
-    dimension = r_u16(0x800500BAu);
+    dimension = (uint16)texture_atlas[340].height;
     w_u16(0x8010D83Au, 640u);
     w_u16(0x8010D83Cu, 2u);
     w_u16(0x8010D85Au, width);
@@ -281,119 +287,12 @@ void front_initialize_diagnostic_overlay(void)
 void front_request_mode_seven(void)
 {
     FUNCTION_MARKER(0x800A9F14, "FRONT.OVL");
-    w_u32(0x800F3148u, 7u);
-    w_u16(0x8001192Cu, 0u);
-    w_u16(0x8001192Eu, 0u);
-    w_u32(0x800313C8u, 0u);
-    w_u32(0x8003113Cu, 0xFFFFFFFFu);
+    front_flow.result = (uint32)(7u);
+    mission_options.loading_model = 0u;
+    mission_options.loading_variant = 0u;
+    front_attract.cycle = (uint32)(0u);
+    demo_input.selection = 0xFFFFFFFFu;
     front_leave_menu();
-}
-
-void front_draw_scaled_text_native(const char *text, const PSX_RECT *rectangle, uint32 color, uint32 blend)
-{
-    sint32 measured;
-    sint32 depth;
-    sint32 page_x;
-    sint32 page_y;
-    sint32 product;
-    sint32 scaled;
-    uint32 advance = 0u;
-    uint32 character;
-    uint32 glyph;
-    uint32 atlas;
-    uint32 packet;
-    uint32 shift;
-    uint32 span;
-    uint32 u;
-    uint32 v;
-    uint32 first;
-    uint32 second;
-    uint32 right;
-    uint32 bottom;
-    uint32 height;
-    uint32 opcode;
-    uint16 page;
-    uint16 clut;
-    FUNCTION_MARKER(0x800A9BB0, "FRONT.OVL");
-    measured = (sint16)front_text_width_native(text);
-    character = (uint8)*text;
-    while (character != 0u) {
-        glyph = r_u32(0x8010D168u + (character << 2));
-        if ((sint32)glyph < 0) {
-            product = (sint32)rectangle->w * 4;
-            if (measured == 0)
-                abort();
-            advance += (uint32)(product / measured);
-        } else {
-            atlas = 0x8004EB70u + ((glyph + r_u32(0x800FB870u)) << 4);
-            depth = r_s16(atlas + 12u);
-            page_x = (r_s16(atlas) / 64) * 64;
-            shift = (2u - (uint32)depth) & 31u;
-            page_y = (r_s16(atlas + 2u) / 256) * 256;
-            page = GetTPage(depth, (sint16)blend, page_x, page_y);
-            packet = r_u32(0x801132B8u);
-            SetPolyFT4((POLY_FT4 *)psx_addr(packet, 40u));
-            w_u16(packet + 22u, page);
-            w_u16(packet + 8u, (uint16)rectangle->x + advance);
-            w_u16(packet + 10u, (uint16)rectangle->y);
-            w_u8(packet + 12u, ((uint32)r_s16(atlas) - (uint32)page_x) << shift);
-            w_u8(packet + 13u, r_u8(atlas + 2u) - (uint32)page_y);
-            span = ((uint32)r_s16(atlas + 8u) << shift) - 1u;
-            product = (sint32)rectangle->w * (sint32)(sint16)span;
-            if (measured == 0)
-                abort();
-            scaled = product / measured;
-            u = r_u8(packet + 12u);
-            height = r_u16(atlas + 10u);
-            first = r_u16(packet + 10u);
-            second = r_u16(packet + 8u);
-            w_u16(packet + 18u, first);
-            w_u16(packet + 24u, second);
-            second = r_u16(packet + 8u);
-            first = r_u16(packet + 10u);
-            w_u16(packet + 16u, second + (uint32)scaled);
-            bottom = (uint16)rectangle->h;
-            second = r_u8(packet + 12u);
-            v = r_u8(packet + 13u);
-            height -= 1u;
-            w_u8(packet + 28u, u);
-            w_u8(packet + 21u, v);
-            right = r_u16(packet + 16u);
-            w_u16(packet + 26u, first + bottom);
-            bottom = r_u16(packet + 26u);
-            w_u8(packet + 20u, second + span);
-            first = r_u8(packet + 13u);
-            second = r_u8(packet + 20u);
-            w_u8(packet + 29u, first + height);
-            w_u16(packet + 32u, right);
-            w_u16(packet + 34u, bottom);
-            w_u8(packet + 36u, second);
-            w_u8(packet + 37u, r_u8(packet + 29u));
-            clut = GetClut(r_s16(atlas + 4u), r_s16(atlas + 6u));
-            w_u16(packet + 14u, clut);
-            opcode = r_u8(packet + 7u);
-            w_u8(packet + 4u, color);
-            w_u8(packet + 5u, color >> 8);
-            w_u8(packet + 7u, opcode | 2u);
-            w_u8(packet + 6u, color >> 16);
-            AddPrim(psx_addr(r_u32(0x801132BCu) + 4u, 4u), psx_addr(packet, 40u));
-            product = (sint32)rectangle->w * r_s16(atlas + 14u);
-            if (measured == 0)
-                abort();
-            scaled = product / measured;
-            w_u32(0x801132B8u, packet + 40u);
-            advance += (uint32)scaled;
-        }
-        character = (uint8)*++text;
-    }
-}
-
-void front_draw_scaled_text(uint32 text, uint32 rectangle, uint32 color, uint32 blend)
-{
-    uint32 length = 0u;
-    while (r_u8(text + length) != 0u)
-        ++length;
-    front_draw_scaled_text_native((const char *)psx_addr(text, (size_t)length + 1u), (const PSX_RECT *)psx_addr(rectangle, 8u), color, blend);
 }
 
 void front_draw_gradient_rectangle(const PSX_RECT *rectangle, const uint8 *colors, uint32 blend, uint32 depth)
@@ -511,16 +410,16 @@ void front_commit_display_options(void)
     first = r_u32(0x800F6F9Cu);
     second = r_u32(0x800F6FACu);
     third = r_u32(0x800F6FB0u);
-    w_u16(0x800118F4u, first);
-    w_u16(0x800118F8u, second);
-    w_u16(0x800118F6u, third);
+    display_options.view_mode = (uint16)first;
+    display_options.messages = (uint16)second;
+    display_options.chapter_movies = (uint16)third;
 }
 
 uint32 front_confirm_display_options(void)
 {
     FUNCTION_MARKER(0x800A939C, "FRONT.OVL");
-    w_u16(0x800F3114u, 1u);
-    w_u16(0x800F3116u, 1u);
+    front_flow.navigation_enabled = (uint16)(1u);
+    front_flow.accept_enabled = (uint16)(1u);
     return 1u;
 }
 
@@ -543,9 +442,9 @@ uint32 front_request_intro(void)
 void front_request_mode_five(void)
 {
     FUNCTION_MARKER(0x800A9724, "FRONT.OVL");
-    w_u32(0x800F3148u, 5u);
-    w_u8(0x800FB748u, 1u);
-    w_u16(0x80011930u, 1u);
+    front_flow.result = (uint32)(5u);
+    front_campaign_map.complete_requested = (uint8)(1u);
+    mission_options.demo_from_menu = 1u;
     front_clear_menu_transition();
 }
 
@@ -553,11 +452,11 @@ void front_request_mode_six(void)
 {
     sint32 screen;
     FUNCTION_MARKER(0x800A9768, "FRONT.OVL");
-    w_u32(0x800F3148u, 6u);
-    screen = r_s16(0x8010D0DCu);
-    w_u32(0x800313C8u, 0u);
-    w_u16(0x80011930u, 1u);
-    w_u32(0x8003113Cu, (uint32)(screen - 31));
+    front_flow.result = (uint32)(6u);
+    screen = (sint16)front_flow.selected_action;
+    front_attract.cycle = (uint32)(0u);
+    mission_options.demo_from_menu = 1u;
+    demo_input.selection = (uint32)(screen - 31);
     front_leave_menu();
 }
 
@@ -576,7 +475,7 @@ void front_update_display_options_menu(void)
     uint32 expected;
     uint32 texture;
     FUNCTION_MARKER(0x800A8BF4, "FRONT.OVL");
-    option = r_s16(0x8010D0DCu) - 31;
+    option = (sint16)front_flow.selected_action - 31;
     rectangle.w = 100;
     rectangle.h = 0;
     for (row = 0u; row < 3u; ++row) {
@@ -585,24 +484,24 @@ void front_update_display_options_menu(void)
         if (option == (sint32)row) {
             color = 0x808080u;
             if (row == 0u) {
-                if ((r_u32(0x80053684u) & 0x8000u) != 0u) {
+                if ((frame_buttons.pressed & 0x8000u) != 0u) {
                     value = r_u32(setting);
                     if ((sint32)value > 0)
                         w_u32(setting, value - 1u);
                 }
-                if ((r_u32(0x80053684u) & 0x2000u) != 0u) {
+                if ((frame_buttons.pressed & 0x2000u) != 0u) {
                     value = r_u32(setting);
                     if ((sint32)value < 2)
                         w_u32(setting, value + 1u);
                 }
             } else {
-                if ((r_u32(0x8004616Cu) & 0x8000u) != 0u)
+                if ((frame_buttons.held & 0x8000u) != 0u)
                     w_u32(setting, 1u);
-                if ((r_u32(0x8004616Cu) & 0x2000u) != 0u)
+                if ((frame_buttons.held & 0x2000u) != 0u)
                     w_u32(setting, 0u);
             }
         }
-        w_u32(0x800FB870u, 0x154u);
+        front_font.bank = 0x154u;
         rectangle.x = 40;
         rectangle.y = (sint16)(100u + row * 50u);
         front_draw_colored_text(r_u32(r_u32(0x800F6F98u) + row * 4u), 40u, (uint32)(sint32)rectangle.y, color);
@@ -610,7 +509,7 @@ void front_update_display_options_menu(void)
         for (choice = 0u; choice < choices; ++choice) {
             text_x = r_u32((row == 0u ? 0x800F6FA0u : 0x800F6FB4u) + choice * 4u);
             if (choice == 0u) {
-                w_u32(0x800FB870u, 0xFDu);
+                front_font.bank = 0xFDu;
                 rectangle.y = (sint16)((uint16)rectangle.y + 15u);
             } else {
                 rectangle.x = (sint16)(40u + choice * 125u);
@@ -643,14 +542,14 @@ void front_snapshot_sound_options(void)
     uint32 voice;
     uint32 output;
     FUNCTION_MARKER(0x800A8860, "FRONT.OVL");
-    music = (uint32)r_s16(0x800118FAu);
-    effects = (uint32)r_s16(0x800118FCu);
-    voice = (uint32)r_s16(0x800118FEu);
-    output = (uint32)r_s16(0x80011900u);
-    w_u32(0x800F2D5Cu, music);
-    w_u32(0x800F2D60u, effects);
-    w_u32(0x800F2D64u, voice);
-    w_u32(0x800F2D68u, output);
+    music = (uint32)(sint16)audio_settings.music;
+    effects = (uint32)(sint16)audio_settings.effects;
+    voice = (uint32)(sint16)audio_settings.voice;
+    output = (uint32)(sint16)audio_settings.output;
+    front_sound_options.saved[0] = (uint32)(music);
+    front_sound_options.saved[1] = (uint32)(effects);
+    front_sound_options.saved[2] = (uint32)(voice);
+    front_sound_options.saved[3] = (uint32)(output);
 }
 
 void front_restore_sound_options(void)
@@ -665,31 +564,31 @@ void front_restore_sound_options(void)
     sint32 reserved;
     FUNCTION_MARKER(0x800A88A8, "FRONT.OVL");
     stream_cancel_current();
-    music = r_u32(0x800F2D5Cu);
-    effects = r_u32(0x800F2D60u);
-    voice = r_u32(0x800F2D64u);
-    current = (uint32)r_s16(0x80011900u);
-    output = r_u32(0x800F2D68u);
-    w_u16(0x800118FAu, music);
-    w_u16(0x800118FCu, effects);
-    w_u16(0x800118FEu, voice);
+    music = front_sound_options.saved[0];
+    effects = front_sound_options.saved[1];
+    voice = front_sound_options.saved[2];
+    current = (uint32)(sint16)audio_settings.output;
+    output = front_sound_options.saved[3];
+    audio_settings.music = (uint16)(music);
+    audio_settings.effects = (uint16)(effects);
+    audio_settings.voice = (uint16)(voice);
     if (current == output)
         return;
-    sound_stop_voice(r_u32(0x800F3130u));
+    sound_stop_voice(sound_frontend.voice[0]);
     sound_tick();
-    sound_stop_voice(r_u32(0x800F3134u));
+    sound_stop_voice(sound_frontend.voice[1]);
     sound_tick();
-    output = r_u32(0x800F2D68u);
-    w_u16(0x80011900u, output);
+    output = front_sound_options.saved[3];
+    audio_settings.output = (uint16)(output);
     sound_select_mode(output & 255u);
-    sample = r_u32(0x80042970u);
-    flags = r_u32(0x800313A0u);
+    sample = (uint32)sound_sample_handles[6];
+    flags = sound_control.default_flags;
     reserved = sound_reserve_voice((sint32)sample, 50u, 15, 15, 0x100u, flags);
-    sample = r_u32(0x80042970u);
-    flags = r_u32(0x800313A0u);
-    w_u32(0x800F3130u, (uint32)reserved);
+    sample = (uint32)sound_sample_handles[6];
+    flags = sound_control.default_flags;
+    sound_frontend.voice[0] = (uint32)((uint32)reserved);
     reserved = sound_reserve_voice((sint32)sample, 50u, 15, 15, 0x89u, flags);
-    w_u32(0x800F3134u, (uint32)reserved);
+    sound_frontend.voice[1] = (uint32)((uint32)reserved);
 }
 
 void front_initialize_display_options_menu(void)
@@ -708,14 +607,14 @@ void front_initialize_display_options_menu(void)
     FUNCTION_MARKER(0x800A89D0, "FRONT.OVL");
     front_configure_layer(0u, 0u, 0xA9u);
     front_configure_layer(1u, 1u, 0xA8u);
-    first = (uint32)r_s16(0x800118F4u);
-    second = (uint32)r_s16(0x800118F8u);
-    third = (uint32)r_s16(0x800118F6u);
-    mode = r_u32(0x800311C0u);
+    first = (uint32)(sint16)display_options.view_mode;
+    second = (uint32)(sint16)display_options.messages;
+    third = (uint32)(sint16)display_options.chapter_movies;
+    mode = video_standard;
     w_u32(0x800F6F98u, 0x800F28F8u);
     labels = r_u32(0x800F6F98u);
     w_u32(0x800F6FDCu, 0u);
-    w_u32(0x800FB870u, 0xFDu);
+    front_font.bank = 0xFDu;
     w_u32(0x800F6F9Cu, first);
     w_u32(0x800F6FACu, second);
     w_u32(0x800F6FB0u, third);
@@ -727,7 +626,7 @@ void front_initialize_display_options_menu(void)
         w_u32(destinations[index], centers[index] - half_width);
     }
     labels = r_u32(0x800F6F98u);
-    w_u32(0x800FB870u, 0x53u);
+    front_font.bank = 0x53u;
     width = front_text_width(r_u32(labels + 0x2Cu));
     half_width = (uint32)((sint32)(width + (width >> 31)) >> 1);
     w_u32(0x800F6FC8u, 215u - half_width);
@@ -746,7 +645,7 @@ void front_draw_volume_bar(uint32 texture, const PSX_RECT *rectangle, uint32 col
     uint32 capacity;
     uint32 section;
     uint32 part;
-    uint32 atlas;
+    const ATLAS_ENTRY *atlas;
     uint32 packet;
     uint32 mode_packet;
     uint32 table;
@@ -769,15 +668,15 @@ void front_draw_volume_bar(uint32 texture, const PSX_RECT *rectangle, uint32 col
         filled += 2u;
     if ((sint32)filled >= (sint32)(total - 2u))
         filled = total;
-    atlas = 0x8004EB70u + (texture << 4);
-    depth = r_s16(atlas + 12u);
+    atlas = &texture_atlas[texture];
+    depth = atlas->depth;
     shift = (2u - (uint32)depth) & 31u;
-    left_width = (uint32)r_s16(atlas + 8u) << shift;
+    left_width = (uint32)atlas->width << shift;
     for (section = 0u; section < 3u; ++section) {
         if (section == 1u) {
             total -= left_width;
             filled -= left_width;
-            right_width = (uint32)r_s16(0x8004EB90u + (texture << 4) + 8u) << shift;
+            right_width = (uint32)texture_atlas[texture + 2].width << shift;
             middle_width = total - right_width;
         } else if (section == 2u) {
             filled -= middle_width;
@@ -786,18 +685,18 @@ void front_draw_volume_bar(uint32 texture, const PSX_RECT *rectangle, uint32 col
         for (part = 0u; part < 2u; ++part) {
             if (part == 0u ? (sint32)filled <= 0 : (sint32)filled >= (sint32)capacity)
                 continue;
-            atlas = 0x8004EB70u + (texture << 4) + section * 16u + part * 48u;
+            atlas = &texture_atlas[texture + section + part * 3u];
             packet = r_u32(0x801132B8u);
             if (section != 1u) {
                 SetSprt((SPRT *)psx_addr(packet, 20u));
                 w_u16(packet + 8u, x);
                 w_u16(packet + 10u, y);
                 offset = part == 0u || (section == 2u && (sint32)filled <= 0) ? 0u : filled;
-                w_u8(packet + 12u, ((r_u16(atlas) & 63u) << shift) + offset);
-                value = r_u16(atlas + 2u);
+                w_u8(packet + 12u, (((uint16)atlas->x & 63u) << shift) + offset);
+                value = (uint16)atlas->y;
                 if (part == 0u) {
                     w_u8(packet + 13u, value);
-                    span = (sint32)filled < (sint32)capacity ? filled : (uint32)r_s16(atlas + 8u) << shift;
+                    span = (sint32)filled < (sint32)capacity ? filled : (uint32)atlas->width << shift;
                     w_u16(packet + 16u, span);
                 } else if (section == 0u) {
                     w_u16(packet + 16u, capacity - filled);
@@ -807,9 +706,9 @@ void front_draw_volume_bar(uint32 texture, const PSX_RECT *rectangle, uint32 col
                     span = (sint32)filled > 0 ? capacity - filled : capacity;
                     w_u16(packet + 16u, span);
                 }
-                w_u16(packet + 18u, r_u16(atlas + 10u));
+                w_u16(packet + 18u, (uint16)atlas->height);
                 mode_packet = packet + 20u;
-                clut = GetClut(r_s16(atlas + 4u), r_s16(atlas + 6u));
+                clut = GetClut(atlas->clut_x, atlas->clut_y);
                 w_u16(packet + 14u, clut);
                 if (section != 2u || part == 0u)
                     value = (uint32)r_s16(packet + 16u);
@@ -820,7 +719,7 @@ void front_draw_volume_bar(uint32 texture, const PSX_RECT *rectangle, uint32 col
                 if (section != 2u || part == 0u)
                     x += value;
                 AddPrim(psx_addr(table, 4u), psx_addr(packet, 20u));
-                page = GetTPage(depth, 1, r_s16(atlas), r_s16(atlas + 2u));
+                page = GetTPage(depth, 1, atlas->x, atlas->y);
                 SetDrawMode((DR_MODE *)psx_addr(mode_packet, 12u), 0, 1, page, NULL);
                 table = r_u32(0x801132BCu);
                 AddPrim(psx_addr(table, 4u), psx_addr(mode_packet, 12u));
@@ -838,14 +737,14 @@ void front_draw_volume_bar(uint32 texture, const PSX_RECT *rectangle, uint32 col
                 w_u16(packet + 24u, first);
                 second = r_u16(packet + 10u);
                 w_u16(packet + 18u, y);
-                w_u16(packet + 26u, second + r_u16(atlas + 10u));
+                w_u16(packet + 26u, second + (uint16)atlas->height);
                 first = r_u16(packet + 16u);
                 second = r_u16(packet + 26u);
                 w_u16(packet + 32u, first);
                 w_u16(packet + 34u, second);
-                w_u8(packet + 12u, (r_u16(atlas) & 63u) << shift);
+                w_u8(packet + 12u, ((uint16)atlas->x & 63u) << shift);
                 value = r_u8(packet + 12u) + 1u;
-                first = r_u16(atlas + 2u);
+                first = (uint16)atlas->y;
                 w_u8(packet + 20u, value);
                 w_u8(packet + 13u, first);
                 if ((uint8)value == 0u)
@@ -855,14 +754,14 @@ void front_draw_volume_bar(uint32 texture, const PSX_RECT *rectangle, uint32 col
                 w_u8(packet + 21u, first);
                 first = r_u8(packet + 13u);
                 w_u8(packet + 28u, second);
-                w_u8(packet + 29u, first + r_u8(atlas + 10u));
+                w_u8(packet + 29u, first + (uint8)atlas->height);
                 first = r_u8(packet + 20u);
                 second = r_u8(packet + 29u);
                 w_u8(packet + 36u, first);
                 w_u8(packet + 37u, second);
-                clut = GetClut(r_s16(atlas + 4u), r_s16(atlas + 6u));
+                clut = GetClut(atlas->clut_x, atlas->clut_y);
                 w_u16(packet + 14u, clut);
-                page = GetTPage(depth, 1, r_s16(atlas), r_s16(atlas + 2u));
+                page = GetTPage(depth, 1, atlas->x, atlas->y);
                 w_u16(packet + 22u, page);
                 first = (uint32)r_s16(packet + 16u);
                 second = (uint32)r_s16(packet + 8u);
@@ -882,8 +781,8 @@ void front_draw_left_frame(uint32 texture, const PSX_RECT *rectangle, uint32 col
 {
     uint32 packet;
     uint32 quad;
-    uint32 atlas;
-    uint32 right_atlas;
+    const ATLAS_ENTRY *atlas;
+    const ATLAS_ENTRY *right_atlas;
     uint32 x;
     uint32 y;
     uint32 width;
@@ -904,20 +803,20 @@ void front_draw_left_frame(uint32 texture, const PSX_RECT *rectangle, uint32 col
     SetSprt((SPRT *)psx_addr(packet, 20u));
     quad = packet + 20u;
     SetPolyFT4((POLY_FT4 *)psx_addr(quad, 40u));
-    atlas = 0x8004EB70u + (texture << 4);
+    atlas = &texture_atlas[texture];
     x = (uint32)(sint32)rectangle->x;
     y = (uint32)(sint32)rectangle->y;
     width = (uint32)(sint32)rectangle->w;
-    depth = r_s16(atlas + 12u);
+    depth = atlas->depth;
     shift = (2u - (uint32)depth) & 31u;
     w_u16(packet + 8u, x);
     w_u16(packet + 10u, y);
-    w_u8(packet + 12u, (r_u16(atlas) & 63u) << shift);
-    w_u8(packet + 13u, r_u16(atlas + 2u));
-    w_u16(packet + 16u, (uint32)r_s16(atlas + 8u) << shift);
-    w_u16(packet + 18u, r_u16(atlas + 10u));
-    right_atlas = atlas + 16u;
-    clut = GetClut(r_s16(atlas + 4u), r_s16(atlas + 6u));
+    w_u8(packet + 12u, ((uint16)atlas->x & 63u) << shift);
+    w_u8(packet + 13u, (uint16)atlas->y);
+    w_u16(packet + 16u, (uint32)atlas->width << shift);
+    w_u16(packet + 18u, (uint16)atlas->height);
+    right_atlas = atlas + 1;
+    clut = GetClut(atlas->clut_x, atlas->clut_y);
     first = r_u16(packet + 8u);
     second = r_u16(packet + 16u);
     w_u16(packet + 14u, clut);
@@ -929,14 +828,14 @@ void front_draw_left_frame(uint32 texture, const PSX_RECT *rectangle, uint32 col
     w_u16(quad + 16u, x + width);
     w_u16(quad + 18u, y);
     w_u16(quad + 24u, first);
-    w_u16(quad + 26u, second + r_u16(right_atlas + 10u));
+    w_u16(quad + 26u, second + (uint16)right_atlas->height);
     first = r_u16(quad + 16u);
     second = r_u16(quad + 26u);
     w_u16(quad + 32u, first);
     w_u16(quad + 34u, second);
-    w_u8(quad + 12u, (r_u16(right_atlas) & 63u) << shift);
+    w_u8(quad + 12u, ((uint16)right_atlas->x & 63u) << shift);
     value = r_u8(quad + 12u) + 1u;
-    first = r_u16(right_atlas + 2u);
+    first = (uint16)right_atlas->y;
     w_u8(quad + 20u, value);
     w_u8(quad + 13u, first);
     if ((uint8)value == 0u)
@@ -946,14 +845,14 @@ void front_draw_left_frame(uint32 texture, const PSX_RECT *rectangle, uint32 col
     w_u8(quad + 21u, first);
     first = r_u8(quad + 13u);
     w_u8(quad + 28u, second);
-    w_u8(quad + 29u, first + r_u8(right_atlas + 10u));
+    w_u8(quad + 29u, first + (uint8)right_atlas->height);
     first = r_u8(quad + 20u);
     second = r_u8(quad + 29u);
     w_u8(quad + 36u, first);
     w_u8(quad + 37u, second);
-    clut = GetClut(r_s16(right_atlas + 4u), r_s16(right_atlas + 6u));
+    clut = GetClut(right_atlas->clut_x, right_atlas->clut_y);
     w_u16(quad + 14u, clut);
-    page = GetTPage(depth, 1, r_s16(right_atlas), r_s16(right_atlas + 2u));
+    page = GetTPage(depth, 1, right_atlas->x, right_atlas->y);
     w_u16(quad + 22u, page);
     w_u8(packet + 4u, color);
     w_u8(packet + 5u, color >> 8);
@@ -964,8 +863,8 @@ void front_draw_left_frame(uint32 texture, const PSX_RECT *rectangle, uint32 col
     table = r_u32(0x801132BCu);
     w_u32(0x801132B8u, packet + 60u);
     AddPrim(psx_addr(table, 4u), psx_addr(packet, 20u));
-    atlas_x = r_s16(atlas);
-    atlas_y = r_s16(atlas + 2u);
+    atlas_x = atlas->x;
+    atlas_y = atlas->y;
     mode_packet = r_u32(0x801132B8u);
     page = GetTPage(depth, 1, atlas_x, atlas_y);
     SetDrawMode((DR_MODE *)psx_addr(mode_packet, 12u), 0, 1, page, NULL);
@@ -980,8 +879,8 @@ void front_draw_right_frame(uint32 texture, const PSX_RECT *rectangle, uint32 co
 {
     uint32 packet;
     uint32 quad;
-    uint32 atlas;
-    uint32 left_atlas;
+    const ATLAS_ENTRY *atlas;
+    const ATLAS_ENTRY *left_atlas;
     uint32 x;
     uint32 y;
     uint32 width;
@@ -1002,22 +901,22 @@ void front_draw_right_frame(uint32 texture, const PSX_RECT *rectangle, uint32 co
     SetSprt((SPRT *)psx_addr(packet, 20u));
     quad = packet + 20u;
     SetPolyFT4((POLY_FT4 *)psx_addr(quad, 40u));
-    atlas = 0x8004EB90u + (texture << 4);
-    depth = r_s16(atlas + 12u);
-    first = r_u16(atlas);
+    atlas = &texture_atlas[texture + 2];
+    depth = atlas->depth;
+    first = (uint16)atlas->x;
     x = (uint32)(sint32)rectangle->x;
     y = (uint32)(sint32)rectangle->y;
     width = (uint32)(sint32)rectangle->w;
     shift = (2u - (uint32)depth) & 31u;
     w_u8(packet + 12u, (first & 63u) << shift);
-    w_u8(packet + 13u, r_u16(atlas + 2u));
-    w_u16(packet + 16u, (uint32)r_s16(atlas + 8u) << shift);
-    w_u16(packet + 18u, r_u16(atlas + 10u));
-    value = (uint32)r_s16(atlas + 8u) << shift;
+    w_u8(packet + 13u, (uint16)atlas->y);
+    w_u16(packet + 16u, (uint32)atlas->width << shift);
+    w_u16(packet + 18u, (uint16)atlas->height);
+    value = (uint32)atlas->width << shift;
     w_u16(packet + 10u, y);
     w_u16(packet + 8u, x + width - value);
-    left_atlas = atlas - 16u;
-    clut = GetClut(r_s16(atlas + 4u), r_s16(atlas + 6u));
+    left_atlas = atlas - 1;
+    clut = GetClut(atlas->clut_x, atlas->clut_y);
     first = r_u16(packet + 8u);
     second = r_u16(packet + 10u);
     w_u16(quad + 8u, x);
@@ -1028,14 +927,14 @@ void front_draw_right_frame(uint32 texture, const PSX_RECT *rectangle, uint32 co
     w_u16(quad + 16u, first);
     w_u16(quad + 18u, second);
     w_u16(quad + 24u, third);
-    w_u16(quad + 26u, value + r_u16(left_atlas + 10u));
+    w_u16(quad + 26u, value + (uint16)left_atlas->height);
     first = r_u16(quad + 16u);
     second = r_u16(quad + 26u);
     w_u16(quad + 32u, first);
     w_u16(quad + 34u, second);
-    w_u8(quad + 12u, (r_u16(left_atlas) & 63u) << shift);
+    w_u8(quad + 12u, ((uint16)left_atlas->x & 63u) << shift);
     value = r_u8(quad + 12u) + 1u;
-    first = r_u16(left_atlas + 2u);
+    first = (uint16)left_atlas->y;
     w_u8(quad + 20u, value);
     w_u8(quad + 13u, first);
     if ((uint8)value == 0u)
@@ -1045,14 +944,14 @@ void front_draw_right_frame(uint32 texture, const PSX_RECT *rectangle, uint32 co
     w_u8(quad + 21u, first);
     first = r_u8(quad + 13u);
     w_u8(quad + 28u, second);
-    w_u8(quad + 29u, first + r_u8(left_atlas + 10u));
+    w_u8(quad + 29u, first + (uint8)left_atlas->height);
     first = r_u8(quad + 20u);
     second = r_u8(quad + 29u);
     w_u8(quad + 36u, first);
     w_u8(quad + 37u, second);
-    clut = GetClut(r_s16(left_atlas + 4u), r_s16(left_atlas + 6u));
+    clut = GetClut(left_atlas->clut_x, left_atlas->clut_y);
     w_u16(quad + 14u, clut);
-    page = GetTPage(depth, 1, r_s16(left_atlas), r_s16(left_atlas + 2u));
+    page = GetTPage(depth, 1, left_atlas->x, left_atlas->y);
     w_u16(quad + 22u, page);
     w_u8(packet + 4u, color);
     w_u8(packet + 5u, color >> 8);
@@ -1063,8 +962,8 @@ void front_draw_right_frame(uint32 texture, const PSX_RECT *rectangle, uint32 co
     table = r_u32(0x801132BCu);
     w_u32(0x801132B8u, packet + 60u);
     AddPrim(psx_addr(table, 4u), psx_addr(packet, 20u));
-    atlas_x = r_s16(atlas);
-    atlas_y = r_s16(atlas + 2u);
+    atlas_x = atlas->x;
+    atlas_y = atlas->y;
     mode_packet = r_u32(0x801132B8u);
     page = GetTPage(depth, 1, atlas_x, atlas_y);
     SetDrawMode((DR_MODE *)psx_addr(mode_packet, 12u), 0, 1, page, NULL);
@@ -1078,7 +977,7 @@ void front_draw_right_frame(uint32 texture, const PSX_RECT *rectangle, uint32 co
 void front_draw_middle_frame(uint32 texture, const PSX_RECT *rectangle, uint32 color)
 {
     uint32 packet;
-    uint32 atlas;
+    const ATLAS_ENTRY *atlas;
     uint32 x;
     uint32 y;
     uint32 width;
@@ -1093,11 +992,11 @@ void front_draw_middle_frame(uint32 texture, const PSX_RECT *rectangle, uint32 c
     FUNCTION_MARKER(0x800B14F8, "FRONT.OVL");
     packet = r_u32(0x801132B8u);
     SetPolyFT4((POLY_FT4 *)psx_addr(packet, 40u));
-    atlas = 0x8004EB80u + (texture << 4);
+    atlas = &texture_atlas[texture + 1];
     x = (uint32)(sint32)rectangle->x;
     y = (uint32)(sint32)rectangle->y;
     width = (uint32)(sint32)rectangle->w;
-    depth = r_s16(atlas + 12u);
+    depth = atlas->depth;
     w_u16(packet + 8u, x);
     first = r_u16(packet + 8u);
     w_u16(packet + 10u, y);
@@ -1105,15 +1004,15 @@ void front_draw_middle_frame(uint32 texture, const PSX_RECT *rectangle, uint32 c
     second = r_u16(packet + 10u);
     w_u16(packet + 18u, y);
     w_u16(packet + 24u, first);
-    w_u16(packet + 26u, second + r_u16(atlas + 10u));
+    w_u16(packet + 26u, second + (uint16)atlas->height);
     second = r_u16(packet + 26u);
     first = r_u16(packet + 16u);
     w_u16(packet + 34u, second);
     w_u16(packet + 32u, first);
     shift = (2u - (uint32)depth) & 31u;
-    w_u8(packet + 12u, (r_u16(atlas) & 63u) << shift);
+    w_u8(packet + 12u, ((uint16)atlas->x & 63u) << shift);
     value = r_u8(packet + 12u) + 1u;
-    first = r_u16(atlas + 2u);
+    first = (uint16)atlas->y;
     w_u8(packet + 20u, value);
     w_u8(packet + 13u, first);
     if ((uint8)value == 0u)
@@ -1123,14 +1022,14 @@ void front_draw_middle_frame(uint32 texture, const PSX_RECT *rectangle, uint32 c
     w_u8(packet + 21u, first);
     first = r_u8(packet + 13u);
     w_u8(packet + 28u, second);
-    w_u8(packet + 29u, first + r_u8(atlas + 10u));
+    w_u8(packet + 29u, first + (uint8)atlas->height);
     first = r_u8(packet + 20u);
     second = r_u8(packet + 29u);
     w_u8(packet + 36u, first);
     w_u8(packet + 37u, second);
-    clut = GetClut(r_s16(atlas + 4u), r_s16(atlas + 6u));
+    clut = GetClut(atlas->clut_x, atlas->clut_y);
     w_u16(packet + 14u, clut);
-    page = GetTPage(depth, 1, r_s16(atlas), r_s16(atlas + 2u));
+    page = GetTPage(depth, 1, atlas->x, atlas->y);
     w_u16(packet + 22u, page);
     w_u8(packet + 4u, color);
     w_u8(packet + 5u, color >> 8);
@@ -1269,27 +1168,24 @@ void front_initialize_briefing_view(void)
     w_u32(0x800BD40Cu, 0u);
     if (value == 0u) {
         if (r_u32(0x800BD424u) == 0u) {
-            if (r_s16(0x8005960Cu) == 0) {
-                w_u16(0x8005960Cu, 1u);
-                w_u16(0x8005960Eu, 1u);
+            if ((sint16)campaign_progress.checkpoint.chapter == 0) {
+                campaign_progress.checkpoint.chapter = (uint16)(1u);
+                campaign_progress.checkpoint.mission = (uint16)(1u);
             }
-            first = r_u16(0x8005960Cu);
-            second = r_u16(0x8005960Eu);
-            w_u16(0x800595F8u, first);
-            w_u16(0x800595FAu, second);
-            sprintf((char *)psx_addr(0x80010518u, 17u), "%d_%d.CW",
+            first = campaign_progress.checkpoint.chapter;
+            second = campaign_progress.checkpoint.mission;
+            campaign_progress.current.chapter = (uint16)(first);
+            campaign_progress.current.mission = (uint16)(second);
+            sprintf(campaign_progress.filename, "%d_%d.CW",
                 (sint32)(sint16)first, (sint32)(sint16)second);
         }
-        if (r_u32(0x800F313Cu) == 0u && r_s16(0x800118F6u) == 1) {
-            first = (uint32)(sint32)r_s16(0x800595F8u);
-            if ((sint32)first > 0 && r_s16(0x800595FAu) == 1)
+        if (front_flow.chapter_movie_done == 0u && (sint16)display_options.chapter_movies == 1) {
+            first = (uint32)(sint32)(sint16)campaign_progress.current.chapter;
+            if ((sint32)first > 0 && (sint16)campaign_progress.current.mission == 1)
                 front_play_numbered_movie((sint32)first);
-            w_u32(0x800F313Cu, 1u);
+            front_flow.chapter_movie_done = (uint32)(1u);
         }
-        length = 0u;
-        while (r_u8(0x80010518u + length) != 0u)
-            ++length;
-        strcpy(name, (const char *)psx_addr(0x80010518u, length + 1u));
+        strcpy(name, campaign_progress.filename);
         extension = strchr(name, '.');
         if (extension != NULL)
             *extension = 0;
@@ -1304,15 +1200,15 @@ void front_initialize_briefing_view(void)
             buffer = r_u32(0x800BD3FCu);
             w_u8(buffer + size + 1u, 0u);
             buffer = r_u32(0x800BD3FCu);
-            w_u32(0x800FB870u, 0xFDu);
+            front_font.bank = 0xFDu;
             total = front_wrap_briefing_text(buffer, 0x800BD3F8u);
             w_u32(0x800BD404u, 1u);
         } else {
             w_u32(0x800BD400u, 0u);
         }
-        first = (uint32)(sint32)r_s16(0x800595FAu);
-        second = (uint32)(sint32)r_s16(0x800595F8u);
-        w_u32(0x8003119Cu, 320u);
+        first = (uint32)(sint32)(sint16)campaign_progress.current.mission;
+        second = (uint32)(sint32)(sint16)campaign_progress.current.chapter;
+        video_view.width = (uint32)(320u);
         w_u32(0x800F6F98u, 8u);
         index = (first - 1u) * 3u + second * 18u;
         value = r_u8(0x800BE04Cu + index);
@@ -1329,35 +1225,34 @@ void front_initialize_briefing_view(void)
         while (r_u8(source + length) != 0u)
             ++length;
         front_prepare_control_model_bundle((const char *)psx_addr(source, length + 1u));
-        first = (uint32)(sint32)r_s16(0x800595FAu);
-        w_u16(0x8001192Cu, value);
-        second = (uint32)(sint32)r_s16(0x800595F8u);
+        first = (uint32)(sint32)(sint16)campaign_progress.current.mission;
+        mission_options.loading_model = (uint16)value;
+        second = (uint32)(sint32)(sint16)campaign_progress.current.chapter;
         index = (first - 1u) * 3u + second * 18u;
-        w_u16(0x8001192Eu, r_u8(0x800BE04Eu + index));
+        mission_options.loading_variant = r_u8(0x800BE04Eu + index);
         disc_wait_stream();
         front_create_control_viewer_objects();
-        base = r_u32(0x80046178u);
         w_u32(0x800F6FCCu, 320u);
         w_u32(0x800F6FD0u, 300u);
-        source = r_u32(base);
-        w_u32(0x800BC6E4u, 250u);
+        source = model_table.records[0].mesh;
+        front_projection_distance = 250u;
         value = mesh_import_primitives(source);
-        second = (uint32)(sint32)r_s16(0x800595F8u);
+        second = (uint32)(sint32)(sint16)campaign_progress.current.chapter;
         w_u32(0x800BC61Cu, value);
-        if ((sint32)second > 0 || r_s16(0x800595FAu) > 0) {
+        if ((sint32)second > 0 || (sint16)campaign_progress.current.mission > 0) {
             w_u32(0x800BD428u, 0u);
             disc_wait_stream();
             VSync(0);
-            second = (uint32)(sint32)r_s16(0x800595F8u);
-            first = (uint32)(sint32)r_s16(0x800595FAu);
+            second = (uint32)(sint32)(sint16)campaign_progress.current.chapter;
+            first = (uint32)(sint32)(sint16)campaign_progress.current.mission;
             index = r_u32(0x800BDE50u + second * 24u + first * 4u);
             base = r_u32(0x800F708Cu);
             record = base + index * 24u;
             first = r_u32(record + 20u);
             second = r_u32(record + 28u);
-            stream_request_segments(record + 16u, first, second, 0x800118FEu, 1, 0u, NULL);
-            second = (uint32)(sint32)r_s16(0x800595F8u);
-            first = (uint32)(sint32)r_s16(0x800595FAu);
+            stream_request_segments(record + 16u, first, second, &audio_settings.voice, 1, 0u, NULL);
+            second = (uint32)(sint32)(sint16)campaign_progress.current.chapter;
+            first = (uint32)(sint32)(sint16)campaign_progress.current.mission;
             index = r_u32(0x800BDE50u + second * 24u + first * 4u);
             base = r_u32(0x800F708Cu);
             record = base + index * 24u;
@@ -1371,25 +1266,25 @@ void front_initialize_briefing_view(void)
             }
         }
         if ((sint32)total > 0) {
-            second = (uint32)(sint32)r_s16(0x800595F8u);
-            first = (uint32)(sint32)r_s16(0x800595FAu);
+            second = (uint32)(sint32)(sint16)campaign_progress.current.chapter;
+            first = (uint32)(sint32)(sint16)campaign_progress.current.mission;
             index = r_u32(0x800BDE50u + second * 24u + first * 4u);
             base = r_u32(0x800F708Cu);
             record = base + index * 24u;
-            value = r_u32(0x800311C0u);
+            value = video_standard;
             divisor = r_s32(record + 28u);
             divisor /= value != 0u ? 6 : 5;
             if (divisor == 0)
                 abort();
             scaled = 0x01900000 / divisor;
-            second = (uint32)(sint32)r_s16(0x800595F8u);
+            second = (uint32)(sint32)(sint16)campaign_progress.current.chapter;
             w_u32(0x800BD418u, (uint32)scaled);
-            first = (uint32)(sint32)r_s16(0x800595FAu);
+            first = (uint32)(sint32)(sint16)campaign_progress.current.mission;
             index = r_u32(0x800BDE50u + second * 24u + first * 4u);
             base = r_u32(0x800F708Cu);
             record = base + index * 24u;
             value = r_u32(record + 28u);
-            first = r_u32(0x800311C0u);
+            first = video_standard;
             divisor = (sint32)(value - 600u);
             divisor /= first != 0u ? 6 : 5;
             numerator = (sint32)((uint32)divisor << 8);
@@ -1405,28 +1300,28 @@ void front_initialize_briefing_view(void)
     } else {
         w_u32(0x800BD3F8u, 0u);
     }
-    if (r_s16(0x800595F8u) > 0 || r_s16(0x800595FAu) > 0) {
+    if ((sint16)campaign_progress.current.chapter > 0 || (sint16)campaign_progress.current.mission > 0) {
         VSync(0);
-        second = (uint32)(sint32)r_s16(0x800595F8u);
-        first = (uint32)(sint32)r_s16(0x800595FAu);
+        second = (uint32)(sint32)(sint16)campaign_progress.current.chapter;
+        first = (uint32)(sint32)(sint16)campaign_progress.current.mission;
         index = r_u32(0x800BDE50u + second * 24u + first * 4u);
         base = r_u32(0x800F708Cu);
         record = base + index * 24u;
         first = r_u32(record + 20u);
         second = r_u32(record + 28u);
-        stream_request_segments(record + 16u, first, second, 0x800118FEu, 1, 0u, NULL);
+        stream_request_segments(record + 16u, first, second, &audio_settings.voice, 1, 0u, NULL);
     }
     w_u32(0x800BD41Cu, 0u);
     w_u32(0x800BD414u, 0u);
     value = heap_free_bytes();
     w_u32(0x80113208u, value);
     value = heap_coalesce_largest();
-    first = (uint32)(sint32)r_s16(0x800595F8u);
+    first = (uint32)(sint32)(sint16)campaign_progress.current.chapter;
     w_u32(0x800FB7F8u, value);
     if (first == 0u) {
         w_u8(0x80010210u, 0u);
     } else {
-        second = (uint32)(sint32)r_s16(0x800595FAu);
+        second = (uint32)(sint32)(sint16)campaign_progress.current.mission;
         source = r_u32(0x800F24B8u + first * 24u + second * 4u);
         length = 0u;
         while (r_u8(source + length) != 0u)
@@ -1495,18 +1390,19 @@ void front_draw_briefing_view(void)
     uint32 layout[6];
     sint16 points[4];
     uint32 scroll, row, limit, text, last, cursor, result, packet, table;
-    uint32 value, object, header, shift, next, link, captured_table;
+    uint32 value, object, shift, next, link, captured_table;
+    FRONT_MODEL_BOUNDS *bounds;
     uint32 first, second;
     FUNCTION_MARKER(0x800AD0C8, "FRONT.OVL");
     scroll = 0u;
-    if (r_u32(0x80040FE4u) == 6u || r_s16(0x800118FEu) == 0)
+    if (stream_control.state == 6u || (sint16)audio_settings.voice == 0)
         w_u32(0x800BD428u, 1u);
-    w_u32(0x800FB870u, 0xFDu);
+    front_font.bank = 0xFDu;
     value = r_u32(0x800BE1DCu);
-    first = (uint32)(sint32)r_s16(0x800595F8u);
+    first = (uint32)(sint32)(sint16)campaign_progress.current.chapter;
     w_u32(0x800BE1DCu, value + 1u);
     if (first != 0u) {
-        second = (uint32)(sint32)r_s16(0x800595FAu);
+        second = (uint32)(sint32)(sint16)campaign_progress.current.mission;
         text = r_u32(0x800F24B8u + first * 24u + second * 4u);
         front_draw_colored_text(text, 46u, 64u, 0x808080u);
     }
@@ -1603,10 +1499,10 @@ void front_draw_briefing_view(void)
         value = r_u32(0x800BD408u);
         w_u32(0x800BD408u, value - 2u);
     }
-    w_u32(0x8001024Cu, 320u);
-    w_u32(0x80010250u, 240u);
+    video_view.geom_x = (sint32)(320u);
+    video_view.geom_y = (sint32)(240u);
     SetGeomOffset(320, 240);
-    SetGeomScreen(r_s32(0x800BC6E4u));
+    SetGeomScreen((sint32)front_projection_distance);
     captured_table = r_u32(0x801132BCu);
     table = r_u32(0x801132BCu);
     object = r_u32(0x800F6F9Cu);
@@ -1625,17 +1521,17 @@ void front_draw_briefing_view(void)
     w_u32(0x80040690u, packet);
     w_u32(0x8004217Cu, link);
     matrix_set_identity(object + 0x11Cu);
-    header = r_u32(0x800BC6E0u);
+    bounds = &front_preview.bounds[0];
     object = r_u32(0x800F6F9Cu);
-    shift = 0u - (uint32)(sint32)r_s16(header + 4u);
+    shift = 0u - (uint32)(sint32)bounds->scale_shift;
     value = (uint32)(sint32)r_s16(object + 0x11Cu);
     w_u16(object + 0x11Cu, (uint32)((sint32)value >> (shift & 31u)));
     object = r_u32(0x800F6F9Cu);
-    shift = 0u - (uint32)(sint32)r_s16(header + 4u);
+    shift = 0u - (uint32)(sint32)bounds->scale_shift;
     value = (uint32)(sint32)r_s16(object + 0x124u);
     w_u16(object + 0x124u, (uint32)((sint32)value >> (shift & 31u)));
     object = r_u32(0x800F6F9Cu);
-    shift = 0u - (uint32)(sint32)r_s16(header + 4u);
+    shift = 0u - (uint32)(sint32)bounds->scale_shift;
     value = (uint32)(sint32)r_s16(object + 0x12Cu);
     w_u16(object + 0x12Cu, (uint32)((sint32)value >> (shift & 31u)));
     object = r_u32(0x800F6F9Cu);
@@ -1644,10 +1540,10 @@ void front_draw_briefing_view(void)
     value = r_u32(object + 8u);
     w_u32(object + 0x130u, value);
     object = r_u32(0x800F6F9Cu);
-    header = r_u32(0x800BC6E0u);
+    bounds = &front_preview.bounds[0];
     value = r_u32(object + 12u);
     w_u32(object + 0x134u, value);
-    value = r_u16(header + 6u);
+    value = (uint16)bounds->radius;
     object = r_u32(0x800F6F9Cu);
     w_u32(object + 0x138u, (uint32)((sint32)(sint16)value >> 1));
     object = r_u32(0x800F6F9Cu);
@@ -1655,16 +1551,16 @@ void front_draw_briefing_view(void)
     object = r_u32(0x800F6F9Cu);
     SetTransMatrix((MATRIX *)psx_addr(object + 0x11Cu, sizeof(MATRIX)));
     value = r_u32(0x800BC61Cu);
-    w_u32(0x80053670u, 0u);
+    mesh_draw_state.depth_shift = 0u;
     mesh_render_adaptive(value, 0x82008u);
     packet = r_u32(0x80040690u);
-    first = r_u32(0x80031198u);
-    second = r_u32(0x800311B4u);
+    first = (uint32)video_view.center_x;
+    second = (uint32)video_view.center_y;
     w_u32(0x801132B8u, packet);
-    w_u32(0x8001024Cu, first);
-    w_u32(0x80010250u, second);
+    video_view.geom_x = (sint32)(first);
+    video_view.geom_y = (sint32)(second);
     SetGeomOffset((sint32)first, (sint32)second);
-    SetGeomScreen(r_s32(0x800313F8u));
+    SetGeomScreen(video_view.projection);
     front_draw_viewer_controls();
     packet = r_u32(0x801132B8u);
     w_u8(packet + 3u, 3u);
@@ -1711,7 +1607,7 @@ void front_draw_briefing_view(void)
     points[3] = 395;
     front_draw_embossed_line(points, 0xC0C060u, 1u);
     value = r_u32(0x800BD420u);
-    w_u32(0x800FB870u, 0x53u);
+    front_font.bank = 0x53u;
     text = r_u32(0x800F295Cu + (value << 2));
     second = 350u;
     if (r_u8(text) != 0u) {
@@ -1733,12 +1629,12 @@ uint32 front_update_campaign_access_flags(void)
 {
     uint32 value;
     FUNCTION_MARKER(0x800AE208, "FRONT.OVL");
-    value = r_u8(0x800104A6u);
+    value = campaign_progress.mission_flags[3][1];
     w_u8(0x8010D56Cu, 1u);
-    w_u8(0x8010D56Du, value != 0u || r_s16(0x800595F8u) == 3);
-    w_u8(0x8010D56Eu, r_u8(0x800104D0u) != 0u || r_s16(0x800595F8u) == 9);
-    w_u8(0x8010D56Fu, r_u8(0x800104B4u) != 0u || r_s16(0x800595F8u) == 5);
-    w_u8(0x8010D570u, r_u8(0x800104ECu) != 0u || r_s16(0x800595F8u) == 13);
+    w_u8(0x8010D56Du, value != 0u || (sint16)campaign_progress.current.chapter == 3);
+    w_u8(0x8010D56Eu, campaign_progress.mission_flags[9][1] != 0u || (sint16)campaign_progress.current.chapter == 9);
+    w_u8(0x8010D56Fu, campaign_progress.mission_flags[5][1] != 0u || (sint16)campaign_progress.current.chapter == 5);
+    w_u8(0x8010D570u, campaign_progress.mission_flags[13][1] != 0u || (sint16)campaign_progress.current.chapter == 13);
     return 1u;
 }
 
@@ -1783,11 +1679,11 @@ uint32 front_create_preview_camera(void)
     object_initialize_pool();
     object = front_create_model_object(1, 0u, 0u, 0u, 0u);
     w_u32(object + 0x40u, 0x8002493Cu);
-    value = r_u32(0x800FBA0Cu);
+    value = (uint32)front_celestial_transform.t[0];
     w_u32(object + 8u, 0u - value);
-    value = r_u32(0x800FBA10u);
+    value = (uint32)front_celestial_transform.t[1];
     w_u32(object + 12u, 0u - value);
-    value = r_u32(0x800FBA14u);
+    value = (uint32)front_celestial_transform.t[2];
     w_u32(0x80040FDCu, object);
     w_u32(object + 0xFCu, 0u);
     w_u32(object + 0x100u, 0u);
@@ -1869,265 +1765,4 @@ void front_draw_gradient_embossed_line(const sint16 *points, uint32 first_color,
         packet += 20u;
     }
     w_u32(0x801132B8u, packet);
-}
-
-sint32 front_find_celestial_name(const char *name)
-{
-    uint32 entry, index, text, length;
-    FUNCTION_MARKER(0x800AEAE8, "FRONT.OVL");
-    entry = 0x800BE594u;
-    text = r_u32(entry);
-    index = 0u;
-    if (r_u8(text) == 0u)
-        return -4;
-    for (;;) {
-        text = r_u32(entry);
-        length = 0u;
-        while (r_u8(text + length) != 0u)
-            ++length;
-        if (strcmp((const char *)psx_addr(text, length + 1u), name) == 0)
-            break;
-        entry += 4u;
-        text = r_u32(entry);
-        length = r_u8(text);
-        ++index;
-        if (length == 0u)
-            break;
-    }
-    text = r_u32(0x800BE594u + (index << 2));
-    if (r_u8(text) != 0u)
-        return (sint32)(index - 3u);
-    return -4;
-}
-
-void front_initialize_celestial_ring(uint32 ring, uint32 radius, uint32 color, uint32 scale, uint32 phase, uint32 definition)
-{
-    MATRIX temporary;
-    uint32 value, index, angle, step, packet, vertex, screen, next_screen;
-    uint32 first, second, count, table, entry, name, length, object, camera, models;
-    sint32 segments, coefficient, product, depth, projection, flags, match;
-    sint64 wide_product;
-    const char *native_name;
-    FUNCTION_MARKER(0x800AEB9C, "FRONT.OVL");
-    value = radius - 400u;
-    wide_product = (sint64)(sint32)value * (sint32)0xEA0EA0EBu;
-    first = (uint32)((uint64)wide_product >> 32) + value;
-    segments = (sint32)first >> 6;
-    segments -= (sint32)value >> 31;
-    segments += 10;
-    if (segments >= 32)
-        segments = 31;
-    if (segments < 10)
-        segments = 10;
-    step = 4096u / (uint32)segments;
-    angle = 0u;
-    packet = ring;
-    vertex = ring;
-    for (index = 0u; index < (uint32)segments; ++index) {
-        w_u8(packet + 0x207u, 3u);
-        w_u8(packet + 0x20Bu, 0x40u);
-        w_u8(packet + 0x208u, color);
-        w_u8(packet + 0x209u, color >> 8);
-        w_u8(packet + 0x217u, 3u);
-        w_u8(packet + 0x21Bu, 0x40u);
-        w_u8(packet + 0x20Au, color >> 16);
-        w_u8(packet + 0x218u, (uint8)color >> 1);
-        w_u8(packet + 0x219u, (uint8)(color >> 8) >> 1);
-        w_u8(packet + 0x227u, 3u);
-        w_u8(packet + 0x22Bu, 0x40u);
-        w_u8(packet + 0x21Au, (uint8)(color >> 16) >> 1);
-        w_u8(packet + 0x228u, (uint8)color >> 1);
-        w_u8(packet + 0x229u, (uint8)(color >> 8) >> 1);
-        w_u8(packet + 0x7D7u, 3u);
-        w_u8(packet + 0x7DBu, 0x40u);
-        w_u8(packet + 0x22Au, (uint8)(color >> 16) >> 1);
-        w_u8(packet + 0x7D8u, color);
-        w_u8(packet + 0x7D9u, color >> 8);
-        w_u8(packet + 0x7E7u, 3u);
-        w_u8(packet + 0x7DAu, color >> 16);
-        w_u8(packet + 0x7EBu, 0x40u);
-        w_u8(packet + 0x7E8u, (uint8)color >> 1);
-        w_u8(packet + 0x7E9u, (uint8)(color >> 8) >> 1);
-        w_u8(packet + 0x7F7u, 3u);
-        w_u8(packet + 0x7FBu, 0x40u);
-        w_u8(packet + 0x7EAu, (uint8)(color >> 16) >> 1);
-        w_u8(packet + 0x7F8u, (uint8)color >> 1);
-        w_u8(packet + 0x7F9u, (uint8)(color >> 8) >> 1);
-        w_u8(packet + 0x7FAu, (uint8)(color >> 16) >> 1);
-        coefficient = rsin((sint32)angle);
-        product = (sint32)(radius * (uint32)coefficient);
-        w_u16(vertex + 4u, (uint32)(product / 4096));
-        coefficient = rcos((sint32)angle);
-        product = (sint32)(radius * (uint32)coefficient);
-        w_u16(vertex + 8u, (uint32)(product / 4096));
-        w_u16(vertex + 6u, 0u);
-        vertex += 8u;
-        packet += 48u;
-        angle += step;
-    }
-    vertex = ring + (uint32)segments * 8u;
-    w_u16(vertex + 4u, r_u16(ring + 4u));
-    w_u16(vertex + 8u, r_u16(ring + 8u));
-    w_u16(vertex + 6u, r_u16(ring + 6u));
-    w_u32(ring, (uint32)segments);
-    w_u32(ring + 0xDB8u, 0u);
-    value = scale * scale * 25u;
-    w_u32(ring + 0xDA8u, value);
-    if ((sint32)value >= 0x1801)
-        w_u32(ring + 0xDA8u, 0x1800u);
-    if (radius == 0u)
-        phase = 0u;
-    w_u32(ring + 0xDB0u, phase);
-    w_u32(ring + 0xDACu, phase * 1000u);
-    w_u32(ring + 0xDB4u, radius);
-    matrix_set_identity(0x800FB9F8u);
-    value = r_u16(0x8010CD70u);
-    matrix_rotate_x(&temporary, (MATRIX *)psx_addr(0x800FB9F8u, 20u), value & 0xFFFu);
-    value = r_u32(ring + 0xDACu);
-    matrix_rotate_y((MATRIX *)psx_addr(0x800FB9F8u, 20u), &temporary,
-        (uint32)((sint32)value % 4096));
-    SetRotMatrix((MATRIX *)psx_addr(0x800FB9F8u, sizeof(MATRIX)));
-    SetTransMatrix((MATRIX *)psx_addr(0x800FB9F8u, sizeof(MATRIX)));
-    count = r_u32(ring);
-    index = 0u;
-    vertex = ring + 4u;
-    screen = ring + 0x104u;
-    while ((sint32)index < (sint32)count) {
-        depth = RotTransPers((SVECTOR *)psx_addr(vertex, 8u),
-            (sint32 *)psx_addr(screen, 4u), &projection, &flags);
-        w_u32(ring + 0x184u + index * 4u, (uint32)depth);
-        vertex += 8u;
-        screen += 4u;
-        count = r_u32(ring);
-        ++index;
-    }
-    first = r_u32(ring + 0x184u);
-    w_u32(ring + 0x184u + (count << 2), first);
-    count = r_u32(ring);
-    first = r_u16(ring + 0x104u);
-    w_u16(ring + 0x104u + (count << 2), first);
-    count = r_u32(ring);
-    first = r_u16(ring + 0x106u);
-    w_u16(ring + 0x106u + (count << 2), first);
-    count = r_u32(ring);
-    index = 0u;
-    while ((sint32)index < (sint32)count) {
-        packet = ring + index * 48u;
-        screen = ring + index * 4u;
-        next_screen = ring + (index + 1u) * 4u;
-        first = r_u16(screen + 0x104u);
-        w_u16(packet + 0x20Cu, first);
-        w_u16(packet + 0x22Cu, first);
-        w_u16(packet + 0x21Cu, first);
-        first = r_u16(next_screen + 0x104u);
-        w_u16(packet + 0x210u, first);
-        w_u16(packet + 0x230u, first);
-        w_u16(packet + 0x220u, first);
-        first = r_u16(screen + 0x106u);
-        w_u16(packet + 0x20Eu, first);
-        first = r_u16(next_screen + 0x106u);
-        second = r_u16(packet + 0x20Eu);
-        w_u16(packet + 0x212u, first);
-        first = r_u16(packet + 0x20Eu);
-        w_u16(packet + 0x22Eu, second + 1u);
-        second = r_u16(packet + 0x212u);
-        w_u16(packet + 0x21Eu, first - 1u);
-        first = r_u16(packet + 0x212u);
-        w_u16(packet + 0x232u, second + 1u);
-        w_u16(packet + 0x222u, first - 1u);
-        first = r_u16(screen + 0x104u);
-        w_u16(packet + 0x7DCu, first);
-        w_u16(packet + 0x7FCu, first);
-        w_u16(packet + 0x7ECu, first);
-        first = r_u16(next_screen + 0x104u);
-        w_u16(packet + 0x7E0u, first);
-        w_u16(packet + 0x800u, first);
-        w_u16(packet + 0x7F0u, first);
-        first = r_u16(screen + 0x106u);
-        w_u16(packet + 0x7DEu, first);
-        first = r_u16(packet + 0x7DEu);
-        second = r_u16(next_screen + 0x106u);
-        w_u16(packet + 0x7E2u, second);
-        w_u16(packet + 0x7EEu, first - 1u);
-        first = r_u16(packet + 0x7E2u);
-        second = r_u16(packet + 0x7E2u);
-        w_u16(packet + 0x7F2u, first - 1u);
-        first = r_u16(packet + 0x7DEu);
-        w_u16(packet + 0x802u, second + 1u);
-        w_u16(packet + 0x7FEu, first + 1u);
-        count = r_u32(ring);
-        ++index;
-    }
-    table = 0x800BE594u;
-    entry = table;
-    name = r_u32(table);
-    index = 0u;
-    if (r_u8(name) != 0u) {
-        for (;;) {
-            name = r_u32(entry);
-            length = 0u;
-            while (r_u8(name + length) != 0u)
-                ++length;
-            native_name = (const char *)psx_addr(name, length + 1u);
-            length = 0u;
-            while (r_u8(definition + 24u + length) != 0u)
-                ++length;
-            if (strcmp(native_name, (const char *)psx_addr(definition + 24u, length + 1u)) == 0)
-                break;
-            entry += 4u;
-            name = r_u32(entry);
-            value = r_u8(name);
-            ++index;
-            if (value == 0u)
-                break;
-        }
-        name = r_u32(table + (index << 2));
-        match = r_u8(name) != 0u ? (sint32)(index - 3u) : -4;
-    } else {
-        match = -4;
-    }
-    w_u32(ring + 0xDBCu, (uint32)match);
-    if (match < 0) {
-        value = definition + (match == -4 ? 24u : 4u);
-        w_u32(ring + 0xDC0u, value);
-        w_u32(ring + 0xDA4u, 0u);
-        return;
-    }
-    w_u32(ring + 0xDC0u, definition + 4u);
-    object = front_create_model_object(0, 0u, 0u, 0u, 0u);
-    value = r_u32(0x800311B8u);
-    w_u32(object + 0x3Cu, 0x8002D2BCu);
-    w_u32(0x800BC6CCu, 0u);
-    w_u32(object + 0x38u, 0x800AE3F0u);
-    w_u32(0x800FB80Cu, value);
-    matrix_set_identity(object + 0x11Cu);
-    camera = r_u32(0x80040FDCu);
-    w_u32(object + 8u, 0u);
-    w_u32(object + 12u, 0u);
-    w_u32(object + 16u, 0u);
-    w_u32(object + 32u, 0u);
-    w_u32(object + 36u, 0u);
-    w_u32(object + 40u, 0u);
-    product = r_s16(camera + 0x128u) * 75;
-    w_u32(object + 0xFCu, (uint32)(product >> 12));
-    product = r_s16(camera + 0x12Au) * 75;
-    w_u32(object + 0x100u, (uint32)(product >> 12));
-    product = r_s16(camera + 0x12Cu);
-    w_u32(object + 0x40u, 0x8002493Cu);
-    w_u32(object + 0x84u, 0xFFFFFFFCu);
-    product *= 75;
-    w_u32(object + 0x104u, (uint32)(product >> 12));
-    value = r_u32(ring + 0xDA8u);
-    w_u16(object + 0x24Cu, 360u);
-    w_u32(object + 0xA8u, value);
-    models = r_u32(0x80046178u);
-    w_u32(object + 0xACu, 0u);
-    w_u32(object + 0xB0u, 0u);
-    value = r_u32(models + (uint32)match * 132u);
-    w_u32(object + 0x64u, value);
-    value = r_u32(object + 0x64u);
-    w_u32(object + 0x68u, 0u);
-    if (value == 0u)
-        w_u32(object + 0x64u, r_u32(models));
-    w_u32(ring + 0xDA4u, object);
 }

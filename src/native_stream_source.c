@@ -130,9 +130,9 @@ sint32 game_validate_data_disc(void)
     metadata.size = (uint32)bytes;
     strcpy(metadata.name, "GAME.RSC;1");
     memcpy(psx_addr(0x80040FC0, sizeof(metadata)), &metadata, sizeof(metadata));
-    if (r_u32(0x80040FE8) != 12) {
-        w_u32(0x80040FE8, 12);
-        w_u32(0x80040FE4, 4);
+    if (stream_control.device_status != 12) {
+        stream_control.device_status = (uint32)(12);
+        stream_control.state = (uint32)(4);
     }
     CdControl(CdlPause, NULL, NULL);
     return 1;

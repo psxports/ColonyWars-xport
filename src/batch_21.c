@@ -17,7 +17,7 @@ void game_draw_pause_panel_for_menu(uint32 menu)
     uint16 clut, page;
     FUNCTION_MARKER(0x80088F98, "GAME.OVL");
     geometry = r_u32(menu + 0x18u);
-    region = r_u32(0x800311C0u);
+    region = video_standard;
     anchor_y = r_u32(geometry + 0x14u);
     anchor_x = r_u32(geometry + 0x10u);
     if (region != 0u)
@@ -37,26 +37,26 @@ void game_draw_pause_panel_for_menu(uint32 menu)
     w_u8(packet + 6u, (uint8)blue);
     owner = r_u32(0x8004608Cu);
     w_u16(packet + 12u, (uint16)left_end);
-    value = r_u16(0x8005053Au);
+    value = (uint16)texture_atlas[412].height;
     w_u16(packet + 14u, (uint16)value);
     AddPrim(psx_addr(owner + 0x84u, 4u), psx_addr(packet, 4u));
     packet = r_u32(0x80040690u);
     w_u32(0x80040690u, packet + 20u);
     SetSprt((SPRT *)psx_addr(packet, 20u));
-    depth = r_s16(0x8005053Cu);
-    value = r_u16(0x80050530u);
+    depth = texture_atlas[412].depth;
+    value = (uint16)texture_atlas[412].x;
     shift = 2u - (uint32)depth;
     w_u8(packet + 12u, (uint8)((value & 63u) << (shift & 31u)));
-    value = r_u16(0x80050532u);
+    value = (uint16)texture_atlas[412].y;
     w_u16(packet + 10u, (uint16)anchor_y);
     w_u16(packet + 8u, (uint16)left_end);
     w_u8(packet + 13u, (uint8)value);
-    value = r_u16(0x8005053Eu);
+    value = (uint16)texture_atlas[412].advance;
     w_u16(packet + 16u, (uint16)value);
-    value = r_u16(0x8005053Au);
+    value = (uint16)texture_atlas[412].height;
     w_u16(packet + 18u, (uint16)value);
-    clut_x = r_s16(0x80050534u);
-    clut_y = r_s16(0x80050536u);
+    clut_x = texture_atlas[412].clut_x;
+    clut_y = texture_atlas[412].clut_y;
     clut = GetClut(clut_x, clut_y);
     w_u8(packet + 4u, 128u);
     w_u8(packet + 5u, 128u);
@@ -64,9 +64,9 @@ void game_draw_pause_panel_for_menu(uint32 menu)
     owner = r_u32(0x8004608Cu);
     w_u16(packet + 14u, clut);
     AddPrim(psx_addr(owner + 0x84u, 4u), psx_addr(packet, 4u));
-    depth = r_s16(0x8005053Cu);
-    texture_x = r_s16(0x80050530u);
-    texture_y = r_s16(0x80050532u);
+    depth = texture_atlas[412].depth;
+    texture_x = texture_atlas[412].x;
+    texture_y = texture_atlas[412].y;
     mode_packet = r_u32(0x80040690u);
     page = GetTPage(depth, 1, texture_x, texture_y);
     SetDrawMode((DR_MODE *)psx_addr(mode_packet, 12u), 0, 1, page, NULL);
@@ -80,7 +80,7 @@ void game_draw_pause_panel_for_menu(uint32 menu)
         value = r_u8(0x800ECEE0u + index);
         w_u8(packet + 4u + index, (uint8)value);
     }
-    width = r_u16(0x8005053Eu);
+    width = (uint16)texture_atlas[412].advance;
     owner = r_u32(0x8004608Cu);
     w_u16(packet + 10u, (uint16)anchor_y);
     w_u16(packet + 12u, 103u);
@@ -95,7 +95,7 @@ void game_draw_pause_panel_for_menu(uint32 menu)
         value = r_u8(0x800ECEE0u + index);
         w_u8(packet + 4u + index, (uint8)value);
     }
-    width = r_u16(0x8005053Eu);
+    width = (uint16)texture_atlas[412].advance;
     owner = r_u32(0x8004608Cu);
     w_u16(packet + 10u, (uint16)anchor_y);
     w_u16(packet + 12u, 103u);
@@ -105,21 +105,21 @@ void game_draw_pause_panel_for_menu(uint32 menu)
     packet = r_u32(0x80040690u);
     w_u32(0x80040690u, packet + 20u);
     SetSprt((SPRT *)psx_addr(packet, 20u));
-    depth = r_s16(0x8005054Cu);
-    value = r_u16(0x80050540u);
+    depth = texture_atlas[413].depth;
+    value = (uint16)texture_atlas[413].x;
     shift = 2u - (uint32)depth;
     w_u8(packet + 12u, (uint8)((value & 63u) << (shift & 31u)));
-    value = r_u16(0x80050542u);
+    value = (uint16)texture_atlas[413].y;
     w_u8(packet + 13u, (uint8)value);
-    width = r_u16(0x8005053Eu);
+    width = (uint16)texture_atlas[412].advance;
     w_u16(packet + 10u, (uint16)anchor_y);
     w_u16(packet + 8u, (uint16)(anchor_x + width + 372u));
-    value = r_u16(0x8005054Eu);
+    value = (uint16)texture_atlas[413].advance;
     w_u16(packet + 16u, (uint16)value);
-    value = r_u16(0x8005054Au);
+    value = (uint16)texture_atlas[413].height;
     w_u16(packet + 18u, (uint16)value);
-    clut_x = r_s16(0x80050544u);
-    clut_y = r_s16(0x80050546u);
+    clut_x = texture_atlas[413].clut_x;
+    clut_y = texture_atlas[413].clut_y;
     clut = GetClut(clut_x, clut_y);
     w_u8(packet + 4u, 128u);
     w_u8(packet + 5u, 128u);
@@ -127,9 +127,9 @@ void game_draw_pause_panel_for_menu(uint32 menu)
     owner = r_u32(0x8004608Cu);
     w_u16(packet + 14u, clut);
     AddPrim(psx_addr(owner + 0x84u, 4u), psx_addr(packet, 4u));
-    depth = r_s16(0x8005054Cu);
-    texture_x = r_s16(0x80050540u);
-    texture_y = r_s16(0x80050542u);
+    depth = texture_atlas[413].depth;
+    texture_x = texture_atlas[413].x;
+    texture_y = texture_atlas[413].y;
     mode_packet = r_u32(0x80040690u);
     page = GetTPage(depth, 1, texture_x, texture_y);
     SetDrawMode((DR_MODE *)psx_addr(mode_packet, 12u), 0, 1, page, NULL);
@@ -143,13 +143,13 @@ void game_draw_pause_panel_for_menu(uint32 menu)
         value = r_u8(0x800ECEDCu + index);
         w_u8(packet + 4u + index, (uint8)value);
     }
-    width = r_u16(0x8005053Eu);
+    width = (uint16)texture_atlas[412].advance;
     w_u16(packet + 10u, (uint16)anchor_y);
     w_u16(packet + 8u, (uint16)(anchor_x + width * 2u + 372u));
-    width = r_u16(0x8005053Eu);
+    width = (uint16)texture_atlas[412].advance;
     owner = r_u32(0x8004608Cu);
     w_u16(packet + 12u, (uint16)(512u - (anchor_x + width * 2u + 372u)));
-    value = r_u16(0x8005053Au);
+    value = (uint16)texture_atlas[412].height;
     w_u16(packet + 14u, (uint16)value);
     AddPrim(psx_addr(owner + 0x84u, 4u), psx_addr(packet, 4u));
     packet = r_u32(0x80040690u);
@@ -163,29 +163,29 @@ void game_draw_pause_panel_for_menu(uint32 menu)
     blue = r_u8(0x800ECEDEu);
     w_u16(packet + 8u, (uint16)anchor_x);
     w_u8(packet + 6u, (uint8)blue);
-    value = r_u16(0x8005053Au);
+    value = (uint16)texture_atlas[412].height;
     owner = r_u32(0x8004608Cu);
     w_u16(packet + 12u, (uint16)(anchor_x + 512u));
     w_u16(packet + 14u, 66u);
     w_u16(packet + 10u, (uint16)(anchor_y + value - 1u));
     AddPrim(psx_addr(owner + 0x84u, 4u), psx_addr(packet, 4u));
-    depth = r_s16(0x8005058Cu);
+    depth = texture_atlas[417].depth;
     packet = r_u32(0x80040690u);
     shift = 2u - (uint32)depth;
     w_u32(0x80040690u, packet + 20u);
     SetSprt((SPRT *)psx_addr(packet, 20u));
-    value = r_u16(0x80050580u);
+    value = (uint16)texture_atlas[417].x;
     w_u8(packet + 12u, (uint8)((value & 63u) << (shift & 31u)));
-    value = r_u16(0x80050582u);
+    value = (uint16)texture_atlas[417].y;
     w_u16(packet + 8u, (uint16)(anchor_x + 167u));
     w_u16(packet + 10u, (uint16)(anchor_y + 2u));
     w_u8(packet + 13u, (uint8)value);
-    value = r_u16(0x8005058Eu);
+    value = (uint16)texture_atlas[417].advance;
     w_u16(packet + 16u, (uint16)value);
-    value = r_u16(0x8005058Au);
+    value = (uint16)texture_atlas[417].height;
     w_u16(packet + 18u, (uint16)value);
-    clut_x = r_s16(0x80050584u);
-    clut_y = r_s16(0x80050586u);
+    clut_x = texture_atlas[417].clut_x;
+    clut_y = texture_atlas[417].clut_y;
     clut = GetClut(clut_x, clut_y);
     w_u8(packet + 4u, 128u);
     w_u8(packet + 5u, 128u);
@@ -194,34 +194,34 @@ void game_draw_pause_panel_for_menu(uint32 menu)
     w_u16(packet + 14u, clut);
     AddPrim(psx_addr(owner + 0x80u, 4u), psx_addr(packet, 4u));
     text = r_u32(0x800F24C8u);
-    w_u32(0x80033D2Cu, 84u);
-    w_u8(0x8004617Cu, 128u);
-    w_u8(0x80033D38u, 128u);
-    w_u8(0x80053680u, 128u);
-    w_u32(0x80053688u, anchor_x + 205u);
-    w_u32(0x8005368Cu, anchor_y);
+    game_font.bank = 84u;
+    draw_color.red = 128u;
+    draw_color.green = 128u;
+    draw_color.blue = 128u;
+    game_font.x = anchor_x + 205u;
+    game_font.y = anchor_y;
     length = 0u;
     while (r_u8(text + length) != 0u)
         ++length;
     font_draw_current((const char *)psx_addr(text, (size_t)length + 1u));
-    depth = r_s16(0x8005057Cu);
+    depth = texture_atlas[416].depth;
     packet = r_u32(0x80040690u);
     shift = 2u - (uint32)depth;
     w_u32(0x80040690u, packet + 20u);
     SetSprt((SPRT *)psx_addr(packet, 20u));
-    value = r_u16(0x80050570u);
+    value = (uint16)texture_atlas[416].x;
     w_u8(packet + 12u, (uint8)((value & 63u) << (shift & 31u)));
-    value = r_u16(0x80050572u);
+    value = (uint16)texture_atlas[416].y;
     w_u8(packet + 13u, (uint8)value);
-    width = r_u16(0x8005053Eu);
+    width = (uint16)texture_atlas[412].advance;
     w_u16(packet + 10u, (uint16)(anchor_y + 1u));
     w_u16(packet + 8u, (uint16)(width + left_end + 208u));
-    value = r_u16(0x8005057Eu);
+    value = (uint16)texture_atlas[416].advance;
     w_u16(packet + 16u, (uint16)value);
-    value = r_u16(0x8005057Au);
+    value = (uint16)texture_atlas[416].height;
     w_u16(packet + 18u, (uint16)value);
-    clut_x = r_s16(0x80050574u);
-    clut_y = r_s16(0x80050576u);
+    clut_x = texture_atlas[416].clut_x;
+    clut_y = texture_atlas[416].clut_y;
     clut = GetClut(clut_x, clut_y);
     menu = r_u32(0x80124C00u);
     w_u16(packet + 14u, clut);
@@ -232,22 +232,22 @@ void game_draw_pause_panel_for_menu(uint32 menu)
     owner = r_u32(0x8004608Cu);
     AddPrim(psx_addr(owner + 0x80u, 4u), psx_addr(packet, 4u));
     menu = r_u32(0x80124C00u);
-    w_u32(0x80033D2Cu, 84u);
-    w_u8(0x8004617Cu, 128u);
-    w_u8(0x80033D38u, 128u);
-    w_u8(0x80053680u, 128u);
+    game_font.bank = 84u;
+    draw_color.red = 128u;
+    draw_color.green = 128u;
+    draw_color.blue = 128u;
     if (menu != 0x800ECFB4u) {
         text = r_u32(0x800F24CCu);
-        w_u32(0x80053688u, anchor_x + 310u);
-        w_u32(0x8005368Cu, anchor_y);
+        game_font.x = anchor_x + 310u;
+        game_font.y = anchor_y;
         length = 0u;
         while (r_u8(text + length) != 0u)
             ++length;
         font_draw_current((const char *)psx_addr(text, (size_t)length + 1u));
     }
-    depth = r_s16(0x8005057Cu);
-    texture_x = r_s16(0x80050570u);
-    texture_y = r_s16(0x80050572u);
+    depth = texture_atlas[416].depth;
+    texture_x = texture_atlas[416].x;
+    texture_y = texture_atlas[416].y;
     mode_packet = r_u32(0x80040690u);
     page = GetTPage(depth, 1, texture_x, texture_y);
     SetDrawMode((DR_MODE *)psx_addr(mode_packet, 12u), 0, 1, page, NULL);
@@ -308,7 +308,8 @@ void game_draw_pause_panel(void)
 
 void game_draw_pause_option(uint32 x, uint32 y, uint32 selected, uint32 entry)
 {
-    uint32 left_texture, middle_texture, right_texture, title, enabled, shade, value, text, length;
+    uint32 title, enabled, shade, value, text, length;
+    const ATLAS_ENTRY *left_texture, *middle_texture, *right_texture;
     uint32 arena, right_sprite, quad, shift, width, u, v, saved_u, saved_v, first_width, second_width, coordinate, owner;
     sint32 depth, clut_x, clut_y, texture_x, texture_y;
     uint16 clut, page;
@@ -316,54 +317,54 @@ void game_draw_pause_option(uint32 x, uint32 y, uint32 selected, uint32 entry)
     shade = 128u;
     title = r_u32(entry + 0x10u);
     if (selected != 0u) {
-        left_texture = 0x8004F9F0u;
-        middle_texture = left_texture + 16u;
-        right_texture = left_texture + 64u;
-        w_u8(0x8004617Cu, 128u);
-        w_u8(0x80033D38u, 128u);
-        w_u8(0x80053680u, 128u);
+        left_texture = &texture_atlas[232];
+        middle_texture = left_texture + 1;
+        right_texture = left_texture + 4;
+        draw_color.red = 128u;
+        draw_color.green = 128u;
+        draw_color.blue = 128u;
     } else {
-        left_texture = 0x8004F9C0u;
-        middle_texture = left_texture + 16u;
-        right_texture = left_texture + 96u;
-        w_u8(0x8004617Cu, 112u);
-        w_u8(0x80033D38u, 32u);
-        w_u8(0x80053680u, 0u);
+        left_texture = &texture_atlas[229];
+        middle_texture = left_texture + 1;
+        right_texture = left_texture + 6;
+        draw_color.red = 112u;
+        draw_color.green = 32u;
+        draw_color.blue = 0u;
     }
     enabled = r_u8(entry + 0x18u);
     if (enabled == 0u) {
         shade = 18u;
-        w_u8(0x8004617Cu, 18u);
-        w_u8(0x80033D38u, 18u);
-        w_u8(0x80053680u, 18u);
+        draw_color.red = 18u;
+        draw_color.green = 18u;
+        draw_color.blue = 18u;
         w_u32(0x800ECF08u, 18u);
         w_u32(0x800ECF0Cu, 18u);
         w_u32(0x800ECF10u, 18u);
     }
     text = r_u32(0x800F24C4u + title * 4u);
     arena = r_u32(0x80040690u);
-    w_u32(0x80053688u, x + 4u);
-    w_u32(0x8005368Cu, y + 1u);
+    game_font.x = x + 4u;
+    game_font.y = y + 1u;
     w_u32(0x80040690u, arena + 80u);
     length = 0u;
     while (r_u8(text + length) != 0u)
         ++length;
     font_draw_current((const char *)psx_addr(text, (size_t)length + 1u));
     SetSprt((SPRT *)psx_addr(arena, 20u));
-    depth = r_s16(left_texture + 12u);
-    value = r_u16(left_texture);
+    depth = left_texture->depth;
+    value = (uint16)left_texture->x;
     shift = 2u - (uint32)depth;
     w_u8(arena + 12u, (uint8)((value & 63u) << (shift & 31u)));
-    value = r_u16(left_texture + 2u);
+    value = (uint16)left_texture->y;
     w_u16(arena + 10u, (uint16)y);
     w_u16(arena + 8u, (uint16)x);
     w_u8(arena + 13u, (uint8)value);
-    value = r_u16(left_texture + 14u);
+    value = (uint16)left_texture->advance;
     w_u16(arena + 16u, (uint16)value);
-    value = r_u16(left_texture + 10u);
+    value = (uint16)left_texture->height;
     w_u16(arena + 18u, (uint16)value);
-    clut_x = r_s16(left_texture + 4u);
-    clut_y = r_s16(left_texture + 6u);
+    clut_x = left_texture->clut_x;
+    clut_y = left_texture->clut_y;
     clut = GetClut(clut_x, clut_y);
     right_sprite = arena + 20u;
     w_u8(arena + 4u, (uint8)shade);
@@ -373,21 +374,21 @@ void game_draw_pause_option(uint32 x, uint32 y, uint32 selected, uint32 entry)
     w_u16(arena + 14u, clut);
     AddPrim(psx_addr(owner + 0x70u, 4u), psx_addr(arena, 4u));
     SetSprt((SPRT *)psx_addr(right_sprite, 20u));
-    depth = r_s16(right_texture + 12u);
-    value = r_u16(right_texture);
+    depth = right_texture->depth;
+    value = (uint16)right_texture->x;
     shift = 2u - (uint32)depth;
     w_u8(arena + 32u, (uint8)((value & 63u) << (shift & 31u)));
-    value = r_u16(right_texture + 2u);
+    value = (uint16)right_texture->y;
     w_u8(arena + 33u, (uint8)value);
-    width = r_u16(right_texture + 14u);
+    width = (uint16)right_texture->advance;
     w_u16(arena + 30u, (uint16)y);
     w_u16(arena + 28u, (uint16)(x - (width - 131u)));
-    value = r_u16(right_texture + 14u);
+    value = (uint16)right_texture->advance;
     w_u16(arena + 36u, (uint16)value);
-    value = r_u16(right_texture + 10u);
+    value = (uint16)right_texture->height;
     w_u16(arena + 38u, (uint16)value);
-    clut_x = r_s16(right_texture + 4u);
-    clut_y = r_s16(right_texture + 6u);
+    clut_x = right_texture->clut_x;
+    clut_y = right_texture->clut_y;
     clut = GetClut(clut_x, clut_y);
     w_u8(arena + 24u, (uint8)shade);
     w_u8(arena + 26u, (uint8)shade);
@@ -397,19 +398,19 @@ void game_draw_pause_option(uint32 x, uint32 y, uint32 selected, uint32 entry)
     AddPrim(psx_addr(owner + 0x70u, 4u), psx_addr(right_sprite, 4u));
     quad = arena + 40u;
     SetPolyFT4((POLY_FT4 *)psx_addr(quad, 40u));
-    value = r_u16(middle_texture);
+    value = (uint16)middle_texture->x;
     w_u8(arena + 52u, (uint8)((value & 63u) << (shift & 31u)));
-    value = r_u16(middle_texture + 2u);
+    value = (uint16)middle_texture->y;
     w_u8(arena + 53u, (uint8)value);
     u = r_u8(arena + 52u);
-    width = r_u8(middle_texture + 14u);
+    width = (uint8)middle_texture->advance;
     v = r_u8(arena + 53u);
     w_u8(arena + 68u, (uint8)u);
     u = r_u8(arena + 52u);
     w_u8(arena + 61u, (uint8)v);
     w_u8(arena + 60u, (uint8)(u + width - 1u));
     v = r_u8(arena + 53u);
-    value = r_u8(middle_texture + 10u);
+    value = (uint8)middle_texture->height;
     saved_u = r_u8(arena + 60u);
     w_u8(arena + 69u, (uint8)(v + value));
     first_width = r_u16(arena + 16u);
@@ -418,26 +419,26 @@ void game_draw_pause_option(uint32 x, uint32 y, uint32 selected, uint32 entry)
     w_u16(arena + 50u, (uint16)y);
     w_u8(arena + 76u, (uint8)saved_u);
     w_u8(arena + 77u, (uint8)saved_v);
-    first_width = r_u16(left_texture + 14u);
-    second_width = r_u16(right_texture + 14u);
+    first_width = (uint16)left_texture->advance;
+    second_width = (uint16)right_texture->advance;
     coordinate = r_u16(arena + 48u);
     w_u16(arena + 58u, (uint16)y);
     w_u16(arena + 64u, (uint16)coordinate);
     coordinate = r_u16(arena + 48u);
     w_u16(arena + 56u, (uint16)(coordinate + 131u - first_width - second_width));
-    value = r_u16(middle_texture + 10u);
+    value = (uint16)middle_texture->height;
     w_u16(arena + 66u, (uint16)(value + y));
     coordinate = r_u16(arena + 56u);
     value = r_u16(arena + 66u);
     w_u16(arena + 72u, (uint16)coordinate);
     w_u16(arena + 74u, (uint16)value);
-    clut_x = r_s16(middle_texture + 4u);
-    clut_y = r_s16(middle_texture + 6u);
+    clut_x = middle_texture->clut_x;
+    clut_y = middle_texture->clut_y;
     clut = GetClut(clut_x, clut_y);
     w_u16(arena + 54u, clut);
-    depth = r_s16(middle_texture + 12u);
-    texture_x = r_s16(middle_texture);
-    texture_y = r_s16(middle_texture + 2u);
+    depth = middle_texture->depth;
+    texture_x = middle_texture->x;
+    texture_y = middle_texture->y;
     page = GetTPage(depth, 0, texture_x, texture_y);
     value = r_u32(0x800ECF08u);
     w_u8(arena + 44u, (uint8)value);
@@ -462,9 +463,9 @@ void game_draw_attached_glows(void)
     uint32 slot, owner, record, camera, x, y, z, value, shift, magnitude_x, magnitude_y, magnitude_z;
     uint32 age, lifetime, intensity, packed, red, green, blue, color, scaled_depth, size, screen_x, screen_y, draw_depth;
     FUNCTION_MARKER(0x8008D0CC, "GAME.OVL");
-    w_u32(0x80034D6Cu, 0u);
-    w_u32(0x80034D70u, 0u);
-    w_u32(0x80034D74u, 0u);
+    camera_state.render.t[0] = 0;
+    camera_state.render.t[1] = 0;
+    camera_state.render.t[2] = 0;
     for (slot = 0u; slot < 64u; ++slot) {
         owner = r_u32(0x80124030u + slot * 36u);
         if (owner == 0u)
@@ -472,7 +473,7 @@ void game_draw_attached_glows(void)
         record = 0x80124020u + slot * 36u;
         if (r_u32(owner + 0x118u) != record)
             continue;
-        SetTransMatrix((MATRIX *)psx_addr(0x80034D58u, 32u));
+        SetTransMatrix(&camera_state.render);
         do {
             ApplyMatrixLV((MATRIX *)psx_addr(owner + 0x11Cu, 20u),
                 (VECTOR *)psx_addr(record, 12u), &position);
@@ -504,7 +505,7 @@ void game_draw_attached_glows(void)
             point.vx = (sint16)position.vx;
             point.vy = (sint16)position.vy;
             point.vz = (sint16)position.vz;
-            SetRotMatrix((MATRIX *)psx_addr(0x80034D58u, 20u));
+            SetRotMatrix(&camera_state.render);
             depth = RotTransPers(&point, &screen, &projection, &flags);
             lifetime = r_u32(record + 0x18u);
             age = r_u32(record + 0x14u);
@@ -597,7 +598,7 @@ void game_draw_partial_rotating_mesh(uint32 phase)
     uint32 packet_base, packet, owner, value;
     FUNCTION_MARKER(0x80090434, "GAME.OVL");
     angles.vx = 256;
-    frame = r_u32(0x800311B8u);
+    frame = frame_number;
     angles.vy = 128;
     angles.vz = (sint16)(frame << 1);
     if ((sint32)phase >= 16)
@@ -605,21 +606,21 @@ void game_draw_partial_rotating_mesh(uint32 phase)
     if ((sint32)phase <= 0)
         return;
     RotMatrix(&angles, &rotation);
-    MulMatrix0((MATRIX *)psx_addr(0x80035060u, 20u),
+    MulMatrix0(&camera_state.view,
         (MATRIX *)psx_addr(0x800F4E78u, 20u), &view);
     MulMatrix0(&view, &rotation, &view);
-    x = r_u32(0x800ED3ACu);
-    y = r_u32(0x800ED3B0u);
+    x = (uint32)sky_mesh.radial_offset.vx;
+    y = (uint32)sky_mesh.radial_offset.vy;
     translation.vx = (sint32)(x * 300u) >> 8;
     translation.vy = (sint32)(y * 300u) >> 8;
-    z = r_u32(0x800ED3B4u);
+    z = (uint32)sky_mesh.radial_offset.vz;
     translation.vz = (sint32)(z * 300u) >> 8;
-    ApplyMatrixLV((MATRIX *)psx_addr(0x80035060u, 20u), &translation, &translation);
-    w_u32(0x80034D6Cu, (uint32)translation.vx);
-    w_u32(0x80034D70u, (uint32)translation.vy);
-    w_u32(0x80034D74u, (uint32)translation.vz);
+    ApplyMatrixLV(&camera_state.view, &translation, &translation);
+    camera_state.render.t[0] = (sint32)translation.vx;
+    camera_state.render.t[1] = (sint32)translation.vy;
+    camera_state.render.t[2] = (sint32)translation.vz;
     SetRotMatrix(&view);
-    SetTransMatrix((MATRIX *)psx_addr(0x80034D58u, 32u));
+    SetTransMatrix(&camera_state.render);
     angles.vx = 0;
     angles.vy = 0;
     angles.vz = 0;
@@ -630,7 +631,7 @@ void game_draw_partial_rotating_mesh(uint32 phase)
         for (column = 0u; column <= phase; ++column) {
             vertex = 0x800F4658u + row * 128u + column * 8u;
             RotTransPers((SVECTOR *)psx_addr(vertex, 8u),
-                (sint32 *)psx_addr(0x80033D50u + row * 64u + column * 4u, 4u), &projection, &flags);
+                &geometry_workspace.screen[row * 16 + column], &projection, &flags);
         }
     }
     for (row = 0u; row < 16u; ++row) {
@@ -640,25 +641,25 @@ void game_draw_partial_rotating_mesh(uint32 phase)
             second = next_row * 16u + column;
             third = first + 1u;
             fourth = second + 1u;
-            frame = r_u32(0x800311B8u);
+            frame = frame_number;
             packet_base = r_u32(0x80123F60u);
             packet = packet_base + row * 0x680u + (column + 15u - phase) * 104u + (frame & 1u) * 52u;
-            value = r_u16(0x80033D50u + first * 4u);
+            value = (uint16)geometry_workspace.points[first].x;
             w_u16(packet + 8u, (uint16)value);
-            value = r_u16(0x80033D52u + first * 4u);
+            value = (uint16)geometry_workspace.points[first].y;
             owner = r_u32(0x8004608Cu);
             w_u16(packet + 10u, (uint16)value);
-            value = r_u16(0x80033D50u + second * 4u);
+            value = (uint16)geometry_workspace.points[second].x;
             w_u16(packet + 20u, (uint16)value);
-            value = r_u16(0x80033D52u + second * 4u);
+            value = (uint16)geometry_workspace.points[second].y;
             w_u16(packet + 22u, (uint16)value);
-            value = r_u16(0x80033D50u + third * 4u);
+            value = (uint16)geometry_workspace.points[third].x;
             w_u16(packet + 32u, (uint16)value);
-            value = r_u16(0x80033D52u + third * 4u);
+            value = (uint16)geometry_workspace.points[third].y;
             w_u16(packet + 34u, (uint16)value);
-            value = r_u16(0x80033D50u + fourth * 4u);
+            value = (uint16)geometry_workspace.points[fourth].x;
             w_u16(packet + 44u, (uint16)value);
-            value = r_u16(0x80033D52u + fourth * 4u);
+            value = (uint16)geometry_workspace.points[fourth].y;
             w_u16(packet + 46u, (uint16)value);
             AddPrim(psx_addr(owner + 0x45A8u, 4u), psx_addr(packet, 4u));
         }
@@ -673,7 +674,7 @@ void game_draw_message_cursor(uint32 position[2], const uint32 dimensions[2], ui
     packet = r_u32(0x80040690u);
     w_u32(0x80040690u, packet + 24u);
     w_u32(packet + 4u, color);
-    if (r_u32(0x800311C0u) != 0u) {
+    if (video_standard != 0u) {
         y = position[1];
         position[1] = y + (uint32)((sint32)y >> 4);
     }
@@ -713,7 +714,7 @@ void game_draw_message_queue(void)
     offset = index * 288u;
     if (r_s16(0x80042552u + offset) == 0)
         return;
-    w_u32(0x80033D2Cu, 84u);
+    game_font.bank = 84u;
     count = 0u;
     for (slot = 0u; slot < 4u; ++slot) {
         length = r_s16(0x80042552u + slot * 288u);
@@ -725,16 +726,16 @@ void game_draw_message_queue(void)
     }
     if (count == (uint32)r_s16(0x80031128u))
         --count;
-    age = r_s32(0x800311B0u);
+    age = (sint32)video_view.height;
     value = r_u32(0x80031120u);
-    w_u32(0x8011F130u, value);
+    gameplay_scratch = value;
     if (age < 200) {
-        region = r_u32(0x800311C0u);
-        w_u32(0x8011F130u, region * 10u + 142u);
+        region = video_standard;
+        gameplay_scratch = region * 10u + 142u;
     }
     timer = 0x80042550u + offset;
     base = 0x80042440u + offset;
-    line_y = r_u32(0x8011F130u) - count * 10u;
+    line_y = gameplay_scratch - count * 10u;
     for (slot = 0u; slot < 4u; ++slot) {
         length = r_s16(0x80042552u + offset);
         if (length == 0)
@@ -744,10 +745,10 @@ void game_draw_message_queue(void)
             color = r_u32(0x8004254Cu + offset);
             blue = (uint32)r_s16(0x8004254Eu + offset);
             age = r_s16(timer);
-            w_u8(0x8004617Cu, (uint8)color);
+            draw_color.red = color;
             color = r_u32(0x8004254Cu + offset);
-            w_u8(0x80053680u, (uint8)blue);
-            w_u8(0x80033D38u, (uint8)((sint32)color >> 8));
+            draw_color.blue = blue;
+            draw_color.green = ((sint32)color >> 8);
             if (age < 151)
                 goto message_reveal;
         }
@@ -779,16 +780,16 @@ void game_draw_message_queue(void)
                 w_u16(0x80031126u, 0u);
             goto message_advance;
         }
-        w_u8(0x8004617Cu, (uint8)red);
-        w_u8(0x80033D38u, (uint8)green);
-        w_u8(0x80053680u, (uint8)blue);
+        draw_color.red = red;
+        draw_color.green = green;
+        draw_color.blue = blue;
         width = text_measure_width(base);
         value = (uint32)((sint32)(512u - (uint32)width) >> 1) - 18u;
-        region = r_u32(0x800311C0u);
-        w_u32(0x80053688u, value);
-        w_u32(0x8005368Cu, line_y);
+        region = video_standard;
+        game_font.x = value;
+        game_font.y = line_y;
         if (region != 0u)
-            w_u32(0x8005368Cu, line_y + (uint32)((sint32)line_y >> 4));
+            game_font.y = line_y + (uint32)((sint32)line_y >> 4);
         text_length = 0u;
         while (r_u8(base + text_length) != 0u)
             ++text_length;
@@ -802,11 +803,11 @@ void game_draw_message_queue(void)
         if (revealed < length) {
             width = text_measure_width(base);
             value = (uint32)((sint32)(512u - (uint32)width) >> 1) - 18u;
-            region = r_u32(0x800311C0u);
-            w_u32(0x80053688u, value);
-            w_u32(0x8005368Cu, line_y);
+            region = video_standard;
+            game_font.x = value;
+            game_font.y = line_y;
             if (region != 0u)
-                w_u32(0x8005368Cu, line_y + (uint32)((sint32)line_y >> 4));
+                game_font.y = line_y + (uint32)((sint32)line_y >> 4);
             revealed = r_s16(0x80042554u + offset);
             address = base + (uint32)revealed;
             saved = r_u8(address);
@@ -817,9 +818,9 @@ void game_draw_message_queue(void)
             font_draw_current((const char *)psx_addr(base, (size_t)text_length + 1u));
             revealed = r_s16(0x80042554u + offset);
             w_u8(base + (uint32)revealed, (uint8)saved);
-            frame = r_u32(0x800311B8u);
+            frame = frame_number;
             if (frame % 3u != 0u) {
-                value = r_u32(0x8003142Cu);
+                value = game_font.end_x;
                 position[0] = value + 4u;
                 position[1] = line_y + 1u;
                 dimensions[0] = 6u;
@@ -843,11 +844,11 @@ void game_draw_message_queue(void)
         }
         width = text_measure_width(base);
         value = (uint32)((sint32)(512u - (uint32)width) >> 1) - 18u;
-        region = r_u32(0x800311C0u);
-        w_u32(0x80053688u, value);
-        w_u32(0x8005368Cu, line_y);
+        region = video_standard;
+        game_font.x = value;
+        game_font.y = line_y;
         if (region != 0u)
-            w_u32(0x8005368Cu, line_y + (uint32)((sint32)line_y >> 4));
+            game_font.y = line_y + (uint32)((sint32)line_y >> 4);
         text_length = 0u;
         while (r_u8(base + text_length) != 0u)
             ++text_length;
@@ -878,11 +879,11 @@ void game_draw_expanding_bursts(void)
     uint32 red, green, blue, life, color, draw_depth, center_x, center_y, angle, next_angle, packet, wave, value;
     uint32 growth, decay, outer_width, outer_height;
     FUNCTION_MARKER(0x800BCD68, "GAME.OVL");
-    w_u32(0x80034D6Cu, 0u);
-    w_u32(0x80034D70u, 0u);
-    w_u32(0x80034D74u, 0u);
-    SetRotMatrix((MATRIX *)psx_addr(0x80034D58u, 20u));
-    SetTransMatrix((MATRIX *)psx_addr(0x80034D58u, 32u));
+    camera_state.render.t[0] = 0;
+    camera_state.render.t[1] = 0;
+    camera_state.render.t[2] = 0;
+    SetRotMatrix(&camera_state.render);
+    SetTransMatrix(&camera_state.render);
     for (slot = 0u; slot < 10u; ++slot) {
         offset = slot * 48u;
         first_record = 0x801077D0u + offset;
@@ -902,21 +903,21 @@ void game_draw_expanding_bursts(void)
             if (mode != 0u) {
                 x = r_u32(first_record);
                 y = r_u32(first_record + 4u);
-                random = r_u32(0x800EF50Cu);
+                random = random_streams.scene_seed;
                 z = r_u32(first_record + 8u);
                 for (index = 0u; index < 3u; ++index) {
                     random = (uint32)((sint32)random >> 1) ^ (random << 3);
-                    w_u32(0x800EF50Cu, random);
+                    random_streams.scene_seed = (uint32)(random);
                     velocity[index] = (random & 8191u) - 4096u;
                 }
                 game_emit_wide_particles(8u, x, y, z, velocity[0], velocity[1], velocity[2]);
                 x = r_u32(first_record);
                 y = r_u32(first_record + 4u);
-                random = r_u32(0x800EF50Cu);
+                random = random_streams.scene_seed;
                 z = r_u32(first_record + 8u);
                 for (index = 0u; index < 3u; ++index) {
                     random = (uint32)((sint32)random >> 1) ^ (random << 3);
-                    w_u32(0x800EF50Cu, random);
+                    random_streams.scene_seed = (uint32)(random);
                     velocity[index] = (random & 8191u) - 4096u;
                 }
                 game_emit_narrow_particles(8u, x, y, z, velocity[0], velocity[1], velocity[2]);
@@ -1106,13 +1107,13 @@ void game_draw_burst_core(uint32 x, uint32 y, uint32 size, uint32 depth)
         size = 2u;
     half = (uint32)((sint32)size >> 1);
     if (depth != 0x114Fu) {
-        random = r_u32(0x800EF50Cu);
+        random = random_streams.scene_seed;
         next = (uint32)((sint32)random >> 1) ^ (random << 3);
         offset_x = (next & 32767u) % half;
         random = (uint32)((sint32)next >> 1) ^ (next << 3);
         offset_y = (random & 32767u) % half;
         quarter = (uint32)((sint32)size >> 2);
-        w_u32(0x800EF50Cu, random);
+        random_streams.scene_seed = (uint32)(random);
         x += offset_x - quarter;
         y += offset_y - quarter;
     }
@@ -1241,8 +1242,9 @@ void game_normalize_direction_native(VECTOR *output, VECTOR *input)
 
 uint32 game_probe_target_path_native(uint32 source, uint32 distance, const VECTOR *origin, const VECTOR *direction)
 {
+    const MODEL_COLLISION *metadata;
     VECTOR relative, transformed;
-    uint32 list, object, flags, model, table, metadata, bound, sample, along, product, x, y, z, scale;
+    uint32 list, object, flags, model, bound, sample, along, product, x, y, z, scale;
     uint32 relative_x, relative_y, relative_z, magnitude_x, magnitude_y, magnitude_z;
     FUNCTION_MARKER(0x800AF4C8, "GAME.OVL");
     for (list = 0u; list < 2u; ++list) {
@@ -1251,10 +1253,10 @@ uint32 game_probe_target_path_native(uint32 source, uint32 distance, const VECTO
             flags = r_u32(object + 0x114u);
             if ((flags & 16u) != 0u && object != source) {
                 model = r_u32(object + 0x74u);
-                table = r_u32(0x80046178u);
-                metadata = r_u32(table + model * 132u + 4u);
-                bound = r_u32(metadata + 16u);
-                (void)r_u32(metadata + 8u);
+                XASSERT(model < MODEL_CAPACITY);
+                metadata = model_table.records[model].collision;
+                XASSERT(metadata != NULL);
+                bound = metadata->radius;
                 along = 0u;
                 for (sample = 0u; sample < 5u; ++sample) {
                     product = (uint32)direction->vx * along;
@@ -1299,16 +1301,18 @@ uint32 game_probe_target_path_native(uint32 source, uint32 distance, const VECTO
 void game_choose_target_vertex_native(uint32 source, uint32 target, SVECTOR *output)
 {
     VECTOR difference, local;
-    uint32 model, source_x, table, target_x, descriptor, value, target_value, source_value, scale;
+    const MODEL_VERTEX_GRID *grid;
+    uint32 model, source_x, target_x, value, target_value, source_value, scale;
     uint32 axis, longitudinal, angular_y, angular_x, extent, column, angular, numerator, choice, frame;
     uint32 mesh, vertices, vertex, vertex_index, coordinate;
     sint32 lower, upper, denominator;
     FUNCTION_MARKER(0x800AF120, "GAME.OVL");
     model = r_u32(source + 0x74u);
     source_x = r_u32(source + 8u);
-    table = r_u32(0x80046178u);
     target_x = r_u32(target + 8u);
-    descriptor = r_u32(table + model * 132u + 8u);
+    XASSERT(model < MODEL_CAPACITY);
+    grid = &model_table.records[model].grid;
+    XASSERT(grid->reservation != 0);
     difference.vx = (sint32)(target_x - source_x);
     target_value = r_u32(target + 12u);
     source_value = r_u32(source + 12u);
@@ -1335,7 +1339,7 @@ void game_choose_target_vertex_native(uint32 source, uint32 target, SVECTOR *out
             scale = 0u - scale;
         local.vz = (sint32)((uint32)local.vz << (scale & 31u));
     }
-    axis = r_u32(descriptor);
+    axis = grid->axis;
     if (axis == 0u) {
         longitudinal = (uint32)local.vx;
         angular_x = (uint32)local.vy;
@@ -1349,7 +1353,7 @@ void game_choose_target_vertex_native(uint32 source, uint32 target, SVECTOR *out
         angular_x = (uint32)local.vy;
         angular_y = (uint32)local.vx;
     }
-    extent = r_u32(descriptor + 4u);
+    extent = grid->extent;
     lower = (sint32)(0u - extent) >> 1;
     upper = (sint32)extent >> 1;
     if ((sint32)longitudinal <= lower)
@@ -1365,7 +1369,7 @@ void game_choose_target_vertex_native(uint32 source, uint32 target, SVECTOR *out
             value = (uint32)upper + longitudinal;
         else
             value = (uint32)upper;
-        denominator = r_s32(descriptor + 4u);
+        denominator = (sint32)grid->extent;
         numerator = value << 4;
         if (denominator == 0)
             xport_mips_break(7u);
@@ -1381,7 +1385,7 @@ void game_choose_target_vertex_native(uint32 source, uint32 target, SVECTOR *out
     if ((sint32)angular < 0)
         angular += 15u;
     choice = (uint32)random_between(0, 2) & 255u;
-    frame = r_u32(0x800F2398u);
+    frame = model_target_phase;
     if (choice == 0u)
         angular += (frame & 1u) != 0u ? 0u - 3u : 3u;
     else if (choice == 1u)
@@ -1400,18 +1404,18 @@ void game_choose_target_vertex_native(uint32 source, uint32 target, SVECTOR *out
     if ((sint32)column >= 16)
         column = 15u;
     model = r_u32(source + 0x74u);
-    table = r_u32(0x80046178u);
-    mesh = r_u32(table + model * 132u);
-    vertex_index = (uint32)r_s16(descriptor + column * 34u + angular * 2u + 8u);
+    XASSERT(model < MODEL_CAPACITY);
+    mesh = model_table.records[model].mesh;
+    vertex_index = (uint32)grid->vertex[column][angular];
     vertices = r_u32(mesh);
     vertex = vertices + (vertex_index << 3);
     coordinate = r_u16(vertex);
     output->vx = (sint16)coordinate;
     coordinate = r_u16(vertex + 2u);
     output->vy = (sint16)coordinate;
-    frame = r_u32(0x800F2398u);
+    frame = model_target_phase;
     coordinate = r_u16(vertex + 4u);
-    w_u32(0x800F2398u, frame + 1u);
+    model_target_phase = frame + 1u;
     output->vz = (sint16)coordinate;
 }
 
@@ -1420,7 +1424,7 @@ uint32 game_is_weapon_target_in_range(uint32 source, uint32 target, uint32 range
 {
     SVECTOR vertex;
     VECTOR origin, difference, direction;
-    uint32 scale, value, position, x, y, z, distance, model, table, radius, limit;
+    uint32 scale, value, position, x, y, z, distance, model, radius, limit;
     FUNCTION_MARKER(0x800EC57C, "GAME.OVL");
     game_choose_target_vertex_native(source, target, &vertex);
     ApplyMatrix((MATRIX *)psx_addr(source + 0x11Cu, 20u), &vertex, &origin);
@@ -1441,10 +1445,10 @@ uint32 game_is_weapon_target_in_range(uint32 source, uint32 target, uint32 range
     difference.vz = (sint32)z;
     distance = (uint32)vector_length_approx((sint32)x, (sint32)y, (sint32)z);
     scale = r_u32(source + 0x84u);
-    w_u32(0x80046174u, distance);
+    target_geometry.distance = distance;
     model = r_u32(source + 0x74u);
-    table = r_u32(0x80046178u);
-    radius = r_u32(table + model * 132u + 0x6Cu);
+    XASSERT(model < MODEL_CAPACITY);
+    radius = model_table.records[model].radius;
     if ((sint32)scale > 0)
         value = radius << (scale & 31u);
     else {
@@ -1452,13 +1456,13 @@ uint32 game_is_weapon_target_in_range(uint32 source, uint32 target, uint32 range
             scale = 0u - scale;
         value = (uint32)((sint32)radius >> (scale & 31u));
     }
-    w_u32(0x8011F130u, range + value);
-    distance = r_u32(0x80046174u);
-    limit = r_u32(0x8011F130u);
+    gameplay_scratch = range + value;
+    distance = target_geometry.distance;
+    limit = gameplay_scratch;
     if ((sint32)limit < (sint32)distance)
         return 0u;
     game_normalize_direction_native(&direction, &difference);
-    distance = r_u32(0x80046174u);
+    distance = target_geometry.distance;
     return game_probe_target_path_native(source, distance, &origin, &direction) != 0u;
 }
 
@@ -1470,10 +1474,10 @@ void game_update_weapon_state(void)
     uint32 scan_index, weapon_index, weapon, assigned, identity, best, minimum, chosen, load;
     sint32 rotation, rotation_limit;
     FUNCTION_MARKER(0x800EA5EC, "GAME.OVL");
-    region = r_u32(0x800311C0u);
+    region = video_standard;
     periodic = 0u;
     if (region != 0u) {
-        frame = r_u32(0x800311B8u);
+        frame = frame_number;
         if ((frame & 3u) == 0u)
             periodic = 1u;
     }
@@ -1497,7 +1501,7 @@ void game_update_weapon_state(void)
                 periodic = r_u32(0x800F2B68u);
                 mode = r_u32(record + 0x2Cu);
                 timer -= periodic;
-                frame = r_u32(0x800311B8u);
+                frame = frame_number;
                 w_u32(record + 0x24u, timer);
                 age = frame - timer;
                 if (mode == 1u) {
@@ -1523,7 +1527,7 @@ void game_update_weapon_state(void)
                 }
             }
             for (index = 0u; index < 9u; ++index) {
-                frame = r_u32(0x800311B8u);
+                frame = frame_number;
                 record = block + 0x120u + index * 0x2Cu;
                 if (r_u8(record) == 0u)
                     continue;
@@ -1579,7 +1583,7 @@ void game_update_weapon_state(void)
             control = block + 0x2ACu;
             if (value == 0u)
                 goto weapon_control_done;
-            frame = r_u32(0x800311B8u);
+            frame = frame_number;
             timer = r_u32(block + 0x468u);
             if (frame - timer >= 60u) {
                 w_u32(block + 0x468u, frame);
@@ -1593,13 +1597,13 @@ void game_update_weapon_state(void)
                 }
                 w_u8(control + 0x1C2u, 0u);
                 w_u8(control + 0x1C0u, 0u);
-                identity = (uint32)r_s16(0x80059612u);
+                identity = (uint32)object_pool.player_side;
                 value = r_u32(object);
                 flags = 0u;
                 if (value == identity)
                     flags = r_u32(object + 0x114u);
                 if (value != identity || (flags & 0x10000000u) != 0u) {
-                    if (r_u32(0x800EDD20u) == 0u) {
+                    if (god_mode == 0u) {
                         player = r_u32(0x80040FDCu);
                         limit = r_u32(control + 0x1B8u);
                         if (game_is_weapon_target_in_range(object, player, limit) != 0u) {
@@ -1679,7 +1683,7 @@ void game_update_weapon_state(void)
                         identity = r_u16(assigned + 0x24Au);
                         value = r_u16(weapon + 0x10u);
                         if (identity == value) {
-                            frame = r_u32(0x800311B8u);
+                            frame = frame_number;
                             timer = r_u32(weapon + 0x18u);
                             limit = r_u16(weapon + 2u);
                             if ((sint32)(frame - timer) < (sint32)limit)
@@ -1763,7 +1767,7 @@ void game_update_weapon_state(void)
                 identity = r_u16(assigned + 0x24Au);
                 w_u16(weapon + 0x10u, (uint16)identity);
                 value = (uint32)random_between(5, 15);
-                frame = r_u32(0x800311B8u);
+                frame = frame_number;
                 w_u32(weapon + 0x18u, frame + value);
                 assigned = r_u32(weapon + 12u);
                 player = r_u32(0x80040FDCu);
@@ -1775,7 +1779,7 @@ maintain_control_weapon:
                 assigned = r_u32(weapon + 12u);
                 if (assigned == 0u)
                     goto clear_control_weapon;
-                frame = r_u32(0x800311B8u);
+                frame = frame_number;
                 timer = r_u32(weapon + 0x14u);
                 mode = r_u8(weapon + 0x1Du);
                 age = frame - timer;
@@ -1812,14 +1816,14 @@ weapon_control_done:
                 mode = r_u32(block + 0x480u);
                 if (mode == 1u) {
                     timer = r_u32(block + 0x47Cu);
-                    frame = r_u32(0x800311B8u);
+                    frame = frame_number;
                     if (frame < timer)
                         w_u32(block + 0x480u, 0u);
                 } else {
                     timer = r_u32(block + 0x47Cu);
-                    frame = r_u32(0x800311B8u);
+                    frame = frame_number;
                     value = timer - frame;
-                    w_u32(0x8011F130u, value);
+                    gameplay_scratch = value;
                     if ((sint32)value <= 0)
                         w_u32(block + 0x480u, 1u);
                 }
@@ -1831,8 +1835,8 @@ next_weapon_object:
                 object = r_u32(object + 0x1D4u);
         }
     }
-    value = r_u32(0x800F2398u);
-    w_u32(0x800F2398u, value + 1u);
+    value = model_target_phase;
+    model_target_phase = value + 1u;
 }
 
 
@@ -1846,8 +1850,8 @@ void game_update_and_draw_scene(void)
     if (r_u32(0x800ECEA8u) != 0u)
         return;
     step = r_s16(0x800ECEBCu);
-    value = r_u32(0x80059630u);
-    w_u32(0x80059630u, value + (uint32)step);
+    value = mission_stats.ticks;
+    mission_stats.ticks = (uint32)(value + (uint32)step);
     render_select_buffer(0x1160u);
     game_reset_object_collision_links();
     if (r_u32(0x80031134u) == 0u)
@@ -1856,7 +1860,7 @@ void game_update_and_draw_scene(void)
     game_update_scene_objects();
     game_update_scene_effects();
     if (r_u32(0x80031134u) == 0u) {
-        flags = r_u32(0x80053684u);
+        flags = frame_buttons.pressed;
         if ((flags & 0x100u) != 0u) {
             player = r_u32(0x80040FDCu);
             if (r_u32(player) == 0x66u && r_s16(0x8005961Cu) != 0)
@@ -1887,7 +1891,7 @@ void game_update_and_draw_scene(void)
     game_update_selected_object_link();
     game_draw_message_queue();
     game_draw_queued_scene_messages();
-    phase = r_u32(0x800ED394u);
+    phase = sky_mesh.warphole_ticks;
     if (phase != 0u)
         game_draw_partial_rotating_mesh(phase);
     game_update_nearby_effect_audio();
@@ -1955,14 +1959,14 @@ void game_draw_muzzle_glow_for_camera_native(const VECTOR *position, uint32 came
         y = (uint32)((sint32)y >> 1);
         z = (uint32)((sint32)z >> 1);
     }
-    w_u32(0x80034D6Cu, 0u);
-    w_u32(0x80034D70u, 0u);
-    w_u32(0x80034D74u, 0u);
+    camera_state.render.t[0] = 0;
+    camera_state.render.t[1] = 0;
+    camera_state.render.t[2] = 0;
     vertex.vx = (sint16)x;
     vertex.vy = (sint16)y;
     vertex.vz = (sint16)z;
-    SetTransMatrix((MATRIX *)psx_addr(0x80034D58u, 32u));
-    SetRotMatrix((MATRIX *)psx_addr(0x80034D58u, 20u));
+    SetTransMatrix(&camera_state.render);
+    SetRotMatrix(&camera_state.render);
     depth = (uint32)RotTransPers(&vertex, &screen, &projection, &flags);
     if (depth == 0u)
         return;
@@ -1984,12 +1988,13 @@ void game_draw_muzzle_glow_for_camera_native(const VECTOR *position, uint32 came
 }
 
 
-uint32 game_create_aimed_projectile(uint32 source, uint32 target, uint32 mode)
+EFFECT *game_create_aimed_projectile(uint32 source, uint32 target, uint32 mode)
 {
     SVECTOR vertex;
     VECTOR origin, difference, direction;
-    uint32 scale, position, x, y, z, player, distance, quotient, value, product, type, effect, speed;
-    uint32 model, table, radius, numerator, velocity, next_velocity, multiplier;
+    uint32 scale, position, x, y, z, player, distance, quotient, value, product, type, speed;
+    EFFECT *effect;
+    uint32 model, radius, numerator, velocity, next_velocity, multiplier;
     sint32 denominator;
     FUNCTION_MARKER(0x800AED2C, "GAME.OVL");
     game_choose_target_vertex_native(source, target, &vertex);
@@ -2020,7 +2025,7 @@ uint32 game_create_aimed_projectile(uint32 source, uint32 target, uint32 mode)
     difference.vz = (sint32)z;
     if (target == player) {
         distance = (uint32)vector_length_approx((sint32)x, (sint32)y, (sint32)z);
-        denominator = r_s32(0x800EF108u);
+        denominator = (sint32)combat_settings.turret_laser_speed;
         if (denominator == 0)
             xport_mips_break(7u);
         if (distance == 0x80000000u && denominator == -1)
@@ -2032,7 +2037,7 @@ uint32 game_create_aimed_projectile(uint32 source, uint32 target, uint32 mode)
         difference.vy = (sint32)((uint32)difference.vy + value * quotient);
         value = (uint32)(r_s32(target + 0x1Cu) >> 8);
         product = value * quotient;
-        w_u32(0x80046174u, distance);
+        target_geometry.distance = distance;
         difference.vz = (sint32)((uint32)difference.vz + product);
     } else {
         value = (uint32)random_between(0, 0xA28);
@@ -2043,56 +2048,56 @@ uint32 game_create_aimed_projectile(uint32 source, uint32 target, uint32 mode)
         difference.vz = (sint32)((uint32)difference.vz + value);
     }
     game_normalize_direction_native(&direction, &difference);
-    type = r_u32(0x800EF154u);
+    type = combat_settings.shots.turret.type;
     effect = game_allocate_effect(type, source);
     value = (uint32)direction.vx;
-    speed = r_u32(0x800EF108u);
+    speed = combat_settings.turret_laser_speed;
     product = value * speed;
-    w_u32(effect + 0x20u, (uint32)((sint32)product >> 12));
+    effect->velocity.vx = (sint32)((uint32)((sint32)product >> 12));
     product = (uint32)direction.vy * speed;
-    w_u32(effect + 0x24u, (uint32)((sint32)product >> 12));
+    effect->velocity.vy = (sint32)((uint32)((sint32)product >> 12));
     product = (uint32)direction.vz * speed;
-    w_u32(effect + 0x28u, (uint32)((sint32)product >> 12));
-    w_u32(effect, (uint32)origin.vx);
-    w_u32(effect + 4u, (uint32)origin.vy);
-    w_u32(effect + 8u, (uint32)origin.vz);
-    value = r_u32(0x800EF158u);
-    w_u16(effect + 0x3Cu, (uint16)value);
+    effect->velocity.vz = (sint32)((uint32)((sint32)product >> 12));
+    effect->position.vx = (sint32)((uint32)origin.vx);
+    effect->position.vy = (sint32)((uint32)origin.vy);
+    effect->position.vz = (sint32)((uint32)origin.vz);
+    value = combat_settings.shots.turret.category;
+    effect->category = (uint16)value;
     if (mode != 0u)
-        w_u16(effect + 0x46u, 0u);
+        effect->flags = (uint16)(0u);
     else {
-        value = r_u16(effect + 0x46u);
-        w_u16(effect + 0x46u, (uint16)(value | 1u));
+        value = (uint16)effect->flags;
+        effect->flags = (uint16)(value | 1u);
     }
     model = r_u32(source + 0x74u);
-    table = r_u32(0x80046178u);
-    radius = r_u32(table + model * 132u + 0x6Cu);
+    XASSERT(model < MODEL_CAPACITY);
+    radius = model_table.records[model].radius;
     scale = r_u32(source + 0x84u);
     numerator = (radius << (scale & 31u)) + 0x320C8u;
-    denominator = r_s32(0x800EF108u);
+    denominator = (sint32)combat_settings.turret_laser_speed;
     if (denominator == 0)
         xport_mips_break(7u);
     if (numerator == 0x80000000u && denominator == -1)
         xport_mips_break(0x5Du);
     quotient = (uint32)((sint32)numerator / denominator);
-    w_u32(effect + 0x2Cu, numerator);
-    w_u32(effect + 0x2Cu, quotient);
-    velocity = r_u32(effect + 0x20u);
-    multiplier = r_u32(0x800EF160u);
+    effect->lifetime = numerator;
+    effect->lifetime = quotient;
+    velocity = (uint32)effect->velocity.vx;
+    multiplier = combat_settings.shots.turret.streak_scale;
     product = velocity * multiplier;
-    next_velocity = r_u32(effect + 0x24u);
-    w_u16(effect + 0x36u, (uint16)product);
-    multiplier = r_u32(0x800EF160u);
+    next_velocity = (uint32)effect->velocity.vy;
+    effect->streak[0] = (sint16)(uint16)(product);
+    multiplier = combat_settings.shots.turret.streak_scale;
     product = next_velocity * multiplier;
-    next_velocity = r_u32(effect + 0x28u);
-    w_u16(effect + 0x38u, (uint16)product);
-    multiplier = r_u32(0x800EF160u);
+    next_velocity = (uint32)effect->velocity.vz;
+    effect->streak[1] = (sint16)(uint16)(product);
+    multiplier = combat_settings.shots.turret.streak_scale;
     product = next_velocity * multiplier;
-    w_u16(effect + 0x3Au, (uint16)product);
+    effect->streak[2] = (sint16)(uint16)(product);
     value = r_u32(source);
-    w_u32(effect + 0x14u, value == 3u ? 0x800EF3F4u : 0x800EF374u);
-    w_u32(effect + 0x1Cu, 4u);
-    w_u32(effect + 0x68u, 0x800EEC1Cu);
+    effect->palette = value == 3u ? &streak_colors[STREAK_TURRET_BLUE] : &streak_colors[STREAK_TURRET_GREEN];
+    effect->maximum_shift = 4u;
+    effect->damage_source = DAMAGE_TURRET_BOLT;
     game_draw_muzzle_glow_native(&origin);
     return effect;
 }
