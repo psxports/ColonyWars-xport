@@ -1,6 +1,8 @@
 #ifndef CONFIGURATION_H
 #define CONFIGURATION_H
 
+struct GAME_OBJECT;
+
 #include "xport.h"
 
 typedef struct MODEL_INDICES
@@ -41,14 +43,17 @@ typedef struct MODEL_INDICES
     uint32 pdroneb, pdronec;
 } MODEL_INDICES;
 
-enum { MODEL_JUMPGATE = 1024, MODEL_WARPGATE = 1025 };
+enum
+{
+    MODEL_JUMPGATE = 1024,
+    MODEL_WARPGATE = 1025
+};
 
 extern MODEL_INDICES model_indices;
 extern uint32 god_mode;
 extern uint32 gameplay_scratch;
 
 void game_clear_model_indices(void);
-void game_start_ship(uint32 ship, uint32 object);
 
 typedef struct PLAYER_DEFAULTS
 {
@@ -71,6 +76,27 @@ typedef struct CRAFT_HANDLING
 {
     FLIGHT_AXIS_SETTINGS thrust, afterburner, yaw, pitch, roll;
 } CRAFT_HANDLING;
+
+enum
+{
+    PLAYER_CRAFT_COUNT = 10
+};
+
+typedef struct ENGINE_ANCHOR
+{
+    uint32 vertex0, vertex1, width, len;
+} ENGINE_ANCHOR;
+
+typedef struct PLAYER_CRAFT
+{
+    const char *name, *cockpit;
+    sint16 view_model;
+    const CRAFT_HANDLING *handling;
+    const sint16 *weapon_modes;
+    ENGINE_ANCHOR engines[3];
+} PLAYER_CRAFT;
+
+extern const PLAYER_CRAFT player_craft[PLAYER_CRAFT_COUNT];
 
 typedef struct LASER_SETTINGS
 {
@@ -160,39 +186,99 @@ extern PLAYER_DEFAULTS player_defaults;
 extern MISSION_LIMITS mission_limits;
 extern COMBAT_SETTINGS combat_settings;
 
-void game_reset_configuration(void);
+void cfg_reset(void);
+const char *cfg_read_line(const char *src, const char *end, char *line);
+uint32 cfg_split_arguments(char *line, const char **arguments, uint32 capacity);
+void cfg_init_model_names(void);
+void cfg_load(const char *name);
+uint32 cfg_find_model(const char *name);
+void cfg_bind_model(const char *name, uint32 model_idx);
+
 const CRAFT_HANDLING *game_craft_handling(uint32 player_type);
 
-extern const char configuration_keyword_storage[90][21];
 extern const char *const front_view_keywords[35];
-extern const char *const game_config_keywords[10];
 extern const char *const game_level_keywords[48];
 
 sint32 string_table_find(const char *text, const char *const *table);
 
-typedef struct FRONT_VIEW_COMMAND {
-    uint32 (*no_arguments)(void);
-    uint32 (*arguments_only)(const uint32 *arguments, uint32 first);
-    uint32 (*arguments_count)(const uint32 *arguments, uint32 first, sint32 count);
+typedef struct FRONT_VIEW_COMMAND
+{
+    void (*no_arguments)(void);
+    void (*arguments_only)(const char *const *arguments, uint32 command_idx);
+    void (*arguments_count)(const char *const *arguments, uint32 command_idx, sint32 arg_count);
 } FRONT_VIEW_COMMAND;
 
-typedef struct GAME_CONFIG_COMMAND {
-    void (*no_arguments)(void);
-    void (*arguments_only)(const uint32 *arguments, uint32 first);
-    sint32 (*arguments_result)(const uint32 *arguments, uint32 first);
-} GAME_CONFIG_COMMAND;
-
 extern const FRONT_VIEW_COMMAND front_view_commands[34];
-extern const GAME_CONFIG_COMMAND game_config_command_storage[10];
-extern const GAME_CONFIG_COMMAND *const game_config_commands;
 
-typedef struct GAME_LEVEL_COMMAND {
+typedef struct GAME_LEVEL_COMMAND
+{
     void (*no_arguments)(void);
-    void (*arguments_only)(const uint32 *arguments, uint32 first);
+    void (*arguments_only)(const char *const *arguments, uint32 command_idx);
 } GAME_LEVEL_COMMAND;
 
-extern const GAME_LEVEL_COMMAND game_level_command_storage[49];
 extern const GAME_LEVEL_COMMAND *const game_level_commands;
+
+enum
+{
+    SHIP_COMMAND_CAPACITY = 100,
+    SHIP_PARAMETER_CAPACITY = 26
+};
+
+typedef struct SHIP_COMMAND
+{
+    uint32 kind, count;
+    uint32 parameters[SHIP_PARAMETER_CAPACITY];
+} SHIP_COMMAND;
+
+enum
+{
+    TASK_LIST_CAPACITY = 20,
+    TASK_LIST_LENGTH = 22,
+    WAYPOINT_CAPACITY = 60
+};
+
+typedef struct SCRIPT_WAYPOINT
+{
+    uint32 x, y, z;
+} SCRIPT_WAYPOINT;
+
+typedef struct MISSION_BOUNDARY
+{
+    sint16 mode, waypoint;
+    uint16 ticks;
+    uint32 warning_distance, return_distance;
+} MISSION_BOUNDARY;
+
+enum
+{
+    SCRIPT_SHIP_COUNT = 20
+};
+
+typedef struct SCRIPT_SHIP
+{
+    uint32 category, speed, alternate_speed, shield, hull, sensor;
+    uint16 intelligence, vel_step, turn_rate, scale, model, name_slot;
+    uint16 size, destroyed, docked, spawned, task_list;
+    char model_name[14];
+} SCRIPT_SHIP;
+
+extern SCRIPT_SHIP script_ships[SCRIPT_SHIP_COUNT];
+extern sint16 mining_ship;
+
+typedef struct SHIP_SCRIPT
+{
+    uint32 sel_ship, category_override;
+    uint32 next_command, command_words;
+    SHIP_COMMAND commands[SHIP_COMMAND_CAPACITY];
+    uint32 sel_list, list_len;
+    uint32 task_lists[TASK_LIST_CAPACITY][TASK_LIST_LENGTH];
+    uint32 next_waypoint;
+    SCRIPT_WAYPOINT waypoints[WAYPOINT_CAPACITY];
+    MISSION_BOUNDARY boundary;
+} SHIP_SCRIPT;
+
+extern SHIP_SCRIPT ship_script;
 extern uint32 game_level_token_mode;
+sint32 game_lookup_script_task(const char *text);
 
 #endif

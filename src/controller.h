@@ -3,7 +3,14 @@
 
 #include "xport.h"
 
-enum { PAD_PORT_COUNT = 2, PAD_AXIS_COUNT = 4, PAD_PROFILE_COUNT = 5, PAD_DEVICE_COUNT = 3, PAD_PRESET_COUNT = 6 };
+enum
+{
+    PAD_PORT_COUNT = 2,
+    PAD_AXIS_COUNT = 4,
+    PAD_PROFILE_COUNT = 5,
+    PAD_DEVICE_COUNT = 3,
+    PAD_PRESET_COUNT = 6
+};
 
 typedef struct CONTROLLER_PACKET
 {
@@ -20,7 +27,7 @@ typedef struct CONTROLLER_COMMAND
 
 typedef struct CONTROLLER_AXIS
 {
-    uint8 direction, center, dead_zone, limit;
+    uint8 dir, center, dead_zone, limit;
 } CONTROLLER_AXIS;
 
 typedef struct CONTROLLER_BINDINGS
@@ -49,8 +56,8 @@ typedef enum FLIGHT_ACTION
     CONTROL_FIRE_PRIMARY,
     CONTROL_NEXT_SECONDARY,
     CONTROL_FIRE_SECONDARY,
-    CONTROL_CAMERA_FIRST,
-    CONTROL_CAMERA_SECOND,
+    CONTROL_CAMERA_CHORD0,
+    CONTROL_CAMERA_CHORD1,
     CONTROL_ACTION_COUNT
 } FLIGHT_ACTION;
 
@@ -58,18 +65,18 @@ typedef struct CONTROLLER_OUTPUT
 {
     uint8 motion[CONTROL_DIRECTION_COUNT];
     uint8 held[CONTROL_ACTION_COUNT];
-    uint8 extra;
+    uint8 aux_button;
     uint8 pressed[CONTROL_ACTION_COUNT];
 } CONTROLLER_OUTPUT;
 
 typedef struct CONTROLLER_STATE
 {
-    CONTROLLER_PACKET current[PAD_PORT_COUNT];
+    CONTROLLER_PACKET cur[PAD_PORT_COUNT];
     CONTROLLER_COMMAND command[PAD_PORT_COUNT];
     CONTROLLER_OUTPUT output[PAD_PORT_COUNT];
     CONTROLLER_BINDINGS profiles[PAD_PROFILE_COUNT];
     CONTROLLER_BINDINGS *active;
-    uint8 previous_type;
+    uint8 prev_type;
     uint8 disconnected;
 } CONTROLLER_STATE;
 
@@ -87,23 +94,17 @@ typedef struct DEMO_INPUT
     CONTROLLER_PACKET packet;
     CONTROLLER_BINDINGS bindings;
     uint32 mode, selection, sample_count, finished;
-    uint16 sample_index;
+    uint16 sample_word_idx;
     uint32 sample_capacity;
     uint16 samples[DEMO_SAMPLE_CAPACITY];
 } DEMO_INPUT;
 
-extern CONTROLLER_STATE controllers;
+extern CONTROLLER_STATE pads;
 extern DEMO_INPUT demo_input;
 
-void controller_reset(void);
-sint32 pad_init_config(void);
-CONTROLLER_BINDINGS *controller_profile(uint8 type);
-sint32 pad_initialize(void);
-uint32 pad_set_axis(sint32 axis, sint32 value, uint32 pad);
-sint32 pad_scale_axis(sint32 center, sint32 dead_zone, sint32 limit, uint32 sample);
-sint32 input_append_rec(uint32 value);
-uint32 input_next_rec(sint32 cancel);
-sint32 pad_update_replay(uint32 pad);
+void pad_init_state(void);
+sint32 pad_init_profiles(void);
+sint32 pad_init_ports(void);
 sint32 pad_update(uint32 pad);
 
 #endif

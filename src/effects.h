@@ -2,9 +2,15 @@
 #define EFFECTS_H
 
 #include "psx.h"
+#include "fixed_math.h"
+#include "models.h"
 #include "configuration.h"
 
-enum { EFFECT_CAPACITY = 314, EFFECT_TYPES = 10 };
+enum
+{
+    EFFECT_CAPACITY = 314,
+    EFFECT_TYPES = 10
+};
 
 typedef struct STREAK_COLOR
 {
@@ -28,32 +34,34 @@ extern const sint32 asteroid_detail_distances[4];
 typedef struct EFFECT_MODEL
 {
     const sint32 *detail_distances;
-    MATRIX rotation;
-    uint32 index, mesh;
+    MATRIX rot;
+    uint32 base_idx;
+    const MODEL_GEOMETRY *mesh;
     sint16 normalize_countdown;
     sint16 spin[3];
 } EFFECT_MODEL;
 
 typedef struct EFFECT EFFECT;
+
 struct EFFECT
 {
-    VECTOR position, velocity;
+    VECTOR pos, vel;
     uint32 color, alternate_color;
-    const STREAK_COLOR *palette;
+    const STREAK_COLOR *pal;
     uint32 maximum_shift;
-    uint32 lifetime, previous_distance;
+    uint32 lifetime, prev_distance;
     uint16 scale;
-    sint16 streak[3];
+    LOCAL_VECTOR streak;
     uint16 category, type, radius, visible, flags;
-    EFFECT *next, *previous, *next_of_type, *previous_of_type;
-    uint32 owner;
+    EFFECT *next, *prev, *next_of_type, *prev_of_type;
+    struct GAME_OBJECT *owner;
     uint16 owner_id, excluded_kind;
     void (*contact)(EFFECT *effect, EFFECT *other);
-    DAMAGE_SOURCE damage_source;
+    DAMAGE_SOURCE damage_src;
     uint32 heap_reservation;
     EFFECT_MODEL model;
     EFFECT *linked_shot;
-    uint16 collision_checked;
+    uint16 col_checked;
 };
 
 typedef struct EFFECT_POOL
@@ -69,6 +77,7 @@ typedef struct EFFECT_POOL
 } EFFECT_POOL;
 
 extern EFFECT_POOL effect_pool;
+extern uint32 active_fragments;
 void effects_reset(void);
 
 #endif

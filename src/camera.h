@@ -1,14 +1,28 @@
 #ifndef CAMERA_H
 #define CAMERA_H
 
-#include "psx.h"
+#include "objects.h"
+
+struct LOADING_MODEL;
+
+typedef struct CAMERA_TARGET
+{
+    GAME_OBJECT *object;
+    const struct LOADING_MODEL *loading;
+} CAMERA_TARGET;
 
 typedef struct CAMERA_STATE
 {
+    OBJECT_MOTION *active, *follow_camera;
+    GAME_OBJECT *reference, *eye_object;
+    CAMERA_TARGET subject, target;
+    const VECTOR *focus;
     uint32 mode;
     uint32 alternate_follow;
     uint32 x, y, z;
+    OBJECT_MOTION follow_motion;
     VECTOR up;
+    MATRIX unscaled_view;
     MATRIX view;
     MATRIX render;
     uint32 basis_selector;
@@ -21,27 +35,19 @@ typedef struct CAMERA_STATE
 extern CAMERA_STATE camera_state;
 
 void camera_reset_follow(void);
-void camera_set_target(uint32 object);
+void camera_set_target(GAME_OBJECT *object, const struct LOADING_MODEL *loading);
 uint32 camera_set_follow_distance(uint32 distance, uint32 smooth);
-uint32 camera_set_position(uint32 vector);
-uint32 camera_set_position_native(const VECTOR *vector);
-uint32 camera_enable_flag20(void);
+OBJECT_MOTION *camera_set_pos(const VECTOR *pos);
+uint32 camera_lock_up(void);
 void camera_set_up(uint32 x, uint32 y, uint32 z);
 uint32 camera_build_axes(VECTOR *forward_input, VECTOR *up_input);
-uint32 camera_follow_target(void);
 uint32 camera_apply_vertical_scale(void);
 uint32 camera_update_modes(void);
-uint32 camera_from_transform(uint32 transform);
-uint32 camera_from_direction(uint32 object);
-uint32 camera_look_at_object_point(uint32 object);
 uint32 camera_dispatch(void);
-uint32 camera_set_target_pair(uint32 object, uint32 reference);
-uint32 camera_set_offset(uint32 vector, uint32 first_parameter, uint32 second_parameter);
-uint32 camera_set_look_at_object_offset(uint32 object, uint32 vector);
-uint32 camera_set_look_at_point(uint32 vector);
-uint32 camera_set_look_at_object(uint32 object);
-uint32 camera_apply_translation(uint32 vector);
-uint32 camera_apply_translation_native(const VECTOR *vector);
+uint32 camera_set_target_pair(GAME_OBJECT *object, GAME_OBJECT *reference);
+uint32 camera_set_eye_object(GAME_OBJECT *object);
+uint32 camera_set_focus(const VECTOR *point);
+uint32 camera_apply_translation(const VECTOR *translation);
 uint32 camera_request_snap(void);
 
 #endif

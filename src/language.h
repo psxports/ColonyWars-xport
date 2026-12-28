@@ -3,6 +3,6 @@
 
 #include "xport.h"
 
-extern uint32 language_index;
+extern uint32 language_idx;
 
 #endif

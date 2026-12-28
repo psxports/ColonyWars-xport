@@ -3,10 +3,54 @@
 
 #include "psx.h"
 
-typedef struct STREAM_REQUEST {
+typedef struct STREAM_CLIP
+{
+    CdlLOC pos;
+    uint32 channel, duration;
+} STREAM_CLIP;
+
+typedef struct STREAM_INDEX
+{
+    STREAM_CLIP *clips;
+    uint32 count, reservation;
+} STREAM_INDEX;
+
+extern STREAM_INDEX menu_database, scr_database, menu_missions;
+extern STREAM_CLIP mission_music, options_voice, briefing_voice;
+
+STREAM_INDEX stream_load_sector_idx(const char *idx_name, const char *data_name);
+void stream_free_idx(STREAM_INDEX *idx);
+STREAM_CLIP stream_clip(const STREAM_INDEX *idx, uint32 clip_idx);
+STREAM_CLIP database_clip(uint32 clip_idx);
+
+// the request state becomes the playback state when fade-in completes
+enum
+{
+    STREAM_IDLE = 0,
+    STREAM_TEXT = 1,
+    STREAM_VOICE = 2,
+    STREAM_BACKGROUND = 3,
+    STREAM_SEEK = 4,
+    STREAM_WAIT_READY = 5,
+    STREAM_FADE_IN = 6,
+    STREAM_FADE_OUT = 7,
+    STREAM_PAUSED = 8,
+    STREAM_SET_FILTER = 9,
+    STREAM_START = 10,
+    STREAM_HALTED = 21
+};
+
+enum
+{
+    STREAM_QUEUE_SIZE = 8,
+    STREAM_QUEUE_MASK = STREAM_QUEUE_SIZE - 1
+};
+
+typedef struct STREAM_REQUEST
+{
     uint32 state;
     uint32 priority;
-    CdlLOC position;
+    CdlLOC pos;
     uint32 channel;
     uint32 volume;
     const uint16 *target_volume;
@@ -15,11 +59,12 @@ typedef struct STREAM_REQUEST {
     uint32 duration;
     uint32 elapsed;
     uint32 remaining;
-    uint32 carrier;
+    uint32 request_tag;
     char text[268];
 } STREAM_REQUEST;
 
-typedef struct STREAM_SLOTS {
+typedef struct STREAM_SLOTS
+{
     STREAM_REQUEST *cur;
     STREAM_REQUEST *background;
     STREAM_REQUEST *next_background;
@@ -27,10 +72,11 @@ typedef struct STREAM_SLOTS {
     STREAM_REQUEST *ready;
 } STREAM_SLOTS;
 
-extern STREAM_REQUEST stream_requests[4], stream_queue[8];
+extern STREAM_REQUEST stream_requests[4], stream_queue[STREAM_QUEUE_SIZE];
 extern STREAM_SLOTS stream_slots;
 
-typedef struct STREAM_CONTROL {
+typedef struct STREAM_CONTROL
+{
     uint32 frame_ticks;
     uint32 state;
     uint32 device_status;
@@ -48,16 +94,15 @@ typedef struct STREAM_CONTROL {
 
 extern STREAM_CONTROL stream_control;
 
-uint32 stream_stop(void);
+void stream_stop(void);
 sint32 stream_init(void);
-uint32 stream_clear_queue(void);
-sint32 stream_enqueue(uint32 asset, uint32 value, const char *text);
-uint32 stream_request(uint32 asset, sint32 priority, uint32 value, const char *text);
-uint32 stream_request_segments(uint32 position, uint32 sectors, uint32 asset, const uint16 *segments, sint32 priority, uint32 value, const char *text);
-uint32 stream_request_position(uint32 position, uint32 sectors, uint32 asset);
-sint32 stream_enqueue_segments(uint32 position, uint32 sectors, uint32 asset, const uint16 *segments, uint32 value, const char *text);
+void stream_clear_queue(void);
+sint32 stream_enqueue_text(uint32 duration, uint32 request_tag, const char *text);
+uint32 stream_request_voice(STREAM_CLIP clip, const uint16 *voice_volume, sint32 priority, uint32 request_tag, const char *text);
+uint32 stream_request_music(STREAM_CLIP clip);
+sint32 stream_enqueue_voice(STREAM_CLIP clip, const uint16 *voice_volume, uint32 request_tag, const char *text);
 uint32 stream_update(void);
 uint32 stream_reset_all_queues(void);
-uint32 stream_cancel_current(void);
+void stream_cancel_background(void);
 
 #endif

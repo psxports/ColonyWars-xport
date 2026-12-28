@@ -20,11 +20,11 @@
   <PropertyGroup Condition="'$(Configuration)'=='Debug'"><TargetName>CW_debug</TargetName></PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)'=='Release'"><TargetName>CW</TargetName></PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)'=='Debug'">
-    <ClCompile><WarningLevel>Level3</WarningLevel><TreatWarningAsError>true</TreatWarningAsError><DisableSpecificWarnings>4100;4244;4554;%(DisableSpecificWarnings)</DisableSpecificWarnings><SDLCheck>true</SDLCheck><PreprocessorDefinitions>GAPI_OGL;_DEBUG;XPORT_ENABLE_AUDIT;XPORT_MEMORY_DIAGNOSTICS;_CRT_SECURE_NO_WARNINGS;FULL_NAME=&quot;Colony Wars&quot;;WND_TITLE=&quot;Colony Wars (xport)&quot;;WND_WIDTH=960;WND_HEIGHT=720;FIELD_RATE=60;%(PreprocessorDefinitions)</PreprocessorDefinitions><AdditionalIncludeDirectories>$(ProjectDir)..\..;$(ProjectDir)..\..\..\..\xport\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories><CompileAs>CompileAsC</CompileAs><Optimization>Disabled</Optimization><RuntimeLibrary>MultiThreadedDebugDLL</RuntimeLibrary><DebugInformationFormat>ProgramDatabase</DebugInformationFormat><ProgramDataBaseFileName>$(IntDir)CW-compile.pdb</ProgramDataBaseFileName><MultiProcessorCompilation>true</MultiProcessorCompilation></ClCompile>
+    <ClCompile><WarningLevel>Level3</WarningLevel><TreatWarningAsError>true</TreatWarningAsError><DisableSpecificWarnings>4100;4244;4554;%(DisableSpecificWarnings)</DisableSpecificWarnings><SDLCheck>true</SDLCheck><PreprocessorDefinitions>XPORT_NATIVE_GPU_CD;GAPI_OGL;_DEBUG;XPORT_ENABLE_AUDIT;XPORT_MEMORY_DIAGNOSTICS;_CRT_SECURE_NO_WARNINGS;FULL_NAME=&quot;Colony Wars&quot;;WND_TITLE=&quot;Colony Wars (xport)&quot;;WND_WIDTH=960;WND_HEIGHT=720;FIELD_RATE=60;%(PreprocessorDefinitions)</PreprocessorDefinitions><AdditionalIncludeDirectories>$(ProjectDir)..\..;$(ProjectDir)..\..\..\..\xport\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories><CompileAs>CompileAsC</CompileAs><Optimization>Disabled</Optimization><RuntimeLibrary>MultiThreadedDebugDLL</RuntimeLibrary><DebugInformationFormat>ProgramDatabase</DebugInformationFormat><ProgramDataBaseFileName>$(IntDir)CW-compile.pdb</ProgramDataBaseFileName><MultiProcessorCompilation>true</MultiProcessorCompilation></ClCompile>
     <Link><SubSystem>Windows</SubSystem><GenerateDebugInformation>true</GenerateDebugInformation><ProgramDatabaseFile>$(IntDir)CW_debug.pdb</ProgramDatabaseFile><ImportLibrary>$(IntDir)CW_debug.lib</ImportLibrary><AdditionalDependencies>opengl32.lib;user32.lib;gdi32.lib;winmm.lib;%(AdditionalDependencies)</AdditionalDependencies></Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
-    <ClCompile><WarningLevel>Level3</WarningLevel><TreatWarningAsError>true</TreatWarningAsError><DisableSpecificWarnings>4100;4244;4554;%(DisableSpecificWarnings)</DisableSpecificWarnings><SDLCheck>false</SDLCheck><PreprocessorDefinitions>GAPI_OGL;NDEBUG;XPORT_DISABLE_FUNCTION_MARKERS;_CRT_SECURE_NO_WARNINGS;FULL_NAME=&quot;Colony Wars&quot;;WND_TITLE=&quot;Colony Wars (xport)&quot;;WND_WIDTH=960;WND_HEIGHT=720;FIELD_RATE=60;%(PreprocessorDefinitions)</PreprocessorDefinitions><AdditionalIncludeDirectories>$(ProjectDir)..\..;$(ProjectDir)..\..\..\..\xport\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories><CompileAs>CompileAsC</CompileAs><Optimization>MinSpace</Optimization><RuntimeLibrary>MultiThreaded</RuntimeLibrary><FunctionLevelLinking>true</FunctionLevelLinking><IntrinsicFunctions>true</IntrinsicFunctions><MultiProcessorCompilation>true</MultiProcessorCompilation><AdditionalOptions>/Gw /Gs2147483647 %(AdditionalOptions)</AdditionalOptions><ExceptionHandling>false</ExceptionHandling><BufferSecurityCheck>false</BufferSecurityCheck><OmitFramePointers>true</OmitFramePointers><RuntimeTypeInfo>false</RuntimeTypeInfo><ControlFlowGuard>false</ControlFlowGuard></ClCompile>
+    <ClCompile><WarningLevel>Level3</WarningLevel><TreatWarningAsError>true</TreatWarningAsError><DisableSpecificWarnings>4100;4244;4554;%(DisableSpecificWarnings)</DisableSpecificWarnings><SDLCheck>false</SDLCheck><PreprocessorDefinitions>XPORT_NATIVE_GPU_CD;GAPI_OGL;NDEBUG;XPORT_DISABLE_FUNCTION_MARKERS;_CRT_SECURE_NO_WARNINGS;FULL_NAME=&quot;Colony Wars&quot;;WND_TITLE=&quot;Colony Wars (xport)&quot;;WND_WIDTH=960;WND_HEIGHT=720;FIELD_RATE=60;%(PreprocessorDefinitions)</PreprocessorDefinitions><AdditionalIncludeDirectories>$(ProjectDir)..\..;$(ProjectDir)..\..\..\..\xport\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories><CompileAs>CompileAsC</CompileAs><Optimization>MinSpace</Optimization><RuntimeLibrary>MultiThreaded</RuntimeLibrary><FunctionLevelLinking>true</FunctionLevelLinking><IntrinsicFunctions>true</IntrinsicFunctions><MultiProcessorCompilation>true</MultiProcessorCompilation><AdditionalOptions>/Gw /Gs2147483647 %(AdditionalOptions)</AdditionalOptions><ExceptionHandling>false</ExceptionHandling><BufferSecurityCheck>false</BufferSecurityCheck><OmitFramePointers>true</OmitFramePointers><RuntimeTypeInfo>false</RuntimeTypeInfo><ControlFlowGuard>false</ControlFlowGuard></ClCompile>
     <Link><SubSystem>Windows</SubSystem><GenerateDebugInformation>false</GenerateDebugInformation><ImportLibrary>$(IntDir)CW.lib</ImportLibrary><EnableCOMDATFolding>true</EnableCOMDATFolding><OptimizeReferences>true</OptimizeReferences><AdditionalDependencies>opengl32.lib;user32.lib;gdi32.lib;winmm.lib;%(AdditionalDependencies)</AdditionalDependencies><RandomizedBaseAddress>false</RandomizedBaseAddress><FixedBaseAddress>true</FixedBaseAddress><ImageHasSafeExceptionHandlers Condition="'$(Platform)'=='Win32'">false</ImageHasSafeExceptionHandlers><GenerateManifest>false</GenerateManifest><DataExecutionPrevention>true</DataExecutionPrevention></Link>
   </ItemDefinitionGroup>
   <ItemGroup><ClCompile Include="..\..\game_main.c" /><ClCompile Include="..\..\..\..\xport\src\psx.c" /><ClCompile Include="..\..\..\..\xport\src\psx_gpu.c" /><ClCompile Include="..\..\..\..\xport\src\vid_ogl.c" /><ClCompile Include="..\..\..\..\xport\src\psx_spu.c" /><ClCompile Include="..\..\..\..\xport\src\psx_xa.c" /><ClCompile Include="..\..\..\..\xport\src\xport_trace.c" /><ClCompile Include="..\..\..\..\xport\src\platform\win\main.c"><PreprocessorDefinitions>SHORT_NAME=&quot;CW&quot;;%(PreprocessorDefinitions)</PreprocessorDefinitions><ObjectFileName>$(IntDir)xport_main.obj</ObjectFileName></ClCompile></ItemGroup>
@@ -38,7 +38,7 @@
   <PropertyGroup Condition="'$(Configuration)'=='Release'"><GenerateManifest>false</GenerateManifest></PropertyGroup>
   <ItemDefinitionGroup Condition="'$(XcrtEnabled)'=='true'">
     <ClCompile><PreprocessorDefinitions>GAPI_OGL;XPORT_XCRT;_NO_CRT_STDIO_INLINE;%(PreprocessorDefinitions)</PreprocessorDefinitions><OmitDefaultLibName>true</OmitDefaultLibName></ClCompile>
-    <Link><AdditionalOptions>/MERGE:.rdata=.text %(AdditionalOptions)</AdditionalOptions><IgnoreAllDefaultLibraries>true</IgnoreAllDefaultLibraries><EntryPointSymbol>WinMainCRTStartup</EntryPointSymbol><AdditionalDependencies>kernel32.lib;opengl32.lib;user32.lib;gdi32.lib;winmm.lib;shlwapi.lib</AdditionalDependencies></Link>
+    <Link><StackReserveSize>1048576</StackReserveSize><StackCommitSize>1048576</StackCommitSize><AdditionalOptions>/MERGE:.rdata=.text %(AdditionalOptions)</AdditionalOptions><IgnoreAllDefaultLibraries>true</IgnoreAllDefaultLibraries><EntryPointSymbol>WinMainCRTStartup</EntryPointSymbol><AdditionalDependencies>kernel32.lib;opengl32.lib;user32.lib;gdi32.lib;winmm.lib;shlwapi.lib</AdditionalDependencies></Link>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="..\..\..\..\xport\src\platform\win\xcrt.c">
@@ -55,44 +55,43 @@
     </MASM>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="..\..\native_dispatch.c" /><ClCompile Include="..\..\native_stream_source.c" /><ClCompile Include="..\..\native_stream_files.c" /><ClCompile Include="..\..\native_frontend.c" /><ClCompile Include="..\..\celestial.c" /><ClCompile Include="..\..\flight_hud.c" /><ClCompile Include="..\..\sky.c" /><ClCompile Include="..\..\pause_preview.c" /><ClCompile Include="..\..\video.c" /><ClCompile Include="..\..\frame.c" /><ClCompile Include="..\..\controller.c" /><ClCompile Include="..\..\loading.c" /><ClCompile Include="..\..\random.c" /><ClCompile Include="..\..\language.c" /><ClCompile Include="..\..\cheats.c" /><ClCompile Include="..\..\statistics.c" /><ClCompile Include="..\..\campaign.c" /><ClCompile Include="..\..\resources.c" /><ClCompile Include="..\..\lighting.c" /><ClCompile Include="..\..\models.c" /><ClCompile Include="..\..\configuration.c" /><ClCompile Include="..\..\flight.c" /><ClCompile Include="..\..\objects.c" /><ClCompile Include="..\..\stream.c" /><ClCompile Include="..\..\camera.c" /><ClCompile Include="..\..\primitives.c" /><ClCompile Include="..\..\mesh_render.c" /><ClCompile Include="..\..\flashes.c" /> <ClCompile Include="..\..\particles.c" /> <ClCompile Include="..\..\effects.c" /> <ClCompile Include="..\..\collision.c" /><ClCompile Include="..\..\game_font.c" /><ClCompile Include="..\..\front_font.c" /> <ClCompile Include="..\..\front_input.c" /><ClCompile Include="..\..\fixed_math.c" /><ClCompile Include="..\..\audio_settings.c" /><ClCompile Include="..\..\sound.c" />
-    <ClCompile Include="..\..\batch_1.c" />
-    <ClCompile Include="..\..\batch_2.c" />
-    <ClCompile Include="..\..\batch_3.c" />
-    <ClCompile Include="..\..\batch_4.c" />
-    <ClCompile Include="..\..\batch_5.c" />
-    <ClCompile Include="..\..\batch_6.c" />
-    <ClCompile Include="..\..\batch_7.c" />
-    <ClCompile Include="..\..\batch_8.c" />
-    <ClCompile Include="..\..\batch_9.c" />
-    <ClCompile Include="..\..\batch_10.c" />
-    <ClCompile Include="..\..\batch_11.c" />
-    <ClCompile Include="..\..\batch_12.c" />
-    <ClCompile Include="..\..\batch_13.c" />
-    <ClCompile Include="..\..\batch_14.c" />
-    <ClCompile Include="..\..\batch_15.c" />
-    <ClCompile Include="..\..\batch_16.c" />
-    <ClCompile Include="..\..\batch_17.c" />
-    <ClCompile Include="..\..\batch_18.c" />
-    <ClCompile Include="..\..\batch_19.c" />
-    <ClCompile Include="..\..\batch_20.c" />
-    <ClCompile Include="..\..\batch_21.c" />
-    <ClCompile Include="..\..\batch_22.c" />
-    <ClCompile Include="..\..\batch_23.c" />
-    <ClCompile Include="..\..\batch_24.c" />
-    <ClCompile Include="..\..\batch_25.c" />
-    <ClCompile Include="..\..\batch_26.c" />
-    <ClCompile Include="..\..\batch_27.c" />
-    <ClCompile Include="..\..\batch_28.c" />
-    <ClCompile Include="..\..\batch_29.c" />
-    <ClCompile Include="..\..\batch_30.c" />
-    <ClCompile Include="..\..\batch_31.c" />
-    <ClCompile Include="..\..\batch_32.c" />
-    <ClCompile Include="..\..\batch_33.c" />
-    <ClCompile Include="..\..\batch_34.c" />
-    <ClCompile Include="..\..\batch_35.c" />
-    <ClCompile Include="..\..\batch_36.c" />
-    <ClCompile Include="..\..\batch_37.c" />
+    <ClCompile Include="..\..\native_dispatch.c" /><ClCompile Include="..\..\native_stream_source.c" /><ClCompile Include="..\..\native_stream_files.c" /><ClCompile Include="..\..\native_frontend.c" /><ClCompile Include="..\..\celestial.c" /><ClCompile Include="..\..\flight_hud.c" /><ClCompile Include="..\..\sky.c" /><ClCompile Include="..\..\pause.c" /><ClCompile Include="..\..\video.c" /><ClCompile Include="..\..\frame.c" /><ClCompile Include="..\..\controller.c" /><ClCompile Include="..\..\loading.c" /><ClCompile Include="..\..\random.c" /><ClCompile Include="..\..\language.c" /><ClCompile Include="..\..\cheats.c" /><ClCompile Include="..\..\statistics.c" /><ClCompile Include="..\..\campaign.c" /><ClCompile Include="..\..\resources.c" /><ClCompile Include="..\..\lighting.c" /><ClCompile Include="..\..\models.c" /><ClCompile Include="..\..\debris.c" /><ClCompile Include="..\..\configuration.c" /><ClCompile Include="..\..\flight.c" /><ClCompile Include="..\..\weapons.c" /><ClCompile Include="..\..\objects.c" /><ClCompile Include="..\..\stream.c" /><ClCompile Include="..\..\camera.c" /><ClCompile Include="..\..\primitives.c" /><ClCompile Include="..\..\mesh_render.c" /><ClCompile Include="..\..\flashes.c" /> <ClCompile Include="..\..\particles.c" /> <ClCompile Include="..\..\effects.c" /> <ClCompile Include="..\..\collision.c" /><ClCompile Include="..\..\game_font.c" /><ClCompile Include="..\..\front_font.c" /> <ClCompile Include="..\..\front_draw.c" /> <ClCompile Include="..\..\front_input.c" /><ClCompile Include="..\..\fixed_math.c" /><ClCompile Include="..\..\audio_settings.c" /><ClCompile Include="..\..\sound.c" />
+    <ClCompile Include="..\..\disc.c" />
+    <ClCompile Include="..\..\textures.c" />
+    <ClCompile Include="..\..\transform.c" />
+    <ClCompile Include="..\..\campaign_map.c" />
+    <ClCompile Include="..\..\front_briefing.c" />
+    <ClCompile Include="..\..\front_controls.c" />
+    <ClCompile Include="..\..\front_database.c" />
+    <ClCompile Include="..\..\front_menu.c" />
+    <ClCompile Include="..\..\front_movies.c" />
+    <ClCompile Include="..\..\front_options.c" />
+    <ClCompile Include="..\..\front_screens.c" />
+    <ClCompile Include="..\..\front_statistics.c" />
+    <ClCompile Include="..\..\player.c" />
+    <ClCompile Include="..\..\ship_view.c" />
+    <ClCompile Include="..\..\camera_effects.c" />
+    <ClCompile Include="..\..\glow.c" />
+    <ClCompile Include="..\..\maneuvers.c" />
+    <ClCompile Include="..\..\object_draw.c" />
+    <ClCompile Include="..\..\object_motion.c" />
+    <ClCompile Include="..\..\player_damage.c" />
+    <ClCompile Include="..\..\projectiles.c" />
+    <ClCompile Include="..\..\objectives.c" />
+    <ClCompile Include="..\..\asteroids.c" />
+    <ClCompile Include="..\..\carrier.c" />
+    <ClCompile Include="..\..\credits.c" />
+    <ClCompile Include="..\..\formation.c" />
+    <ClCompile Include="..\..\level_script.c" />
+    <ClCompile Include="..\..\ship_damage.c" />
+    <ClCompile Include="..\..\ship_movement.c" />
+    <ClCompile Include="..\..\ship_query.c" />
+    <ClCompile Include="..\..\ship_spawn.c" />
+    <ClCompile Include="..\..\warp.c" />
+    <ClCompile Include="..\..\ship_tasks.c" />
+    <ClCompile Include="..\..\beam_curves.c" />
+    <ClCompile Include="..\..\ship_profiles.c" />
+    <ClCompile Include="..\..\training.c" />
     <ClCompile Include="..\..\..\..\xport\src\xport_fmv.c" />
     <ClInclude Include="..\..\game_functions.h" />
   </ItemGroup>

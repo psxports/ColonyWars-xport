@@ -6,12 +6,10 @@
 typedef struct COLLISION_STATE
 {
     VECTOR point;
-    VECTOR normal;
+    VECTOR n;
     uint32 max_model_extent;
 } COLLISION_STATE;
 
-extern COLLISION_STATE collision_state;
-extern uint32 active_fragments;
-extern uint32 frame_vsync_sample;
+extern COLLISION_STATE col_state;
 
 #endif

@@ -1,876 +1,1473 @@
 #include "game_functions.h"
 
-COLLISION_STATE collision_state;
-uint32 active_fragments;
-uint32 frame_vsync_sample;
+static void col_resolve_mission_impact(GAME_OBJECT *moving, GAME_OBJECT *obstacle);
+static void col_finish_delayed_destruction(GAME_OBJECT *object);
+static sint32 col_test_model_seg(GAME_OBJECT *object, const VECTOR *point, VECTOR *sweep_end, EFFECT *effect);
+static void col_resolve_sphere_hit(GAME_OBJECT *object, EFFECT *effect);
+static void col_resolve_model_hit(GAME_OBJECT *object, EFFECT *effect);
+static void col_apply_effect_impulse(GAME_OBJECT *object, EFFECT *effect, uint32 strength);
+static uint32 col_test_fragment_box(GAME_OBJECT *object, VECTOR *relative_pos);
 
-uint32 game_intersect_segment_with_face(uint32 face, uint32 start, uint32 end)
-{
-    VECTOR difference;
-    uint32 axis, vertex, coordinate, hit[3], negative, denominator, next, first;
-    sint32 start_side, end_side, numerator, quotient;
-    FUNCTION_MARKER(0x80098140, "GAME.OVL");
-    for (axis = 0; axis < 3; ++axis)
-    {
-        vertex = (uint32)r_s16(face + 0xC + axis * 2);
-        coordinate = r_u32(start + axis * 4);
-        if (axis == 0) difference.vx = (sint32)(coordinate - vertex);
-        else if (axis == 1) difference.vy = (sint32)(coordinate - vertex);
-        else difference.vz = (sint32)(coordinate - vertex);
-    }
-    start_side = vector_dot_s16_s32_native(face + 4, &difference) >> 12;
-    if (start_side >= 0)
-        return 0;
-    for (axis = 0; axis < 3; ++axis)
-    {
-        vertex = (uint32)r_s16(face + 0xC + axis * 2);
-        coordinate = r_u32(end + axis * 4);
-        if (axis == 0) difference.vx = (sint32)(coordinate - vertex);
-        else if (axis == 1) difference.vy = (sint32)(coordinate - vertex);
-        else difference.vz = (sint32)(coordinate - vertex);
-    }
-    end_side = vector_dot_s16_s32_native(face + 4, &difference) >> 12;
-    if (end_side <= 0)
-        return 0;
-    negative = 0 - (uint32)start_side;
-    denominator = negative + (uint32)end_side;
-    for (axis = 0; axis < 3; ++axis)
-    {
-        next = r_u32(end + axis * 4);
-        first = r_u32(start + axis * 4);
-        numerator = (sint32)((next - first) * negative);
-        if (denominator == 0)
-            trap(7);
-        if ((sint32)denominator == -1 && numerator == (sint32)0x80000000)
-            trap(0x5D);
-        quotient = (sint32)((sint64)numerator / (sint32)denominator);
-        hit[axis] = first + (uint32)quotient;
-        if (axis == 0)
-            collision_state.point.vx = (sint32)hit[axis];
-        else if (axis == 1)
-            collision_state.point.vy = (sint32)hit[axis];
-        else
-            collision_state.point.vz = (sint32)hit[axis];
-    }
-    vertex = (uint32)r_s16(face + 0xC);
-    difference.vx = (sint32)(hit[0] - vertex);
-    vertex = (uint32)r_s16(face + 0xE);
-    difference.vy = (sint32)(hit[1] - vertex);
-    vertex = (uint32)r_s16(face + 0x10);
-    difference.vz = (sint32)(hit[2] - vertex);
-    if (vector_dot_s16_s32_native(face + 0x1C, &difference) > 0)
-        return 0;
-    if (vector_dot_s16_s32_native(face + 0x24, &difference) > 0)
-        return 0;
-    for (axis = 0; axis < 3; ++axis)
-    {
-        vertex = (uint32)r_s16(face + 0x14 + axis * 2);
-        coordinate = hit[axis];
-        if (axis == 0) difference.vx = (sint32)(coordinate - vertex);
-        else if (axis == 1) difference.vy = (sint32)(coordinate - vertex);
-        else difference.vz = (sint32)(coordinate - vertex);
-    }
-    if (vector_dot_s16_s32_native(face + 0x2C, &difference) > 0)
-        return 0;
-    if (r_u32(face) == 0x44415143 && vector_dot_s16_s32_native(face + 0x34, &difference) > 0)
-        return 0;
-    for (axis = 0; axis < 3; ++axis)
-    {
-        coordinate = (uint32)r_s16(face + 4 + axis * 2);
-        if (axis == 0)
-            collision_state.normal.vx = (sint32)coordinate;
-        else if (axis == 1)
-            collision_state.normal.vy = (sint32)coordinate;
-        else
-            collision_state.normal.vz = (sint32)coordinate;
-    }
-    return 1;
-}
+static void col_notify_contact(GAME_OBJECT *object0, GAME_OBJECT *object1);
 
-void game_collide_object_groups(uint32 head, uint32 object, sint32 range, uint32 mode, uint32 same_group)
+COLLISION_STATE col_state;
+
+void col_check_grp(GAME_OBJECT *head, GAME_OBJECT *object, sint32 range, uint32 mutual, uint32 same_grp)
 {
-    uint32 other, flags, object_flags, x, y, z, model, radius, second_radius, scale, other_scale;
-    uint32 first_position, second_position, kind, callback;
-    DAMAGE_SOURCE damage_source;
+    OBJECT_HIT callback;
+    GAME_OBJECT *other;
+    uint32 other_flags, object_flags, x, y, z, model_idx, radius, other_radius, scale, other_scale;
+    VECTOR *hit_pos, *other_hit_pos;
+    DAMAGE_SOURCE damage_src;
     sint32 distance;
     FUNCTION_MARKER(0x800A1C48, "GAME.OVL");
     other = head;
-    if (other == 0u)
+    if (other == NULL)
         return;
     do
     {
         if (other == object)
-            goto next_collision_object;
-        flags = r_u32(other + 0x114u);
-        if ((flags & 0x8000u) != 0u || (object < other && same_group != 0u))
-            goto next_collision_object;
-        if (r_u32(other) == 0u || r_u32(other + 0xA0u) == 0u)
-            goto next_collision_object;
-        object_flags = r_u32(object + 0x114u);
-        first_position = other + 8u;
-        second_position = object + 8u;
-        if ((object_flags & 0x800u) == 0u && (flags & 0x800u) == 0u)
+            goto next_candidate;
+        other_flags = other->flags;
+        if ((other_flags & 0x8000) != 0 || object < other && same_grp != 0)
+            goto next_candidate;
+        if (other->kind == 0 || other->col_mode == 0)
+            goto next_candidate;
+        object_flags = object->flags;
+        hit_pos = &other->motion.pos;
+        other_hit_pos = &object->motion.pos;
+        if ((object_flags & 0x800) == 0 && (other_flags & 0x800) == 0)
         {
-            x = r_u32(object + 8u) - r_u32(other + 8u);
+            x = object->motion.coords[0] - other->motion.coords[0];
             if ((sint32)x < 0)
-                x = 0u - x;
+                x = 0 - x;
             if ((sint32)x > 10000)
-                goto next_collision_object;
-            y = r_u32(object + 12u) - r_u32(other + 12u);
+                goto next_candidate;
+            y = object->motion.coords[1] - other->motion.coords[1];
             if ((sint32)y < 0)
-                y = 0u - y;
+                y = 0 - y;
             if ((sint32)y > 10000)
-                goto next_collision_object;
-            z = r_u32(object + 16u) - r_u32(other + 16u);
+                goto next_candidate;
+            z = object->motion.coords[2] - other->motion.coords[2];
             if ((sint32)z < 0)
-                z = 0u - z;
+                z = 0 - z;
             if ((sint32)z > 10000)
-                goto next_collision_object;
-            distance = vector_length_approx((sint32)x, (sint32)y, (sint32)z);
-            if (mode != 0u && distance < 10000)
-                game_notify_object_contact(object, other);
+                goto next_candidate;
+            distance = vector_len_approx((sint32)x, (sint32)y, (sint32)z);
+            if (mutual != 0 && distance < 10000)
+                col_notify_contact(object, other);
             if (distance >= range)
-                goto next_collision_object;
+                goto next_candidate;
         }
-        else if ((object_flags & 0x800u) != 0u && (flags & 0x800u) != 0u)
+        else if ((object_flags & 0x800) != 0 && (other_flags & 0x800) != 0)
         {
-            if ((object_flags & 0x40000u) != 0u || (flags & 0x40000u) != 0u)
-                goto next_collision_object;
-            if (((uint32)campaign_progress.current.chapter | ((uint32)campaign_progress.current.mission << 16)) == 0x1000Bu)
+            if ((object_flags & 0x40000) != 0 || (other_flags & 0x40000) != 0)
+                goto next_candidate;
+            if ((campaign_progress.cur.chapter | (uint32)campaign_progress.cur.mission << 16) == 0x1000B)
             {
-                game_resolve_special_mission_collision(object, other);
-                goto next_collision_object;
+                col_resolve_mission_impact(object, other);
+                goto next_candidate;
             }
-            scale = r_u32(object + 0x84u);
-            other_scale = r_u32(other + 0x84u);
-            model = r_u32(object + 0x74u);
-            XASSERT(model < MODEL_CAPACITY);
-            radius = model_table.records[model].radius;
+            scale = object->render.scale_shift;
+            other_scale = other->render.scale_shift;
+            model_idx = object->model_idx;
+            XASSERT(model_idx < MODEL_CAPACITY);
+            radius = model_table.recs[model_idx].radius;
             if ((sint32)scale > 0)
             {
-                radius <<= (scale - 1u) & 31u;
+                radius <<= scale - 1 & 31;
             }
             else
             {
                 if ((sint32)scale < 0)
-                    scale = 0u - scale;
-                radius = (uint32)((sint32)radius >> (scale & 31u));
+                    scale = 0 - scale;
+                radius = (sint32)radius >> (scale & 31);
             }
-            model = r_u32(other + 0x74u);
-            XASSERT(model < MODEL_CAPACITY);
-            second_radius = model_table.records[model].radius;
+            model_idx = other->model_idx;
+            XASSERT(model_idx < MODEL_CAPACITY);
+            other_radius = model_table.recs[model_idx].radius;
             if ((sint32)other_scale > 0)
             {
-                second_radius <<= (other_scale - 1u) & 31u;
+                other_radius <<= other_scale - 1 & 31;
             }
             else
             {
                 if ((sint32)other_scale < 0)
-                    other_scale = 0u - other_scale;
-                second_radius = (uint32)((sint32)second_radius >> (other_scale & 31u));
+                    other_scale = 0 - other_scale;
+                other_radius = (sint32)other_radius >> (other_scale & 31);
             }
-            radius += second_radius;
-            x = r_u32(other + 8u);
-            x -= r_u32(object + 8u);
-            y = r_u32(other + 12u);
-            y -= r_u32(object + 12u);
-            z = r_u32(object + 16u);
-            z = r_u32(other + 16u) - z;
-            distance = vector_length_approx((sint32)x, (sint32)y, (sint32)z);
-            if (distance >= (sint32)radius)
-                goto next_collision_object;
-            if ((r_u32(object + 0x114u) & 0x40u) != 0u || (r_u32(other + 0x114u) & 0x40u) != 0u)
-                goto next_collision_object;
+            radius += other_radius;
+            x = other->motion.coords[0];
+            x -= object->motion.coords[0];
+            y = other->motion.coords[1];
+            y -= object->motion.coords[1];
+            z = object->motion.coords[2];
+            z = other->motion.coords[2] - z;
+            if (vector_len_approx((sint32)x, (sint32)y, (sint32)z) >= (sint32)radius)
+                goto next_candidate;
+            if ((object->flags & 0x40) != 0 || (other->flags & 0x40) != 0)
+                goto next_candidate;
         }
-        else if ((object_flags & 0x800u) != 0u)
+        else if ((object_flags & 0x800) != 0)
         {
-            if (game_check_swept_object_collision(object, other) == 0u || (r_u32(other + 0x114u) & 0x48u) != 0u)
-                goto next_collision_object;
-            second_position = first_position;
+            if (col_check_sweep(object, other) == 0 || (other->flags & 0x48) != 0)
+                goto next_candidate;
+            other_hit_pos = hit_pos;
         }
         else
         {
-            if (game_check_swept_object_collision(other, object) == 0u || (r_u32(object + 0x114u) & 0x48u) != 0u)
-                goto next_collision_object;
-            first_position = second_position;
+            if (col_check_sweep(other, object) == 0 || (object->flags & 0x48) != 0)
+                goto next_candidate;
+            hit_pos = other_hit_pos;
         }
-        kind = r_u32(other);
-        damage_source = (DAMAGE_SOURCE)r_u32(other + 0x1E4u);
-        callback = r_u32(object + 0x44u);
-        game_dispatch_object_hit(callback, object, first_position, other + 0xFCu, other, 0u, kind, damage_source);
-        if (mode != 0u)
+        damage_src = other->damage_src;
+        callback = object->on_hit;
+        object_dispatch_hit(callback, object, hit_pos, &other->motion.acceleration, other, 0, other->kind, damage_src);
+        if (mutual != 0)
         {
-            kind = r_u32(object);
-            damage_source = (DAMAGE_SOURCE)r_u32(other + 0x1E4u);
-            callback = r_u32(other + 0x44u);
-            game_dispatch_object_hit(callback, other, second_position, object + 0xFCu, object, 0u, kind, damage_source);
+            damage_src = other->damage_src;
+            callback = other->on_hit;
+            object_dispatch_hit(callback, other, other_hit_pos, &object->motion.acceleration, object, 0, object->kind, damage_src);
         }
-next_collision_object:
-        other = r_u32(other + 0x1DCu);
-    } while (other != 0u);
+    next_candidate:
+        other = other->category_next;
+    } while (other != NULL);
 }
 
-void game_resolve_special_mission_collision(uint32 first, uint32 second)
+static void col_resolve_mission_impact(GAME_OBJECT *moving, GAME_OBJECT *obstacle)
 {
-    VECTOR point, segment;
-    uint32 model, component, radius, x, y, z, scale, callback;
+    VECTOR point, sweep_end;
+    uint32 model_idx, forward_component, x, y, z, scale;
     FUNCTION_MARKER(0x800A1A28, "GAME.OVL");
-    model = r_u32(first + 0x74u);
-    component = (uint32)(sint32)r_s16(first + 0x120u);
-    XASSERT(model < MODEL_CAPACITY);
-    radius = model_table.records[model].radius;
-    x = (uint32)((sint32)(component * radius) >> 12);
-    model = r_u32(first + 0x74u);
-    component = (uint32)(sint32)r_s16(first + 0x126u);
-    XASSERT(model < MODEL_CAPACITY);
-    radius = model_table.records[model].radius;
-    y = (uint32)((sint32)(component * radius) >> 12);
-    model = r_u32(first + 0x74u);
-    component = (uint32)(sint32)r_s16(first + 0x12Cu);
-    XASSERT(model < MODEL_CAPACITY);
-    radius = model_table.records[model].radius;
-    z = (uint32)((sint32)(component * radius) >> 12);
-    scale = r_u32(first + 0x84u);
+    model_idx = moving->model_idx;
+    forward_component = moving->rot.m[0][2];
+    XASSERT(model_idx < MODEL_CAPACITY);
+    x = (sint32)(forward_component * model_table.recs[model_idx].radius) >> 12;
+    model_idx = moving->model_idx;
+    forward_component = moving->rot.m[1][2];
+    XASSERT(model_idx < MODEL_CAPACITY);
+    y = (sint32)(forward_component * model_table.recs[model_idx].radius) >> 12;
+    model_idx = moving->model_idx;
+    forward_component = moving->rot.m[2][2];
+    XASSERT(model_idx < MODEL_CAPACITY);
+    z = (sint32)(forward_component * model_table.recs[model_idx].radius) >> 12;
+    scale = moving->render.scale_shift;
     if ((sint32)scale > 0)
     {
-        x <<= scale & 31u;
-        scale = r_u32(first + 0x84u);
-        y <<= scale & 31u;
-        scale = r_u32(first + 0x84u);
-        z <<= scale & 31u;
+        x <<= scale & 31;
+        y <<= moving->render.scale_shift & 31;
+        z <<= moving->render.scale_shift & 31;
     }
     else
     {
         if ((sint32)scale < 0)
-            scale = 0u - scale;
-        x = (uint32)((sint32)x >> (scale & 31u));
-        scale = r_u32(first + 0x84u);
+            scale = 0 - scale;
+        x = (sint32)x >> (scale & 31);
+        scale = moving->render.scale_shift;
         if ((sint32)scale < 0)
-            scale = 0u - scale;
-        y = (uint32)((sint32)y >> (scale & 31u));
-        scale = r_u32(first + 0x84u);
+            scale = 0 - scale;
+        y = (sint32)y >> (scale & 31);
+        scale = moving->render.scale_shift;
         if ((sint32)scale < 0)
-            scale = 0u - scale;
-        z = (uint32)((sint32)z >> (scale & 31u));
+            scale = 0 - scale;
+        z = (sint32)z >> (scale & 31);
     }
-    x += r_u32(first + 8u);
-    y += r_u32(first + 12u);
-    z += r_u32(first + 16u);
-    point.vx = (sint32)x;
-    point.vy = (sint32)y;
-    point.vz = (sint32)z;
-    segment.vx = (sint32)(x - (r_u32(first + 0xFCu) << 3));
-    segment.vy = (sint32)(y - (r_u32(first + 0x100u) << 3));
-    segment.vz = (sint32)(z - (r_u32(first + 0x104u) << 3));
+    x += moving->motion.coords[0];
+    y += moving->motion.coords[1];
+    z += moving->motion.coords[2];
+    point.vx = x;
+    point.vy = y;
+    point.vz = z;
+    sweep_end.vx = x - ((uint32)moving->motion.acceleration.vx << 3);
+    sweep_end.vy = y - ((uint32)moving->motion.acceleration.vy << 3);
+    sweep_end.vz = z - ((uint32)moving->motion.acceleration.vz << 3);
     /* the original caller leaves these velocity reads unused */
-    (void)r_u32(first + 0x14u);
-    (void)r_u32(first + 0x18u);
-    (void)r_u32(first + 0x1Cu);
-    if (game_test_model_segment_native(second, &point, &segment, 0u) != 0)
+    (void)moving->motion.vel.x;
+    (void)moving->motion.vel.y;
+    (void)moving->motion.vel.z;
+    if (col_test_model_seg(obstacle, &point, &sweep_end, 0) != 0)
     {
-        callback = r_u32(first + 0x5Cu);
-        psx_dispatch_guest_call(callback, 1u, first, 0u, 0u);
-        w_u32(second + 0x40u, 0x800A19D4u);
-        w_u32(second + 0x9Cu, 60u);
+        object_invoke(moving->on_death, moving);
+        obstacle->update = (OBJECT_CALLBACK){col_finish_delayed_destruction, NULL, NULL};
+        obstacle->action_timer = 60;
     }
 }
 
-
-
-
-
-void game_finish_special_mission_collision(uint32 object)
+static void col_finish_delayed_destruction(GAME_OBJECT *object)
 {
-    uint32 remaining, callback;
+    uint32 remaining;
     FUNCTION_MARKER(0x800A19D4, "GAME.OVL");
-    remaining = r_u32(object + 0x9Cu) - 1u;
-    w_u32(object + 0x9Cu, remaining);
+    remaining = object->action_timer - 1;
+    object->action_timer = remaining;
     if ((sint32)remaining <= 0)
     {
-        game_record_destroyed_object(object, 0u, 0u);
-        callback = r_u32(object + 0x5Cu);
-        psx_dispatch_guest_call(callback, 1u, object, 0u, 0u);
+        stats_log_destruction(object, 0, 0);
+        object_invoke(object->on_death, object);
     }
 }
 
-static uint32 game_collision_dot(const sint16 *coefficients, const uint32 *vector)
+static uint32 col_dot(const sint16 *coefficients, const uint32 *vector)
 {
-    uint32 value;
-    value = (uint32)(sint32)coefficients[0] * vector[0];
-    value += (uint32)(sint32)coefficients[1] * vector[1];
-    value += (uint32)(sint32)coefficients[2] * vector[2];
-    return value;
+    uint32 dot;
+    dot = coefficients[0] * vector[0];
+    dot += coefficients[1] * vector[1];
+    dot += coefficients[2] * vector[2];
+    return dot;
 }
 
-static uint32 game_collision_bounds_contain(uint32 object, const COLLISION_BOX *bounds, const uint32 *point)
+static uint32 col_scaled_bounds_contain(GAME_OBJECT *object, const COLLISION_BOX *bounds, const uint32 *point)
 {
-    uint32 extents[3], index, value, center;
-    extents[0] = (uint32)(sint32)bounds->extent[0];
-    extents[1] = (uint32)(sint32)bounds->extent[1];
-    extents[2] = (uint32)(sint32)bounds->extent[2];
-    if (r_s32(object + 0x84u) < 4)
+    uint32 extents[3], axis, center_delta;
+    extents[0] = bounds->extent.x;
+    extents[1] = bounds->extent.y;
+    extents[2] = bounds->extent.z;
+    if ((sint32)object->render.scale_shift < 4)
     {
         extents[0] <<= 1;
         extents[1] <<= 1;
         extents[2] <<= 1;
     }
-    for (index = 0u; index < 3u; ++index)
+    for (axis = 0; axis < 3; ++axis)
     {
-        center = (uint32)(sint32)bounds->center[index];
-        value = point[index] - center;
-        if ((sint32)value < 0)
-            value = 0u - value;
-        if ((sint32)extents[index] < (sint32)value)
-            return 0u;
+        center_delta = point[axis] - bounds->center.coords[axis];
+        if ((sint32)center_delta < 0)
+            center_delta = 0 - center_delta;
+        if ((sint32)extents[axis] < (sint32)center_delta)
+            return 0;
     }
-    return 1u;
+    return 1;
 }
 
-sint32 game_test_model_segment_native(uint32 object, const VECTOR *point, VECTOR *segment, EFFECT *effect)
+static sint32 col_test_model_seg(GAME_OBJECT *object, const VECTOR *point, VECTOR *sweep_end, EFFECT *effect)
 {
     const COLLISION_FACE *face;
-    const COLLISION_LEAF *child;
-    const COLLISION_GROUP *group;
-    const MODEL_COLLISION *descriptor;
+    const COLLISION_LEAF *leaf;
+    const COLLISION_GROUP *grp;
+    const MODEL_COLLISION *desc;
     VECTOR box_point;
     sint16 column[3];
     uint32 start[3], end[3], local_start[3], local_end[3], difference[3], relative[3], intersection[3];
-    uint32 model, radius, scale, shift, index, axis, value, extent, center;
-    uint32 group_count, group_index, child_count, child_index, face_index;
-    uint32 player, source, px, py, pz, x, y, z, negative_distance, denominator, numerator, edge, normal;
-    sint32 start_distance, end_distance, distance;
+    uint32 model_idx, radius, shift, coord_idx, face_idx, axis, abs_coord, dot, center_delta, leaf_faces, extent;
+    uint32 grp_count, grp_idx, leaf_count, leaf_idx, face_slot;
+    GAME_OBJECT *player, *effect_owner;
+    uint32 start_depth, numerator, edge;
+    sint32 start_distance, end_distance;
     FUNCTION_MARKER(0x80098604, "GAME.OVL");
-    value = (uint32)point->vx;
-    if (value == (uint32)segment->vx && point->vy == segment->vy && point->vz == segment->vz)
+    if ((uint32)point->vx == (uint32)sweep_end->vx && point->vy == sweep_end->vy && point->vz == sweep_end->vz)
     {
-        x = (uint32)(r_s32(object + 0x14u) >> 5);
-        segment->vx = (sint32)(value + x);
-        y = (uint32)(r_s32(object + 0x18u) >> 5);
-        segment->vy = (sint32)((uint32)point->vy + y);
-        z = (uint32)(r_s32(object + 0x1Cu) >> 5);
-        segment->vz = (sint32)((uint32)point->vz + z);
+        sweep_end->vx = (uint32)point->vx + (object->motion.vel.x >> 5);
+        sweep_end->vy = (uint32)point->vy + ((uint32)(object->motion.vel.y >> 5));
+        sweep_end->vz = (uint32)point->vz + ((uint32)(object->motion.vel.z >> 5));
     }
-    model = r_u32(object + 0x74u);
-    XASSERT(model < MODEL_CAPACITY);
-    descriptor = model_table.records[model].collision;
-    if (descriptor == NULL)
+    model_idx = object->model_idx;
+    XASSERT(model_idx < MODEL_CAPACITY);
+    desc = model_table.recs[model_idx].col;
+    if (desc == NULL)
         return 0;
-    start[0] = (uint32)point->vx - r_u32(object + 8u);
-    radius = descriptor->radius;
-    start[1] = (uint32)point->vy - r_u32(object + 12u);
-    start[2] = (uint32)point->vz - r_u32(object + 16u);
-    end[0] = (uint32)segment->vx - r_u32(object + 8u);
-    end[1] = (uint32)segment->vy - r_u32(object + 12u);
-    end[2] = (uint32)segment->vz - r_u32(object + 16u);
-    scale = r_u32(object + 0x84u);
-    shift = ((sint32)scale < 0 ? 0u - scale : scale) & 31u;
-    if ((sint32)scale > 0)
+    start[0] = point->vx - object->motion.coords[0];
+    radius = desc->radius;
+    start[1] = point->vy - object->motion.coords[1];
+    start[2] = point->vz - object->motion.coords[2];
+    end[0] = sweep_end->vx - object->motion.coords[0];
+    end[1] = sweep_end->vy - object->motion.coords[1];
+    end[2] = sweep_end->vz - object->motion.coords[2];
+    shift = ((sint32)object->render.scale_shift < 0 ? 0 - object->render.scale_shift : object->render.scale_shift) & 31;
+    if ((sint32)object->render.scale_shift > 0)
     {
-        for (index = 0u; index < 3u; ++index)
+        start[0] = (sint32)start[0] >> shift;
+        end[0] = (sint32)end[0] >> shift;
+        start[1] = (sint32)start[1] >> shift;
+        end[1] = (sint32)end[1] >> shift;
+        start[2] = (sint32)start[2] >> shift;
+        end[2] = (sint32)end[2] >> shift;
+    }
+    else if ((sint32)object->render.scale_shift < 0)
+    {
+        for (coord_idx = 0; coord_idx < 3; ++coord_idx)
         {
-            start[index] = (uint32)((sint32)start[index] >> shift);
-            end[index] = (uint32)((sint32)end[index] >> shift);
+            start[coord_idx] <<= shift;
+            end[coord_idx] <<= shift;
         }
     }
-    else if ((sint32)scale < 0)
+    for (coord_idx = 0; coord_idx < 6; ++coord_idx)
     {
-        for (index = 0u; index < 3u; ++index)
-        {
-            start[index] <<= shift;
-            end[index] <<= shift;
-        }
-    }
-    for (index = 0u; index < 6u; ++index)
-    {
-        value = index < 3u ? start[index] : end[index - 3u];
-        if ((sint32)value < 0)
-            value = 0u - value;
-        if ((sint32)radius < (sint32)value)
+        abs_coord = coord_idx < 3 ? start[coord_idx] : end[coord_idx - 3];
+        if ((sint32)abs_coord < 0)
+            abs_coord = 0 - abs_coord;
+        if ((sint32)radius < (sint32)abs_coord)
             return 0;
     }
-    if ((r_u32(object + 0x114u) & 4u) != 0u)
+    if ((object->flags & 4) != 0)
     {
-        box_point.vx = (sint32)start[0];
-        box_point.vy = (sint32)start[1];
-        box_point.vz = (sint32)start[2];
-        return (sint32)game_test_object_collision_box_native(object, &box_point);
+        box_point.vx = start[0];
+        box_point.vy = start[1];
+        box_point.vz = start[2];
+        return (sint32)col_test_fragment_box(object, &box_point);
     }
     if (effect)
-        effect->collision_checked = (uint16)(1u);
-    for (axis = 0u; axis < 3u; ++axis)
+        effect->col_checked = (uint16)1;
+    for (axis = 0; axis < 3; ++axis)
     {
-        column[0] = r_s16(object + 0x11Cu + axis * 2u);
-        column[1] = r_s16(object + 0x11Cu + axis * 2u + 6u);
-        column[2] = r_s16(object + 0x11Cu + axis * 2u + 12u);
-        value = game_collision_dot(column, start);
-        local_start[axis] = (uint32)((sint32)value >> 12);
+        column[0] = object->rot.m[0][axis];
+        column[1] = object->rot.m[1][axis];
+        column[2] = object->rot.m[2][axis];
+        dot = col_dot(column, start);
+        local_start[axis] = (sint32)dot >> 12;
     }
-    for (axis = 0u; axis < 3u; ++axis)
+    for (axis = 0; axis < 3; ++axis)
     {
-        center = (uint32)(sint32)descriptor->box.center[axis];
-        extent = (uint32)(sint32)descriptor->box.extent[axis];
-        value = local_start[axis] - center;
-        if ((sint32)value < 0)
-            value = 0u - value;
-        if ((sint32)extent < (sint32)value)
+        extent = desc->box.extent.coords[axis];
+        center_delta = local_start[axis] - desc->box.center.coords[axis];
+        if ((sint32)center_delta < 0)
+            center_delta = 0 - center_delta;
+        if ((sint32)extent < (sint32)center_delta)
             return 0;
     }
-    column[0] = r_s16(object + 0x11Cu);
-    column[1] = r_s16(object + 0x11Cu + 6u);
-    column[2] = r_s16(object + 0x11Cu + 12u);
-    value = game_collision_dot(column, end);
-    group_count = descriptor->group_count;
-    local_end[0] = (uint32)((sint32)value >> 12);
-    for (axis = 1u; axis < 3u; ++axis)
+    column[0] = object->rot.m[0][0];
+    column[1] = object->rot.m[1][0];
+    column[2] = object->rot.m[2][0];
+    dot = col_dot(column, end);
+    grp_count = desc->grp_count;
+    local_end[0] = (sint32)dot >> 12;
+    for (axis = 1; axis < 3; ++axis)
     {
-        column[0] = r_s16(object + 0x11Cu + axis * 2u);
-        column[1] = r_s16(object + 0x11Cu + axis * 2u + 6u);
-        column[2] = r_s16(object + 0x11Cu + axis * 2u + 12u);
-        value = game_collision_dot(column, end);
-        local_end[axis] = (uint32)((sint32)value >> 12);
+        column[0] = object->rot.m[0][axis];
+        column[1] = object->rot.m[1][axis];
+        column[2] = object->rot.m[2][axis];
+        dot = col_dot(column, end);
+        local_end[axis] = (sint32)dot >> 12;
     }
-    if ((sint32)group_count <= 0)
+    if ((sint32)grp_count <= 0)
         return 0;
-    group = descriptor->groups;
-    group_index = 0u;
+    grp = desc->grps;
+    grp_idx = 0;
     do
     {
-        if (!game_collision_bounds_contain(object, &group->box, local_start))
-            goto next_model_group;
+        if (!col_scaled_bounds_contain(object, &grp->box, local_start))
+            goto next_grp;
         if (effect)
-            effect->collision_checked = (uint16)(1u);
-        child_count = group->leaf_count;
-        child = group->leaves;
-        if ((sint32)child_count <= 0)
-            goto next_model_group;
-        child_index = 0u;
+            effect->col_checked = (uint16)1;
+        leaf_count = grp->leaf_count;
+        leaf = grp->leaves;
+        if ((sint32)leaf_count <= 0)
+            goto next_grp;
+        leaf_idx = 0;
         do
         {
-            if (!game_collision_bounds_contain(object, &child->box, local_start))
-                goto next_model_child;
-            if (r_u8(object + 0x275u) == 0u)
+            if (!col_scaled_bounds_contain(object, &leaf->box, local_start))
+                goto next_leaf;
+            if (object->visible == 0)
             {
-                source = effect ? effect->owner : 0u;
-                player = r_u32(0x80040FDCu);
-                if (source != player)
+                effect_owner = effect ? effect->owner : NULL;
+                if (effect_owner != object_pool.player)
                     goto accept_model_bounds;
             }
-            player = r_u32(0x80040FDCu);
-            px = (uint32)point->vx;
-            py = (uint32)point->vy;
-            x = r_u32(player + 8u);
-            y = r_u32(player + 12u);
-            z = r_u32(player + 16u);
-            pz = (uint32)point->vz;
-            distance = vector_length_approx((sint32)(px - x), (sint32)(py - y), (sint32)(pz - z));
-            if (distance > 100000)
+            player = object_pool.player;
+            if (vector_len_approx((sint32)(point->vx - player->motion.coords[0]), (sint32)(point->vy - player->motion.coords[1]), (sint32)(point->vz - player->motion.coords[2])) > 100000)
             {
-                source = effect ? effect->owner : 0u;
-                player = r_u32(0x80040FDCu);
-                if (source != player)
+                effect_owner = effect ? effect->owner : NULL;
+                if (effect_owner != object_pool.player)
                     goto accept_model_bounds;
             }
-            if ((sint32)child->face_count <= 0)
-                goto next_model_child;
-            for (axis = 0u; axis < 3u; ++axis)
-            {
-                difference[axis] = local_end[axis] - local_start[axis];
-            }
-            face_index = 0u;
+            if ((sint32)leaf->face_count <= 0)
+                goto next_leaf;
+            difference[0] = local_end[0] - local_start[0];
+            difference[1] = local_end[1] - local_start[1];
+            difference[2] = local_end[2] - local_start[2];
+            face_slot = 0;
             do
             {
-                index = child->face_indices[face_index];
-                face = &descriptor->faces[index];
-                for (axis = 0u; axis < 3u; ++axis)
+                face_idx = leaf->face_indices[face_slot];
+                face = &desc->faces[face_idx];
+                for (axis = 0; axis < 3; ++axis)
                 {
-                    relative[axis] = local_start[axis] - (uint32)(sint32)face->anchor[0][axis];
+                    relative[axis] = local_start[axis] - face->anchor[0].coords[axis];
                 }
-                value = game_collision_dot(face->normal, relative);
-                start_distance = (sint32)value >> 12;
+                start_distance = (sint32)col_dot(face->n.coords, relative) >> 12;
                 if (start_distance >= 0)
                     goto next_model_face;
-                for (axis = 0u; axis < 3u; ++axis)
+                for (axis = 0; axis < 3; ++axis)
                 {
-                    relative[axis] = local_end[axis] - (uint32)(sint32)face->anchor[0][axis];
+                    relative[axis] = local_end[axis] - face->anchor[0].coords[axis];
                 }
-                value = game_collision_dot(face->normal, relative);
-                end_distance = (sint32)value >> 12;
+                end_distance = (sint32)col_dot(face->n.coords, relative) >> 12;
                 if (end_distance <= 0)
                     goto next_model_face;
-                negative_distance = 0u - (uint32)start_distance;
-                denominator = negative_distance + (uint32)end_distance;
-                for (axis = 0u; axis < 3u; ++axis)
+                start_depth = 0u - start_distance;
+                for (axis = 0; axis < 3; ++axis)
                 {
-                    numerator = difference[axis] * negative_distance;
-                    intersection[axis] = local_start[axis] + divide_signed_words(numerator, denominator);
+                    numerator = difference[axis] * start_depth;
+                    intersection[axis] = local_start[axis] + math_divide_mips(numerator, start_depth + end_distance);
                 }
-                collision_state.point.vx = (sint32)intersection[0];
-                collision_state.point.vy = (sint32)intersection[1];
-                collision_state.point.vz = (sint32)intersection[2];
-                for (axis = 0u; axis < 3u; ++axis)
+                col_state.point.vx = intersection[0];
+                col_state.point.vy = intersection[1];
+                col_state.point.vz = intersection[2];
+                for (axis = 0; axis < 3; ++axis)
                 {
-                    relative[axis] = intersection[axis] - (uint32)(sint32)face->anchor[0][axis];
+                    relative[axis] = intersection[axis] - face->anchor[0].coords[axis];
                 }
-                for (edge = 0u; edge < 2u; ++edge)
+                for (edge = 0; edge < 2; ++edge)
                 {
-                    value = game_collision_dot(face->edge_normal[edge], relative);
-                    if ((sint32)value > 0)
+                    if ((sint32)col_dot(face->edge_n[edge].coords, relative) > 0)
                         goto next_model_face;
                 }
-                for (axis = 0u; axis < 3u; ++axis)
+                for (axis = 0; axis < 3; ++axis)
                 {
-                    relative[axis] = intersection[axis] - (uint32)(sint32)face->anchor[1][axis];
+                    relative[axis] = intersection[axis] - face->anchor[1].coords[axis];
                 }
-                value = game_collision_dot(face->edge_normal[2], relative);
-                if ((sint32)value > 0)
+                if ((sint32)col_dot(face->edge_n[2].coords, relative) > 0)
                     goto next_model_face;
-                if (face->kind == 0x44415143u)
+                if (face->kind == 0x44415143)
                 {
-                    value = game_collision_dot(face->edge_normal[3], relative);
-                    if ((sint32)value > 0)
+                    if ((sint32)col_dot(face->edge_n[3].coords, relative) > 0)
                         goto next_model_face;
                 }
-                normal = (uint32)(sint32)face->normal[0];
-                collision_state.normal.vx = (sint32)normal;
-                normal = (uint32)(sint32)face->normal[1];
-                collision_state.normal.vy = (sint32)normal;
-                normal = (uint32)(sint32)face->normal[2];
-                collision_state.normal.vz = (sint32)normal;
+                col_state.n.vx = ((uint32)(sint32)face->n.x);
+                col_state.n.vy = ((uint32)(sint32)face->n.y);
+                col_state.n.vz = ((uint32)(sint32)face->n.z);
                 return 1;
-next_model_face:
-                value = child->face_count;
-                ++face_index;
-            } while ((sint32)face_index < (sint32)value);
-            goto next_model_child;
-accept_model_bounds:
-            collision_state.point.vx = (sint32)local_start[0];
-            collision_state.point.vy = (sint32)local_start[1];
-            collision_state.point.vz = (sint32)local_start[2];
+            next_model_face:
+                leaf_faces = leaf->face_count;
+                ++face_slot;
+            } while ((sint32)face_slot < (sint32)leaf_faces);
+            goto next_leaf;
+        accept_model_bounds:
+            col_state.point.vx = local_start[0];
+            col_state.point.vy = local_start[1];
+            col_state.point.vz = local_start[2];
             return 1;
-next_model_child:
-            ++child_index;
-            ++child;
-        } while ((sint32)child_index < (sint32)child_count);
-next_model_group:
-        ++group;
-        ++group_index;
-    } while ((sint32)group_index < (sint32)group_count);
+        next_leaf:
+            ++leaf_idx;
+            ++leaf;
+        } while ((sint32)leaf_idx < (sint32)leaf_count);
+    next_grp:
+        ++grp;
+        ++grp_idx;
+    } while ((sint32)grp_idx < (sint32)grp_count);
     return 0;
 }
 
-void game_collide_effects_with_object(EFFECT *effect, uint32 object)
+static uint32 col_effect_distance(uint32 dx, uint32 dy, uint32 dz)
 {
-    VECTOR point, segment;
-    uint32 flags, source, player, kind, object_x, object_y, object_z, limit, effect_flags, type, excluded;
-    EFFECT *link;
-    uint32 x, y, z, dx, dy, dz, vx, vy, vz, radius, low, high, distance, check_x, check_y, check_z;
+    uint32 distance;
+    distance = ((dx < dz ? dx : dz) * 5 + ((dx < dz ? dz : dx) << 4)) >> 4;
+    distance = ((distance < dy ? distance : dy) * 5 + ((distance < dy ? dy : distance) << 4)) >> 4;
+    return distance;
+}
+
+void col_check_effects(EFFECT *effect, GAME_OBJECT *object)
+{
+    VECTOR point, sweep_end;
+    uint32 object_kind, object_x, object_y, object_z, max_extent, effect_flags, category, kind_delta;
+    EFFECT *linked_shot;
+    uint32 x, y, z, dx, dy, dz, prev_x, vy_snapshot, prev_y, vz_snapshot, prev_z, distance, check_x, check_y, check_z;
     FUNCTION_MARKER(0x800CE104, "GAME.OVL");
     if (effect == NULL)
         return;
-    flags = r_u32(object + 0x114u);
-    source = effect->owner;
-    if ((flags & 0x8000u) != 0u)
+    if ((object->flags & 0x8000) != 0)
         return;
-    player = r_u32(0x80040FDCu);
-    (void)checked_signed_subtract(source, player, 0x800CE164u);
-    kind = r_u32(object);
-    object_x = r_u32(object + 8u);
-    object_y = r_u32(object + 12u);
-    object_z = r_u32(object + 16u);
-    limit = collision_state.max_model_extent;
+    object_kind = object->kind;
+    object_x = object->motion.coords[0];
+    object_y = object->motion.coords[1];
+    object_z = object->motion.coords[2];
+    max_extent = col_state.max_model_extent;
     do
     {
-        link = effect->linked_shot;
-        if (kind == 0u)
+        linked_shot = effect->linked_shot;
+        if (object_kind == 0)
             return;
-        effect_flags = (uint16)effect->flags;
-        if (link != NULL && (uint16)link->collision_checked == 0u)
+        effect_flags = effect->flags;
+        if (linked_shot != NULL && linked_shot->col_checked == 0)
             goto next_object_effect;
-        type = (uint16)effect->category;
-        excluded = (uint16)effect->excluded_kind;
-        excluded = checked_signed_subtract(excluded, kind, 0x800CE1C8u);
-        if ((effect_flags & 1u) == 0u || excluded == 0u || type == 0u)
+        category = effect->category;
+        kind_delta = effect->excluded_kind;
+        kind_delta = math_subtract_checked(kind_delta, object_kind, 0x800CE1C8);
+        if ((effect_flags & 1) == 0 || kind_delta == 0 || category == 0)
             goto next_object_effect;
-        x = (uint32)effect->position.vx;
-        y = (uint32)effect->position.vy;
-        z = (uint32)effect->position.vz;
-        dx = checked_signed_subtract(x, object_x, 0x800CE1E8u);
-        dy = checked_signed_subtract(y, object_y, 0x800CE1ECu);
-        dz = checked_signed_subtract(z, object_z, 0x800CE1F0u);
+        x = effect->pos.vx;
+        y = effect->pos.vy;
+        z = effect->pos.vz;
+        dx = math_subtract_checked(x, object_x, 0x800CE1E8);
+        dy = math_subtract_checked(y, object_y, 0x800CE1EC);
+        dz = math_subtract_checked(z, object_z, 0x800CE1F0);
         if ((sint32)dx <= 0)
-            dx = checked_signed_subtract(0u, dx, 0x800CE1FCu);
+            dx = math_subtract_checked(0, dx, 0x800CE1FC);
         if ((sint32)dy <= 0)
-            dy = checked_signed_subtract(0u, dy, 0x800CE208u);
+            dy = math_subtract_checked(0, dy, 0x800CE208);
         if ((sint32)dz <= 0)
-            dz = checked_signed_subtract(0u, dz, 0x800CE214u);
-        if ((r_u32(object + 0x114u) & 0x800u) == 0u)
+            dz = math_subtract_checked(0, dz, 0x800CE214);
+        if ((object->flags & 0x800) == 0)
         {
-            radius = (uint16)effect->radius;
-            if (dx > radius || dy > radius || dz > radius)
+            if (dx > (uint32)effect->radius || dy > (uint32)effect->radius || dz > (uint32)effect->radius)
                 goto next_object_effect;
-            effect->collision_checked = (uint16)(1u);
-            low = dx < dz ? dx : dz;
-            high = dx < dz ? dz : dx;
-            distance = (low * 5u + (high << 4)) >> 4;
-            low = distance < dy ? distance : dy;
-            high = distance < dy ? dy : distance;
-            distance = (low * 5u + (high << 4)) >> 4;
-            if (distance <= radius)
-                game_resolve_sphere_effect_hit(object, effect);
+            effect->col_checked = (uint16)1;
+            distance = col_effect_distance(dx, dy, dz);
+            if (distance <= (uint32)effect->radius)
+                col_resolve_sphere_hit(object, effect);
         }
         else
         {
-            if ((uint16)effect->category == 0xD5u)
+            if (effect->category == 0xD5)
                 goto next_object_effect;
-            check_x = checked_signed_subtract(dx, limit, 0x800CE30Cu);
-            check_y = checked_signed_subtract(dy, limit, 0x800CE314u);
+            check_x = math_subtract_checked(dx, max_extent, 0x800CE30C);
+            check_y = math_subtract_checked(dy, max_extent, 0x800CE314);
             if ((sint32)check_x > 0)
                 goto next_object_effect;
-            check_z = checked_signed_subtract(dz, limit, 0x800CE31Cu);
+            check_z = math_subtract_checked(dz, max_extent, 0x800CE31C);
             if ((sint32)check_y > 0 || (sint32)check_z > 0)
                 goto next_object_effect;
-            point.vx = (sint32)x;
-            point.vy = (sint32)y;
-            point.vz = (sint32)z;
-            vx = (uint32)effect->velocity.vx;
-            vy = (uint32)effect->velocity.vy;
-            vz = (uint32)effect->velocity.vz;
-            vx = checked_signed_subtract(x, vx, 0x800CE350u);
-            vy = checked_signed_subtract(y, vy, 0x800CE354u);
-            vz = checked_signed_subtract(z, vz, 0x800CE358u);
-            segment.vx = (sint32)vx;
-            segment.vy = (sint32)vy;
-            segment.vz = (sint32)vz;
-            if (game_test_model_segment_native(object,
-                &point,
-                &segment, effect) != 0)
-                game_resolve_model_effect_hit(object, effect);
+            point.vx = x;
+            point.vy = y;
+            point.vz = z;
+            vy_snapshot = effect->vel.vy;
+            vz_snapshot = effect->vel.vz;
+            prev_x = math_subtract_checked(x, effect->vel.vx, 0x800CE350);
+            prev_y = math_subtract_checked(y, vy_snapshot, 0x800CE354);
+            prev_z = math_subtract_checked(z, vz_snapshot, 0x800CE358);
+            sweep_end.vx = prev_x;
+            sweep_end.vy = prev_y;
+            sweep_end.vz = prev_z;
+            if (col_test_model_seg(object, &point, &sweep_end, effect) != 0)
+                col_resolve_model_hit(object, effect);
         }
-next_object_effect:
+    next_object_effect:
         effect = effect->next;
     } while (effect != NULL);
 }
 
-static void game_store_effect_hit_metadata(uint32 object, EFFECT *effect, uint32 owner)
+static void col_store_effect_hit(GAME_OBJECT *object, EFFECT *effect, GAME_OBJECT *owner)
 {
-    uint32 value;
-    w_u32(object + 0x1B0u, owner);
-    value = (uint16)effect->owner_id;
-    w_u16(object + 0x1B4u, (uint16)value);
-    value = effect->owner;
-    w_u32(object + 0x1A8u, value);
-    value = (uint16)effect->owner_id;
-    w_u16(object + 0x1ACu, (uint16)value);
-    value = (uint32)effect->velocity.vx;
-    w_u16(object + 0x1BCu, (uint16)value);
-    value = (uint32)effect->velocity.vy;
-    w_u16(object + 0x1BEu, (uint16)value);
-    value = (uint32)effect->velocity.vz;
-    w_u16(object + 0x1C0u, (uint16)value);
+    object->hit_src.object = owner;
+    object->hit_src.generation = effect->owner_id;
+    object->attacker.object = effect->owner;
+    object->attacker.generation = effect->owner_id;
+    object->hit_vel.vx = (sint16)(uint16)((uint32)effect->vel.vx);
+    object->hit_vel.vy = (sint16)(uint16)((uint32)effect->vel.vy);
+    object->hit_vel.vz = (sint16)(uint16)((uint32)effect->vel.vz);
 }
 
-static void game_notify_effect_hit(uint32 object, EFFECT *effect)
+static void col_notify_effect_hit(GAME_OBJECT *object, EFFECT *effect)
 {
-    uint32 kind, callback;
-    DAMAGE_SOURCE damage_source;
-    kind = (uint32)(sint32)(sint16)effect->category;
-    damage_source = effect->damage_source;
-    callback = r_u32(object + 0x44u);
-    game_dispatch_object_hit(callback, object, 0u, 0u, 0u, effect, kind, damage_source);
-    game_mark_effect_for_removal(effect);
+    OBJECT_HIT callback;
+    uint32 kind;
+    DAMAGE_SOURCE damage_src;
+    kind = (sint32)(sint16)effect->category;
+    damage_src = effect->damage_src;
+    callback = object->on_hit;
+    object_dispatch_hit(callback, object, NULL, NULL, 0, effect, kind, damage_src);
+    effects_mark_for_removal(effect);
 }
 
-void game_resolve_sphere_effect_hit(uint32 object, EFFECT *effect)
+static void col_resolve_sphere_hit(GAME_OBJECT *object, EFFECT *effect)
 {
-    uint32 owner;
+    GAME_OBJECT *owner;
     FUNCTION_MARKER(0x800B22CC, "GAME.OVL");
     owner = effect->owner;
-    game_store_effect_hit_metadata(object, effect, owner);
-    game_apply_effect_impulse(object, effect, 12u);
-    game_notify_effect_hit(object, effect);
+    col_store_effect_hit(object, effect, owner);
+    col_apply_effect_impulse(object, effect, 12);
+    col_notify_effect_hit(object, effect);
 }
 
-void game_resolve_model_effect_hit(uint32 object, EFFECT *effect)
+static void col_resolve_model_hit(GAME_OBJECT *object, EFFECT *effect)
 {
-    uint32 scale, value, component, owner;
+    GAME_OBJECT *owner;
+    uint32 scale, offset_z;
     FUNCTION_MARKER(0x800B2390, "GAME.OVL");
-    ApplyMatrixLV((MATRIX *)psx_addr(object + 0x11Cu, 20u),
-        &collision_state.point, &collision_state.point);
-    scale = r_u32(object + 0x84u);
+    ApplyMatrixLV(&object->rot, &col_state.point, &col_state.point);
+    scale = object->render.scale_shift;
     if ((sint32)scale >= 0)
     {
-        value = (uint32)collision_state.point.vx;
-        effect->position.vx = (sint32)(value << (scale & 31u));
-        value = (uint32)collision_state.point.vy;
-        scale = r_u32(object + 0x84u);
-        effect->position.vy = (sint32)(value << (scale & 31u));
-        value = (uint32)collision_state.point.vz;
-        scale = r_u32(object + 0x84u);
-        value <<= scale & 31u;
+        effect->pos.vx = ((uint32)col_state.point.vx) << (scale & 31);
+        effect->pos.vy = ((uint32)col_state.point.vy) << (object->render.scale_shift & 31);
+        offset_z = col_state.point.vz;
+        offset_z <<= object->render.scale_shift & 31;
     }
     else
     {
-        value = (uint32)collision_state.point.vx;
-        scale = (0u - scale) & 31u;
-        effect->position.vx = (sint32)((uint32)((sint32)value >> scale));
-        value = (uint32)collision_state.point.vy;
-        effect->position.vy = (sint32)((uint32)((sint32)value >> scale));
-        value = (uint32)collision_state.point.vz;
-        value = (uint32)((sint32)value >> scale);
+        scale = (0 - scale) & 31;
+        effect->pos.vx = ((uint32)((sint32)((uint32)col_state.point.vx) >> scale));
+        effect->pos.vy = ((uint32)((sint32)((uint32)col_state.point.vy) >> scale));
+        offset_z = col_state.point.vz;
+        offset_z = (sint32)offset_z >> scale;
     }
-    effect->position.vz = (sint32)(value);
-    value = (uint32)effect->position.vx;
-    component = r_u32(object + 8u);
-    effect->position.vx = (sint32)(value + component);
-    value = (uint32)effect->position.vy;
-    component = r_u32(object + 12u);
-    effect->position.vy = (sint32)(value + component);
-    value = (uint32)effect->position.vz;
-    component = r_u32(object + 16u);
+    effect->pos.vz = offset_z;
+    effect->pos.vx += object->motion.coords[0];
+    effect->pos.vy += object->motion.coords[1];
     owner = effect->owner;
-    effect->position.vz = (sint32)(value + component);
-    game_store_effect_hit_metadata(object, effect, owner);
-    game_notify_effect_hit(object, effect);
+    effect->pos.vz += object->motion.coords[2];
+    col_store_effect_hit(object, effect, owner);
+    col_notify_effect_hit(object, effect);
 }
 
-void game_apply_effect_impulse(uint32 object, EFFECT *effect, uint32 strength)
+static void col_build_impact_axes(VECTOR *relative_vel, VECTOR *relative_pos, VECTOR *forward, VECTOR *radial, VECTOR *side, VECTOR *up)
 {
-    VECTOR relative_velocity, relative_position, forward, radial, side, up;
-    uint32 value, component, player, alignment, product, roll;
+    vector_normalize(relative_vel, forward);
+    vector_normalize(relative_pos, radial);
+    OuterProduct12(forward, radial, side);
+    vector_normalize(side, side);
+    OuterProduct12(forward, side, up);
+    vector_normalize(up, up);
+}
+
+static void col_apply_effect_impulse(GAME_OBJECT *object, EFFECT *effect, uint32 strength)
+{
+    VECTOR relative_vel, relative_pos, forward, radial, side, up;
+    uint32 shield, alignment;
     FUNCTION_MARKER(0x800A728C, "GAME.OVL");
-    value = r_u32(object + 0x14u);
-    component = (uint32)effect->velocity.vx;
-    relative_velocity.vx = (sint32)(component - (uint32)((sint32)value >> 8));
-    value = r_u32(object + 0x18u);
-    component = (uint32)effect->velocity.vy;
-    relative_velocity.vy = (sint32)(component - (uint32)((sint32)value >> 8));
-    value = r_u32(object + 0x1Cu);
-    component = (uint32)effect->velocity.vz;
-    relative_velocity.vz = (sint32)(component - (uint32)((sint32)value >> 8));
-    if ((r_u32(object + 0x114u) & 0x240000u) != 0u)
+    relative_vel.vx = ((uint32)effect->vel.vx) - (uint32)(object->motion.vel.x >> 8);
+    relative_vel.vy = ((uint32)effect->vel.vy) - (uint32)(object->motion.vel.y >> 8);
+    relative_vel.vz = ((uint32)effect->vel.vz) - (uint32)(object->motion.vel.z >> 8);
+    if ((object->flags & 0x240000) != 0)
         return;
-    player = r_u32(0x80040FDCu);
-    if (object == player)
+    if (object == object_pool.player)
     {
-        value = r_u32(object + 0x234u);
-        strength = 0u - strength;
-        strength = (uint32)((sint32)strength >> ((sint32)value > 0 ? 4 : 2));
+        shield = object->shield;
+        strength = 0 - strength;
+        strength = (sint32)strength >> ((sint32)shield > 0 ? 4 : 2);
     }
-    else if (r_s32(object + 0x234u) > 0)
+    else if ((sint32)object->shield > 0)
     {
-        strength = (uint32)((sint32)strength >> 2);
+        strength = (sint32)strength >> 2;
     }
-    value = (uint32)effect->position.vx;
-    relative_position.vx = (sint32)(value - r_u32(object + 8u));
-    value = (uint32)effect->position.vy;
-    relative_position.vy = (sint32)(value - r_u32(object + 12u));
-    value = (uint32)effect->position.vz;
-    relative_position.vz = (sint32)(value - r_u32(object + 16u));
-    vector_normalize(&relative_velocity, &forward);
-    vector_normalize(&relative_position, &radial);
-    OuterProduct12(&forward, &radial, &side);
-    vector_normalize(&side, &side);
-    OuterProduct12(&forward, &side, &up);
-    vector_normalize(&up, &up);
-    if (object == r_u32(0x80040FDCu))
+    relative_pos.vx = effect->pos.vx - object->motion.coords[0];
+    relative_pos.vy = effect->pos.vy - object->motion.coords[1];
+    relative_pos.vz = effect->pos.vz - object->motion.coords[2];
+    col_build_impact_axes(&relative_vel, &relative_pos, &forward, &radial, &side, &up);
+    if (object == object_pool.player)
     {
-        w_u16(object + 0x13Cu, (uint16)side.vx);
-        w_u16(object + 0x13Eu, (uint16)side.vy);
-        w_u16(object + 0x140u, (uint16)side.vz);
-        w_u16(object + 0x142u, (uint16)up.vx);
-        w_u16(object + 0x144u, (uint16)up.vy);
-        w_u16(object + 0x146u, (uint16)up.vz);
-        w_u16(object + 0x148u, (uint16)forward.vx);
-        w_u16(object + 0x14Au, (uint16)forward.vy);
+        object->col_matrix.m[0][0] = (sint16)side.vx;
+        object->col_matrix.m[0][1] = (sint16)side.vy;
+        object->col_matrix.m[0][2] = (sint16)side.vz;
+        object->col_matrix.m[1][0] = (sint16)up.vx;
+        object->col_matrix.m[1][1] = (sint16)up.vy;
+        object->col_matrix.m[1][2] = (sint16)up.vz;
+        object->col_matrix.m[2][0] = (sint16)forward.vx;
+        object->col_matrix.m[2][1] = (sint16)forward.vy;
     }
     else
     {
-        w_u16(object + 0x13Cu, (uint16)side.vx);
-        w_u16(object + 0x142u, (uint16)side.vy);
-        w_u16(object + 0x148u, (uint16)side.vz);
-        w_u16(object + 0x13Eu, (uint16)up.vx);
-        w_u16(object + 0x144u, (uint16)up.vy);
-        w_u16(object + 0x14Au, (uint16)up.vz);
-        w_u16(object + 0x140u, (uint16)forward.vx);
-        w_u16(object + 0x146u, (uint16)forward.vy);
+        object->col_matrix.m[0][0] = (sint16)side.vx;
+        object->col_matrix.m[1][0] = (sint16)side.vy;
+        object->col_matrix.m[2][0] = (sint16)side.vz;
+        object->col_matrix.m[0][1] = (sint16)up.vx;
+        object->col_matrix.m[1][1] = (sint16)up.vy;
+        object->col_matrix.m[2][1] = (sint16)up.vz;
+        object->col_matrix.m[0][2] = (sint16)forward.vx;
+        object->col_matrix.m[1][2] = (sint16)forward.vy;
     }
-    w_u16(object + 0x14Cu, (uint16)forward.vz);
-    product = (uint32)radial.vx * (uint32)forward.vx;
-    alignment = (uint32)((sint32)product >> 12);
-    product = (uint32)radial.vy * (uint32)forward.vy;
-    alignment += (uint32)((sint32)product >> 12);
-    product = (uint32)radial.vz * (uint32)forward.vz;
-    alignment += (uint32)((sint32)product >> 12);
+    object->col_matrix.m[2][2] = (sint16)forward.vz;
+    alignment = (sint32)((uint32)radial.vx * (uint32)forward.vx) >> 12;
+    alignment += (uint32)((sint32)((uint32)radial.vy * (uint32)forward.vy) >> 12);
+    alignment += (uint32)((sint32)((uint32)radial.vz * (uint32)forward.vz) >> 12);
     if ((sint32)alignment < 0)
-        alignment = 0u - alignment;
-    product = (uint32)relative_velocity.vx * alignment;
-    value = r_u32(object + 0x14u);
-    w_u32(object + 0x14u, value + (uint32)((sint32)product >> 8));
-    product = (uint32)relative_velocity.vy * alignment;
-    roll = (4096u - alignment) * ((0u - strength) << 8);
-    value = r_u32(object + 0x18u);
-    w_u32(object + 0x18u, value + (uint32)((sint32)product >> 8));
-    product = (uint32)relative_velocity.vz * alignment;
-    w_u32(object + 0x15Cu, (uint32)((sint32)roll >> 9));
-    value = r_u32(object + 0x1Cu);
-    w_u32(object + 0x1Cu, value + (uint32)((sint32)product >> 8));
+        alignment = 0 - alignment;
+    object->motion.vel.coords[0] += (uint32)((sint32)(relative_vel.vx * alignment) >> 8);
+    object->motion.vel.coords[1] += (uint32)((sint32)(relative_vel.vy * alignment) >> 8);
+    object->motion.spin = (sint32)((4096 - alignment) * ((0 - strength) << 8)) >> 9;
+    object->motion.vel.coords[2] += (uint32)((sint32)(relative_vel.vz * alignment) >> 8);
 }
 
-void game_collide_effect_chains(EFFECT *effect, EFFECT *other)
+void col_check_effect_pairs(EFFECT *effect, EFFECT *other)
 {
-    uint32 enabled, x, y, z, radius, type, other_enabled, other_type, dx, dy, dz, low, high, distance;
+    uint32 x, y, z, radius, other_visible, dx, dy, dz;
     FUNCTION_MARKER(0x800CD428, "GAME.OVL");
-    enabled = (uint16)effect->visible;
-    if (other == NULL || enabled == 0u)
+    if (other == NULL || (uint32)effect->visible == 0)
         return;
-    x = (uint32)effect->position.vx;
-    y = (uint32)effect->position.vy;
-    z = (uint32)effect->position.vz;
-    radius = (uint16)effect->radius;
-    type = (uint16)effect->category;
-    other_enabled = (uint16)other->visible;
-    if (type == 0u)
+    x = effect->pos.vx;
+    y = effect->pos.vy;
+    z = effect->pos.vz;
+    radius = effect->radius;
+    other_visible = other->visible;
+    if ((uint32)effect->category == 0)
         return;
     do
     {
-        other_type = (uint16)other->category;
-        if (other_enabled == 0u || other_type == 0u)
+        if (other_visible == 0 || (uint32)other->category == 0)
             goto next_effect_pair;
-        dx = (uint32)other->position.vx;
-        dy = (uint32)other->position.vy;
-        dz = (uint32)other->position.vz;
-        dx = checked_signed_subtract(dx, x, 0x800CD4B0u);
-        dy = checked_signed_subtract(dy, y, 0x800CD4B4u);
-        dz = checked_signed_subtract(dz, z, 0x800CD4B8u);
+        dx = other->pos.vx;
+        dy = other->pos.vy;
+        dz = other->pos.vz;
+        dx = math_subtract_checked(dx, x, 0x800CD4B0);
+        dy = math_subtract_checked(dy, y, 0x800CD4B4);
+        dz = math_subtract_checked(dz, z, 0x800CD4B8);
         if ((sint32)dx <= 0)
-            dx = checked_signed_subtract(0u, dx, 0x800CD4C4u);
+            dx = math_subtract_checked(0, dx, 0x800CD4C4);
         if (dx > radius)
             goto next_effect_pair;
         if ((sint32)dy <= 0)
-            dy = checked_signed_subtract(0u, dy, 0x800CD4DCu);
+            dy = math_subtract_checked(0, dy, 0x800CD4DC);
         if (dy > radius)
             goto next_effect_pair;
         if ((sint32)dz <= 0)
-            dz = checked_signed_subtract(0u, dz, 0x800CD4F4u);
+            dz = math_subtract_checked(0, dz, 0x800CD4F4);
         if (dz > radius)
             goto next_effect_pair;
-        low = dx < dz ? dx : dz;
-        high = dx < dz ? dz : dx;
-        distance = (low * 5u + (high << 4)) >> 4;
-        low = distance < dy ? distance : dy;
-        high = distance < dy ? dy : distance;
-        distance = (low * 5u + (high << 4)) >> 4;
-        if (distance <= radius)
+        if (col_effect_distance(dx, dy, dz) <= radius)
         {
             if (effect->contact)
                 effect->contact(effect, other);
             else
-                object_noop_second();
-            game_mark_effect_for_removal(other);
+                object_noop();
+            effects_mark_for_removal(other);
         }
-next_effect_pair:
+    next_effect_pair:
         other = other->next_of_type;
         if (other != NULL)
-            other_enabled = (uint16)other->visible;
+            other_visible = other->visible;
     } while (other != NULL);
+}
+
+static uint32 col_test_fragment_box(GAME_OBJECT *object, VECTOR *relative_pos)
+{
+    VECTOR local;
+    const MODEL_FRAGMENT_BOUNDS *bounds;
+    uint32 model_idx, fragment_idx;
+    FUNCTION_MARKER(0x80098438, "GAME.OVL");
+    model_idx = object->model_idx;
+    fragment_idx = object->action_state;
+    XASSERT(fragment_idx < MODEL_FRAGMENT_CAPACITY);
+    XASSERT(model_idx < MODEL_CAPACITY);
+    bounds = &model_table.recs[model_idx].fragments[fragment_idx].bounds;
+    matrix_apply_transposed(&object->rot, relative_pos, &local);
+    if (bounds->half_extent.x < (sint32)((sint32)(uint32)local.vx < 0 ? 0u - local.vx : (uint32)local.vx) || bounds->half_extent.y < (sint32)((sint32)(uint32)local.vy < 0 ? 0u - local.vy : (uint32)local.vy) || bounds->half_extent.z < (sint32)((sint32)(uint32)local.vz < 0 ? 0u - local.vz : (uint32)local.vz))
+        return 0;
+    col_state.point.vx = local.vx;
+    col_state.point.vy = local.vy;
+    col_state.point.vz = local.vz;
+    return 1;
+}
+
+void col_check_object(GAME_OBJECT *object)
+{
+    uint32 kind;
+    FUNCTION_MARKER(0x800A1680, "GAME.OVL");
+    kind = object->kind;
+    if (kind == 3 || kind == 1)
+    {
+        object_check_contacts(object_lookup(kind == 3 ? 2 : 4), object, 2000);
+        object_check_contacts(object_lookup(5), object, 2000);
+    }
+    else if (kind == 102)
+    {
+        object_check_contacts(object_lookup(4), object, 2000);
+        object_check_contacts(object_lookup(2), object, 2000);
+    }
+    else if (kind == 106)
+    {
+        object_check_contacts(object_lookup(5), object, 2000);
+    }
+}
+
+void col_reset_contacts(void)
+{
+    GAME_OBJECT *object;
+    static const uint32 categories[3] = {3, 1, 6};
+    uint32 category_idx;
+    FUNCTION_MARKER(0x800A27A0, "GAME.OVL");
+    scene_state.incoming_alert = 0;
+    for (category_idx = 0; category_idx < 3; ++category_idx)
+    {
+        object = object_lookup(categories[category_idx]);
+        while (object != NULL)
+        {
+            object->contact.object = NULL;
+            object = object->category_next;
+        }
+    }
+}
+
+void col_check_scene(void)
+{
+    static const uint32 categories[3] = {3, 3, 1};
+    static const uint32 target_categories[3] = {1, 3, 1};
+    GAME_OBJECT *object, *head;
+    uint32 pass, model_idx, radius, scale, range;
+    FUNCTION_MARKER(0x800A20D0, "GAME.OVL");
+    for (pass = 0; pass < 3; ++pass)
+    {
+        object = object_lookup(categories[pass]);
+        while (object != NULL)
+        {
+            head = object_lookup(target_categories[pass]);
+            model_idx = object->model_idx;
+            XASSERT(model_idx < MODEL_CAPACITY);
+            radius = model_table.recs[model_idx].radius;
+            scale = object->render.scale_shift;
+            target_geometry.distance = radius;
+            if ((sint32)scale < 0)
+            {
+                radius = (sint32)radius >> ((0 - scale) & 31);
+                target_geometry.distance = radius;
+            }
+            if ((sint32)target_geometry.distance >= 1001)
+                target_geometry.distance = 1000;
+            if (object->col_mode != 0)
+            {
+                if ((object->flags & 0x8000) == 0)
+                {
+                    range = target_geometry.distance;
+                    col_check_grp(head, object, (sint32)range, 1, pass == 0 ? 0 : 1);
+                }
+            }
+            object = object->category_next;
+        }
+    }
+    for (pass = 0; pass < 2; ++pass)
+    {
+        object = object_lookup(pass == 0 ? 3 : 1);
+        while (object != NULL)
+        {
+            head = object_lookup(6);
+            if (object->col_mode != 0)
+            {
+                if ((object->flags & 0x8000) == 0)
+                    col_check_grp(head, object, 4000, 0, 0);
+            }
+            object = object->category_next;
+        }
+    }
+    head = object_lookup(7);
+    col_check_grp(head, object_pool.player, 4000, 1, 0);
+}
+
+uint32 col_crosses_face(const COLLISION_FACE *face, const VECTOR *start, const VECTOR *end)
+{
+    static const uint32 xy_add_pc[4] = {0x800D10FC, 0x800D1130, 0x800D1180, 0x800D11C8};
+    static const uint32 xyz_add_pc[4] = {0x800D1108, 0x800D113C, 0x800D118C, 0x800D11D4};
+    uint32 anchor_x, anchor_y, anchor_z, start_x, start_y, start_z, end_x, end_y, end_z;
+    uint32 nx, ny, face_nz, edge_nz, start_distance, end_distance, denominator;
+    uint32 point_x, point_y, point_z, dx, dy, dz, edge, kind = 0;
+    sint64 checked_sum;
+    FUNCTION_MARKER(0x800D0F70, "GAME.OVL");
+    anchor_x = face->anchor[0].x;
+    anchor_y = face->anchor[0].y;
+    anchor_z = face->anchor[0].z;
+    start_x = (sint32)(sint16)start->vx;
+    start_y = (sint32)(sint16)start->vy;
+    start_z = (sint32)(sint16)start->vz;
+    nx = face->n.x;
+    col_state.n.vx = nx;
+    ny = face->n.y;
+    col_state.n.vy = ny;
+    face_nz = face->n.z;
+    checked_sum = (sint64)(sint32)(nx * (start_x - anchor_x)) + (sint32)(ny * (start_y - anchor_y));
+    if (checked_sum < -2147483647LL - 1 || checked_sum > 2147483647LL)
+        xport_mips_overflow_exception(0x800D1008);
+    col_state.n.vz = face_nz;
+    checked_sum = (sint64)(sint32)((uint32)checked_sum) + (sint32)(face_nz * (start_z - anchor_z));
+    if (checked_sum < -2147483647LL - 1 || checked_sum > 2147483647LL)
+        xport_mips_overflow_exception(0x800D1018);
+    start_distance = (sint32)(uint32)checked_sum >> 12;
+    if ((sint32)start_distance >= 0)
+        return 0;
+    end_x = (sint32)(sint16)end->vx;
+    end_y = (sint32)(sint16)end->vy;
+    end_z = (sint32)(sint16)end->vz;
+    checked_sum = (sint64)(sint32)(nx * (end_x - anchor_x)) + (sint32)(ny * (end_y - anchor_y));
+    if (checked_sum < -2147483647LL - 1 || checked_sum > 2147483647LL)
+        xport_mips_overflow_exception(0x800D1050);
+    checked_sum = (sint64)(sint32)((uint32)checked_sum) + (sint32)(face_nz * (end_z - anchor_z));
+    if (checked_sum < -2147483647LL - 1 || checked_sum > 2147483647LL)
+        xport_mips_overflow_exception(0x800D105C);
+    end_distance = (sint32)(uint32)checked_sum >> 12;
+    if ((sint32)end_distance <= 0)
+        return 0;
+    start_distance = 0 - start_distance;
+    denominator = start_distance + end_distance;
+    point_x = (sint32)((end_x - start_x) * start_distance) / (sint32)denominator + start_x;
+    point_y = (sint32)((end_y - start_y) * start_distance) / (sint32)denominator + start_y;
+    point_z = (sint32)((end_z - start_z) * start_distance) / (sint32)denominator + start_z;
+    dx = point_x - anchor_x;
+    dy = point_y - anchor_y;
+    dz = point_z - anchor_z;
+    for (edge = 0; edge < 4; ++edge)
+    {
+        if (edge == 2)
+        {
+            dx = point_x - face->anchor[1].x;
+            dy = point_y - face->anchor[1].y;
+            dz = point_z - face->anchor[1].z;
+        }
+        edge_nz = face->edge_n[edge].z;
+        checked_sum = (sint64)(sint32)(((uint32)face->edge_n[edge].x) * dx) + (sint32)(((uint32)face->edge_n[edge].y) * dy);
+        if (checked_sum < -2147483647LL - 1 || checked_sum > 2147483647LL)
+            xport_mips_overflow_exception(xy_add_pc[edge]);
+        checked_sum = (sint64)(sint32)((uint32)checked_sum) + (sint32)(edge_nz * dz);
+        if (checked_sum < -2147483647LL - 1 || checked_sum > 2147483647LL)
+            xport_mips_overflow_exception(xyz_add_pc[edge]);
+        if (edge == 2)
+            kind = face->kind;
+        if ((sint32)(uint32)checked_sum > 0 || edge == 2 && kind == 0x02A5B8A7)
+            return 0;
+    }
+    col_state.point.vx = point_x;
+    col_state.point.vy = point_y;
+    col_state.point.vz = point_z;
+    return 1;
+}
+
+static void col_set_player_spin(GAME_OBJECT *object, const VECTOR *hit_pos, const VECTOR *obstacle_vel, const VECTOR *player_vel, uint32 strength)
+{
+    VECTOR relative_vel, relative_pos, forward, radial, side, up;
+    uint32 hit_y, player_y, dot;
+    FUNCTION_MARKER(0x800A75B0, "GAME.OVL");
+    relative_vel.vx = (uint32)obstacle_vel->vx - ((uint32)(player_vel->vx >> 8));
+    relative_vel.vy = (uint32)obstacle_vel->vy - ((uint32)(player_vel->vy >> 8));
+    relative_vel.vz = (uint32)obstacle_vel->vz - ((uint32)(player_vel->vz >> 8));
+    if ((object->flags & 0x240000) != 0)
+        return;
+    relative_pos.vx = hit_pos->vx - object->motion.coords[0];
+    hit_y = hit_pos->vy;
+    player_y = object->motion.coords[1];
+    strength = (sint32)strength >> 2;
+    relative_pos.vy = hit_y - player_y;
+    relative_pos.vz = hit_pos->vz - object->motion.coords[2];
+    col_build_impact_axes(&relative_vel, &relative_pos, &forward, &radial, &side, &up);
+    if (side.vx == 0 && side.vy == 0 && side.vz == 0 || up.vx == 0 && up.vy == 0 && up.vz == 0 || forward.vx == 0 && forward.vy == 0 && side.vz == 0)
+    {
+        side.vx = ONE;
+        side.vy = 0;
+        side.vz = 0;
+        up.vx = 0;
+        up.vy = ONE;
+        up.vz = 0;
+        forward.vx = 0;
+        forward.vy = 0;
+        forward.vz = ONE;
+    }
+    object->col_matrix.m[0][0] = (sint16)side.vx;
+    object->col_matrix.m[0][1] = (sint16)side.vy;
+    object->col_matrix.m[0][2] = (sint16)side.vz;
+    object->col_matrix.m[1][0] = (sint16)up.vx;
+    object->col_matrix.m[1][1] = (sint16)up.vy;
+    object->col_matrix.m[1][2] = (sint16)up.vz;
+    object->col_matrix.m[2][0] = (sint16)forward.vx;
+    object->col_matrix.m[2][1] = (sint16)forward.vy;
+    object->col_matrix.m[2][2] = (sint16)forward.vz;
+    dot = (sint32)((uint32)radial.vx * (uint32)forward.vx) >> 12;
+    dot += (uint32)((sint32)((uint32)radial.vy * (uint32)forward.vy) >> 12);
+    dot += (uint32)((sint32)((uint32)radial.vz * (uint32)forward.vz) >> 12);
+    object->motion.spin = (sint32)((4096 - ((sint32)dot < 0 ? 0 - dot : dot)) * (strength << 8)) >> 6;
+}
+
+static void col_resolve_player_hit(GAME_OBJECT *object, const VECTOR *player_vel)
+{
+    VECTOR incident, world_n, reflected, contact, obstacle_vel;
+    GAME_OBJECT *player;
+    uint32 x, y, z, relative_speed, scale, seed_x, seed_y, seed_z;
+    uint32 nx, ny, nz;
+    FUNCTION_MARKER(0x80097D3C, "GAME.OVL");
+    relative_speed = vector_len_approx((sint32)(object->motion.vel.coords[0] - player_vel->vx), (sint32)(object->motion.vel.coords[1] - player_vel->vy), (sint32)(object->motion.vel.coords[2] - player_vel->vz));
+    if ((sint32)relative_speed < 40000)
+        relative_speed = 40000;
+    incident.vx = player_vel->vx;
+    incident.vy = player_vel->vy;
+    incident.vz = player_vel->vz;
+    vector_normalize(&incident, &incident);
+    ApplyMatrixLV(&object->rot, &col_state.n, &world_n);
+    vector_reflect(&incident, &world_n, &reflected);
+    contact.vx = col_state.point.vx;
+    contact.vy = col_state.point.vy;
+    contact.vz = col_state.point.vz;
+    ApplyMatrixLV(&object->rot, &contact, &contact);
+    scale = object->render.scale_shift;
+    if ((sint32)scale > 0)
+    {
+        contact.vx = (uint32)contact.vx << (scale & 31);
+        contact.vy = (uint32)contact.vy << (object->render.scale_shift & 31);
+        contact.vz = (uint32)contact.vz << (object->render.scale_shift & 31);
+    }
+    else
+    {
+        if ((sint32)scale < 0)
+            scale = 0 - scale;
+        contact.vx >>= scale & 31;
+        scale = object->render.scale_shift;
+        if ((sint32)scale < 0)
+            scale = 0 - scale;
+        contact.vy >>= scale & 31;
+        scale = object->render.scale_shift;
+        if ((sint32)scale < 0)
+            scale = 0 - scale;
+        contact.vz >>= scale & 31;
+    }
+    contact.vx += object->motion.coords[0];
+    contact.vy += object->motion.coords[1];
+    contact.vz += object->motion.coords[2];
+    obstacle_vel.vx = object->motion.vel.x >> 8;
+    obstacle_vel.vy = object->motion.vel.y >> 8;
+    player = object_pool.player;
+    obstacle_vel.vz = object->motion.vel.z >> 8;
+    col_set_player_spin(player, &contact, &obstacle_vel, player_vel, 10);
+    seed_x = (sint32)random_streams.scene_seed >> 1 ^ random_streams.scene_seed << 3;
+    x = contact.vx + (seed_x & 511) - 256;
+    nx = world_n.vx;
+    random_streams.scene_seed = seed_x;
+    seed_y = (sint32)seed_x >> 1 ^ seed_x << 3;
+    y = contact.vy + (seed_y & 511) - 256;
+    ny = world_n.vy;
+    random_streams.scene_seed = seed_y;
+    seed_z = (sint32)seed_y >> 1 ^ seed_y << 3;
+    z = contact.vz + (seed_z & 511) - 256;
+    nz = world_n.vz;
+    random_streams.scene_seed = seed_z;
+    game_emit_narrow_particles(30, x, y, z, nx, ny, nz);
+    player = object_pool.player;
+    player->motion.vel.x = (sint32)(reflected.vx * relative_speed) >> 13;
+    player->motion.vel.y = (sint32)(reflected.vy * relative_speed) >> 13;
+    player->motion.vel.z = (sint32)(reflected.vz * relative_speed) >> 13;
+    player->motion.coords[0] += world_n.vx >> 4;
+    player->motion.coords[1] += world_n.vy >> 4;
+    player->motion.coords[2] += world_n.vz >> 4;
+    player->motion.vel.coords[0] += (uint32)world_n.vx << 1;
+    player->motion.vel.coords[1] += (uint32)world_n.vy << 1;
+    player->motion.coords[0] += player->motion.vel.x >> 8;
+    player->motion.vel.coords[2] += (uint32)world_n.vz << 1;
+    player->motion.coords[1] += player->motion.vel.y >> 8;
+    player->motion.coords[2] += player->motion.vel.z >> 8;
+    sound_play_sample_full(2);
+}
+
+static uint32 col_bounds_contain(const COLLISION_BOX *box, const uint32 point[3])
+{
+    uint32 axis, extent, center_delta;
+    for (axis = 0; axis < 3; ++axis)
+    {
+        extent = box->extent.coords[axis];
+        center_delta = point[axis] - box->center.coords[axis];
+        if ((sint32)center_delta < 0)
+            center_delta = 0 - center_delta;
+        if ((sint32)extent < (sint32)center_delta)
+            return 0;
+    }
+    return 1;
+}
+
+static uint32 col_check_player(GAME_OBJECT *object)
+{
+    const COLLISION_LEAF *leaf_node;
+    const COLLISION_GROUP *grp;
+    const MODEL_COLLISION *desc;
+    VECTOR player_vel, origin, local_origin, probe, local_probe;
+    GAME_OBJECT *player;
+    uint32 model_idx, reach, x, y, z;
+    uint32 shift, radius, sample, axis, offset;
+    uint32 point[3], grp_idx, leaf_idx, face_slot, face_idx;
+    sint32 grp_count, leaf_count;
+    FUNCTION_MARKER(0x800991E8, "GAME.OVL");
+    model_idx = object->model_idx;
+    XASSERT(model_idx < MODEL_CAPACITY);
+    desc = model_table.recs[model_idx].col;
+    if (desc == NULL)
+        return 0;
+    reach = object->update.run == game_update_ring_glow ? 1024 : 3000;
+    player = object_pool.player;
+    player_vel.vx = player->motion.vel.x;
+    player_vel.vy = player->motion.vel.y;
+    player_vel.vz = player->motion.vel.z;
+    x = player->motion.coords[0] - object->motion.coords[0];
+    y = player->motion.coords[1] - object->motion.coords[1];
+    z = player->motion.coords[2] - object->motion.coords[2];
+    shift = (sint32)object->render.scale_shift < 0 ? 0 - object->render.scale_shift : object->render.scale_shift;
+    if ((sint32)object->render.scale_shift > 0)
+    {
+        x = (sint32)x >> (shift & 31);
+        y = (sint32)y >> (shift & 31);
+        z = (sint32)z >> (shift & 31);
+    }
+    else if ((sint32)object->render.scale_shift < 0)
+    {
+        x <<= shift & 31;
+        y <<= shift & 31;
+        z <<= shift & 31;
+    }
+    origin.vx = x;
+    origin.vy = y;
+    origin.vz = z;
+    matrix_apply_transposed(&object->rot, &origin, &local_origin);
+    radius = desc->radius;
+    for (sample = 0; sample < 6; ++sample)
+    {
+        offset = (sample & 1) != 0 ? 0 - reach : reach;
+        axis = sample >> 1;
+        player = object_pool.player;
+        x = player->motion.coords[0] + ((sint32)(((uint32)player->rot.m[axis][0]) * offset) >> 12) - object->motion.coords[0];
+        y = player->motion.coords[1] + ((sint32)(((uint32)player->rot.m[axis][1]) * offset) >> 12) - object->motion.coords[1];
+        z = player->motion.coords[2] + ((sint32)(((uint32)player->rot.m[axis][2]) * offset) >> 12) - object->motion.coords[2];
+        if ((sint32)object->render.scale_shift > 0)
+        {
+            x = (sint32)x >> (shift & 31);
+            y = (sint32)y >> (shift & 31);
+            z = (sint32)z >> (shift & 31);
+        }
+        else if ((sint32)object->render.scale_shift < 0)
+        {
+            x <<= shift & 31;
+            y <<= shift & 31;
+            z <<= shift & 31;
+        }
+        if ((sint32)((sint32)x < 0 ? 0 - x : x) >= (sint32)radius)
+            continue;
+        if ((sint32)((sint32)y < 0 ? 0 - y : y) >= (sint32)radius)
+            continue;
+        if ((sint32)((sint32)z < 0 ? 0 - z : z) >= (sint32)radius)
+            continue;
+        probe.vx = x;
+        probe.vy = y;
+        probe.vz = z;
+        if ((object->flags & 4) != 0)
+        {
+            if (col_test_fragment_box(object, &probe) != 0)
+                goto player_hit;
+        }
+        matrix_apply_transposed(&object->rot, &probe, &local_probe);
+        point[0] = local_probe.vx;
+        point[1] = local_probe.vy;
+        point[2] = local_probe.vz;
+        if (!col_bounds_contain(&desc->box, point))
+            continue;
+        grp_count = desc->grp_count;
+        for (grp_idx = 0; (sint32)grp_idx < grp_count; ++grp_idx)
+        {
+            const COLLISION_BOX *box = &desc->grps[grp_idx].box;
+            if (col_bounds_contain(box, point))
+                break;
+        }
+        if ((sint32)grp_idx == grp_count)
+            continue;
+        grp = &desc->grps[grp_idx];
+        leaf_count = grp->leaf_count;
+        for (leaf_idx = 0; (sint32)leaf_idx < leaf_count; ++leaf_idx)
+        {
+            leaf_node = &grp->leaves[leaf_idx];
+            if (col_bounds_contain(&leaf_node->box, point))
+            {
+                face_slot = 0;
+                while ((sint32)face_slot < ((sint32)leaf_node->face_count))
+                {
+                    face_idx = leaf_node->face_indices[face_slot];
+                    if (col_crosses_face(&desc->faces[face_idx], &local_probe, &local_origin) != 0)
+                        goto player_hit;
+                    ++face_slot;
+                }
+            }
+        }
+    }
+    return 0;
+player_hit:
+    col_resolve_player_hit(object, &player_vel);
+    return 1;
+}
+
+static void col_notify_contact(GAME_OBJECT *object0, GAME_OBJECT *object1)
+{
+    GAME_OBJECT *object, *other, *assigned, *prev;
+    uint32 side;
+    OBJECT_CALLBACK callback;
+    FUNCTION_MARKER(0x800A18B4, "GAME.OVL");
+    if (object0->identifier == object1->identifier)
+    {
+        if ((object0->flags & 1) != 0)
+            return;
+    }
+    for (side = 0; side < 2; ++side)
+    {
+        object = side == 0 ? object0 : object1;
+        other = side == 0 ? object1 : object0;
+        object->contact.object = other;
+        assigned = object->contact.object;
+        prev = object->prev_contact.object;
+        object->contact.generation = other->generation;
+        if (assigned == prev)
+            continue;
+        if ((object->flags & 16) != 0)
+            continue;
+        if ((object->flags & 0x2000) != 0)
+        {
+            if ((other->flags & 16) == 0)
+                continue;
+        }
+        callback = object->on_contact;
+        object->prev_contact.object = assigned;
+        object->prev_contact.generation = object->contact.generation;
+        object_invoke(callback, object);
+    }
+}
+
+static void col_resolve_object_hit(GAME_OBJECT *object, GAME_OBJECT *obstacle)
+{
+    VECTOR incident, world_n, response_dir, up, side;
+    uint32 speed;
+    FUNCTION_MARKER(0x80099DB4, "GAME.OVL");
+    incident.vx = object->motion.vel.x >> 8;
+    incident.vy = object->motion.vel.y >> 8;
+    incident.vz = object->motion.vel.z >> 8;
+    vector_normalize(&incident, &incident);
+    ApplyMatrixLV(&obstacle->rot, &col_state.n, &world_n);
+    vector_reflect(&incident, &world_n, &response_dir);
+    response_dir.vx = world_n.vx;
+    response_dir.vy = world_n.vy;
+    response_dir.vz = world_n.vz;
+    up.vx = object->rot.m[0][1];
+    up.vy = object->rot.m[1][1];
+    up.vz = object->rot.m[2][1];
+    OuterProduct12(&world_n, &up, &side);
+    vector_normalize(&side, &side);
+    OuterProduct12(&world_n, &side, &up);
+    object->rot.m[0][2] = (sint16)world_n.vx;
+    object->rot.m[1][2] = (sint16)world_n.vy;
+    object->rot.m[2][2] = (sint16)world_n.vz;
+    object->rot.m[0][1] = (sint16)up.vx;
+    object->rot.m[1][1] = (sint16)up.vy;
+    object->rot.m[2][1] = (sint16)up.vz;
+    object->rot.m[0][0] = (sint16)side.vx;
+    object->rot.m[1][0] = (sint16)side.vy;
+    object->rot.m[2][0] = (sint16)side.vz;
+    matrix_normalize(&object->rot, 1);
+    speed = object->motion.speed;
+    if ((sint32)speed < 80000)
+        speed = 80000;
+    object->motion.speed = 0;
+    object->motion.desired_speed = 0;
+    object->motion.coords[0] += world_n.vx >> 2;
+    object->motion.coords[1] += world_n.vy >> 2;
+    object->motion.coords[2] += world_n.vz >> 2;
+    object->motion.vel.x = (sint32)(response_dir.vx * speed) >> 12;
+    object->motion.vel.y = (sint32)(response_dir.vy * speed) >> 12;
+    object->motion.vel.z = (sint32)(response_dir.vz * speed) >> 12;
+    object->motion.acceleration.vx = (sint32)(response_dir.vx * speed) >> 12;
+    object->motion.acceleration.vy = (sint32)(response_dir.vy * speed) >> 12;
+    object->motion.acceleration.vz = (sint32)(response_dir.vz * speed) >> 12;
+    object->motion.vel.coords[0] += (uint32)world_n.vx << 1;
+    object->motion.vel.coords[1] += (uint32)world_n.vy << 1;
+    object->motion.vel.coords[2] += (uint32)world_n.vz << 1;
+}
+
+static sint32 col_test_sweep_step(GAME_OBJECT *object, GAME_OBJECT *other, const VECTOR *start, const VECTOR *end)
+{
+    const COLLISION_LEAF *leaf_node;
+    const COLLISION_GROUP *grp;
+    const MODEL_COLLISION *desc;
+    VECTOR cur, prev, local_cur, local_prev;
+    uint32 model_idx, radius, margin;
+    uint32 x, y, z, prev_x, prev_y, prev_z, shift, center_delta;
+    uint32 point[3], axis, grp_idx, leaf_idx, face_slot, extent, face_idx;
+    sint32 grp_count, leaf_count, face_count;
+    FUNCTION_MARKER(0x80099768, "GAME.OVL");
+    if (other == object_pool.player)
+        return (sint32)col_check_player(object);
+    model_idx = object->model_idx;
+    XASSERT(model_idx < MODEL_CAPACITY);
+    desc = model_table.recs[model_idx].col;
+    if (desc == NULL)
+        return -1;
+    radius = desc->radius;
+    x = other->motion.coords[0] - object->motion.coords[0] - start->vx;
+    y = other->motion.coords[1] - object->motion.coords[1] - start->vy;
+    z = other->motion.coords[2] - object->motion.coords[2] - start->vz;
+    prev_x = other->motion.coords[0] - object->motion.coords[0] - end->vx;
+    prev_y = other->motion.coords[1] - object->motion.coords[1] - end->vy;
+    prev_z = other->motion.coords[2] - object->motion.coords[2] - end->vz;
+    shift = (sint32)object->render.scale_shift < 0 ? 0 - object->render.scale_shift : object->render.scale_shift;
+    margin = radius;
+    if ((sint32)object->render.scale_shift > 0)
+    {
+        margin += (uint32)(5000 >> (shift & 31));
+        x = (sint32)x >> (shift & 31);
+        y = (sint32)y >> (shift & 31);
+        z = (sint32)z >> (shift & 31);
+        prev_x = (sint32)prev_x >> (shift & 31);
+        prev_y = (sint32)prev_y >> (shift & 31);
+        prev_z = (sint32)prev_z >> (shift & 31);
+    }
+    else if ((sint32)object->render.scale_shift < 0)
+    {
+        margin += 5000u << (shift & 31);
+        x <<= shift & 31;
+        y <<= shift & 31;
+        z <<= shift & 31;
+        prev_x <<= shift & 31;
+        prev_y <<= shift & 31;
+        prev_z <<= shift & 31;
+    }
+    cur.vx = x;
+    cur.vy = y;
+    cur.vz = z;
+    prev.vx = prev_x;
+    prev.vy = prev_y;
+    prev.vz = prev_z;
+    if ((sint32)((sint32)x < 0 ? 0 - x : x) < (sint32)margin)
+    {
+        if ((sint32)((sint32)y < 0 ? 0 - y : y) < (sint32)margin)
+        {
+            if ((sint32)((sint32)z < 0 ? 0 - z : z) < (sint32)margin)
+            {
+                if (other->kind == 3 || other->kind == 1)
+                    col_notify_contact(object, other);
+            }
+        }
+    }
+    if ((sint32)radius < (sint32)((sint32)x < 0 ? 0 - x : x))
+        return -1;
+    if ((sint32)radius < (sint32)((sint32)y < 0 ? 0 - y : y))
+        return -1;
+    if ((sint32)radius < (sint32)((sint32)z < 0 ? 0 - z : z))
+        return -1;
+    if ((object->flags & 4) != 0)
+        return (sint32)col_test_fragment_box(object, &cur);
+    matrix_apply_transposed(&object->rot, &cur, &local_cur);
+    point[0] = local_cur.vx;
+    point[1] = local_cur.vy;
+    point[2] = local_cur.vz;
+    for (axis = 0; axis < 3; ++axis)
+    {
+        center_delta = point[axis] - desc->box.center.coords[axis];
+        extent = desc->box.extent.coords[axis];
+        if ((sint32)center_delta < 0)
+            center_delta = 0 - center_delta;
+        if ((sint32)extent < (sint32)center_delta)
+            return 2;
+    }
+    grp_count = desc->grp_count;
+    matrix_apply_transposed(&object->rot, &prev, &local_prev);
+    for (grp_idx = 0; (sint32)grp_idx < grp_count; ++grp_idx)
+    {
+        grp = &desc->grps[grp_idx];
+        if (!col_scaled_bounds_contain(object, &grp->box, point))
+            continue;
+        leaf_count = grp->leaf_count;
+        for (leaf_idx = 0; (sint32)leaf_idx < leaf_count; ++leaf_idx)
+        {
+            leaf_node = &grp->leaves[leaf_idx];
+            if (col_scaled_bounds_contain(object, &leaf_node->box, point))
+            {
+                face_count = leaf_node->face_count;
+                face_slot = 0;
+                while ((sint32)face_slot < face_count)
+                {
+                    face_idx = leaf_node->face_indices[face_slot];
+                    if (col_crosses_face(&desc->faces[face_idx], &local_cur, &local_prev) != 0)
+                    {
+                        if (other->kind == 3 || other->kind == 1)
+                            col_resolve_object_hit(other, object);
+                        return 1;
+                    }
+                    face_count = leaf_node->face_count;
+                    ++face_slot;
+                }
+            }
+        }
+    }
+    return 2;
+}
+
+uint32 col_check_sweep(GAME_OBJECT *object, GAME_OBJECT *other)
+{
+    VECTOR start, end, step;
+    uint32 dx, dy, dz, shift, segs, seg_idx;
+    sint32 distance, result = 0;
+    FUNCTION_MARKER(0x8009A050, "GAME.OVL");
+    if (other == object_pool.player)
+        return col_check_player(object);
+    start.vx = 0;
+    start.vy = 0;
+    start.vz = 0;
+    dx = other->motion.coords[0] - other->motion.prev_pos.vx;
+    dy = other->motion.coords[1] - other->motion.prev_pos.vy;
+    dz = other->motion.coords[2] - other->motion.prev_pos.vz;
+    distance = vector_len_approx((sint32)dx, (sint32)dy, (sint32)dz);
+    if (distance < 2001)
+    {
+        result = col_test_sweep_step(object, other, &start, &other->motion.prev_pos);
+        return result == 1;
+    }
+    if (distance - 2001u < 2000)
+    {
+        shift = 1;
+        segs = 2;
+    }
+    else
+    {
+        if (distance < 4001)
+            return 0;
+        shift = 2;
+        segs = 4;
+    }
+    step.vx = (sint32)dx >> shift;
+    step.vz = (sint32)dz >> shift;
+    step.vy = (sint32)dy >> shift;
+    end.vx = step.vx;
+    end.vz = step.vz;
+    end.vy = step.vy;
+    for (seg_idx = 0; seg_idx < segs; ++seg_idx)
+    {
+        result = col_test_sweep_step(object, other, &start, &end);
+        if (result == -1 || result == 1)
+            return result == 1;
+        start.vx = end.vx;
+        start.vy = end.vy;
+        start.vz = end.vz;
+        end.vx = (uint32)end.vx + (uint32)step.vx;
+        end.vy = (uint32)end.vy + (uint32)step.vy;
+        end.vz = (uint32)end.vz + (uint32)step.vz;
+    }
+    return result == 1;
+}
+
+void col_separate_overlaps(GAME_OBJECT *object)
+{
+    VECTOR dir;
+    GAME_OBJECT *other;
+    static const uint32 categories[3] = {3, 1, 6};
+    uint32 category_idx, model_idx, scale, radius, other_radius, combined_radius;
+    uint32 distance, numerator, strength;
+    sint32 denominator;
+    FUNCTION_MARKER(0x800CB408, "GAME.OVL");
+    model_idx = object->model_idx;
+    scale = object->render.scale_shift;
+    XASSERT(model_idx < MODEL_CAPACITY);
+    radius = model_table.recs[model_idx].radius;
+    if ((sint32)scale >= 0)
+        radius <<= scale & 31;
+    else
+        radius = (sint32)radius >> ((0 - scale) & 31);
+    for (category_idx = 0; category_idx < 3; ++category_idx)
+    {
+        other = object_lookup(categories[category_idx]);
+        while (other != NULL)
+        {
+            if ((other->flags & 0x8090) != 0x10 || other == object)
+                goto next_overlapping_object;
+            model_idx = other->model_idx;
+            scale = other->render.scale_shift;
+            XASSERT(model_idx < MODEL_CAPACITY);
+            other_radius = model_table.recs[model_idx].radius;
+            if ((sint32)scale >= 0)
+                other_radius <<= scale & 31;
+            else
+                other_radius = (sint32)other_radius >> ((0 - scale) & 31);
+            distance = vector_len_approx((sint32)(object->motion.coords[0] - other->motion.coords[0]), (sint32)(object->motion.coords[1] - other->motion.coords[1]), (sint32)(object->motion.coords[2] - other->motion.coords[2]));
+            combined_radius = radius + other_radius;
+            if ((sint32)distance >= (sint32)combined_radius)
+                goto next_overlapping_object;
+            dir.vx = object->motion.coords[0] - other->motion.coords[0];
+            dir.vy = object->motion.coords[1] - other->motion.coords[1];
+            dir.vz = object->motion.coords[2] - other->motion.coords[2];
+            vector_normalize(&dir, &dir);
+            if (distance == 0)
+                distance = 1;
+            numerator = distance << 8;
+            denominator = combined_radius;
+            if (denominator == 0)
+                xport_mips_break(7);
+            if (numerator == 0x80000000 && denominator == -1)
+                xport_mips_break(0x5D);
+            strength = 256u - (sint32)numerator / denominator;
+            object->motion.coords[0] += ((uint32)((sint32)(dir.vx * strength) >> 13));
+            object->motion.coords[1] += ((uint32)((sint32)(dir.vy * strength) >> 13));
+            object->motion.coords[2] += ((uint32)((sint32)(dir.vz * strength) >> 13));
+        next_overlapping_object:
+            other = other->category_next;
+        }
+    }
 }

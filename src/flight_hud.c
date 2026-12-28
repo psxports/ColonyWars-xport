@@ -1,7 +1,15 @@
-#include "game_functions.h"
 #include <stdlib.h>
 
-enum { RADAR_SCALE_SHIFT = 16 };
+#include "game_functions.h"
+
+static uint32 hud_draw_horizontal_reticle(uint32 packet_offset);
+
+static uint32 hud_draw_lock_reticle(void);
+
+enum
+{
+    RADAR_SCALE_SHIFT = 16
+};
 
 static uint32 radar_scale;
 static SVECTOR hud_model_angles;
@@ -14,13 +22,13 @@ void flight_hud_reset(void)
     hud_model_angles.vz = 0;
 }
 
-static SVECTOR game_radar_vertex(const sint16 coordinates[3])
+static SVECTOR hud_vertex(const sint16 coords[3])
 {
-    SVECTOR vertex = {coordinates[0], coordinates[1], coordinates[2], 0};
+    SVECTOR vertex = {coords[0], coords[1], coords[2], 0};
     return vertex;
 }
 
-static void game_radar_translate_geometry(SVECTOR vertices[8])
+static void radar_translate_geometry(SVECTOR vertices[8])
 {
     uint32 x, y, z, next_x, next_y;
     x = (uint16)vertices[0].vx;
@@ -73,1007 +81,1355 @@ static void game_radar_translate_geometry(SVECTOR vertices[8])
     vertices[7].vz = (sint16)(z + 2800);
 }
 
-static void game_radar_transform_geometry(uint32 first_player, MATRIX *rotation_matrix, SVECTOR vertices[8])
+static void radar_transform_geometry(GAME_OBJECT *initial_player, MATRIX *view_matrix, SVECTOR vertices[8])
 {
-    uint32 index, player;
-    for (index = 0; index < 8; ++index) {
-        player = index == 0 ? first_player : r_u32(0x80040FDC);
-        ApplyMatrixSV((MATRIX *)psx_addr(player + 0x11C, 20), &vertices[index], &vertices[index]);
+    GAME_OBJECT *player;
+    uint32 vertex_idx;
+    for (vertex_idx = 0; vertex_idx < 8; ++vertex_idx)
+    {
+        player = vertex_idx == 0 ? initial_player : object_pool.player;
+        ApplyMatrixSV(&player->rot, &vertices[vertex_idx], &vertices[vertex_idx]);
     }
-    game_radar_translate_geometry(vertices);
-    SetRotMatrix(rotation_matrix);
+    radar_translate_geometry(vertices);
+    SetRotMatrix(view_matrix);
 }
 
-static void game_radar_finish_line(LINE_F2 *line)
+static void hud_finish_line(LINE_F2 *line)
 {
-    uint32 packet, ordering;
     setLineF2(line);
-    packet = r_u32(0x80040690);
-    SetSemiTrans(psx_addr(packet, 16), 1);
-    ordering = r_u32(0x8004608C);
-    packet = r_u32(0x80040690);
-    AddPrim(psx_addr(ordering + 0x70, 4), psx_addr(packet, 16));
+    SetSemiTrans(line, 1);
+    AddPrim(render_state.active->ot, line);
 }
 
-static uint32 game_radar_advance_line(uint32 color, uint32 write_color)
+static LINE_F2 *hud_advance_line(uint32 color, uint32 write_color)
 {
-    uint32 previous = r_u32(0x80040690);
-    w_u32(0x80040690, previous + 16);
-    if (write_color != 0)
-        w_u32(previous + 20, color);
-    return previous;
+    LINE_F2 *line;
+    render_state.list->used += (uint32)sizeof(*line);
+    if (!write_color)
+        return NULL;
+    line = render_packet_at(render_state.list, render_state.list->used, sizeof(*line));
+    line->rgbc.rgbc = color;
+    return line;
 }
 
-static void game_radar_draw_line(uint32 packet, XY first, XY second, sint32 x0, sint32 y0, sint32 x1, sint32 y1)
+static void radar_draw_line(LINE_F2 *line, XY v0, XY v1, sint32 x0, sint32 y0, sint32 x1, sint32 y1)
 {
-    LINE_F2 *line = psx_addr(packet, sizeof(*line));
-    uint32 value;
-    value = (uint16)first.x;
-    line->p[0].x = (sint16)(value + (uint32)x0);
-    value = (uint16)first.y;
-    line->p[0].y = (sint16)(value + (uint32)y0);
-    value = (uint16)second.x;
-    line->p[1].x = (sint16)(value + (uint32)x1);
-    value = (uint16)second.y;
-    line->p[1].y = (sint16)(value + (uint32)y1);
-    game_radar_finish_line(line);
+    uint32 coord;
+    coord = (uint16)v0.x;
+    line->p[0].x = (sint16)(coord + x0);
+    coord = (uint16)v0.y;
+    line->p[0].y = (sint16)(coord + y0);
+    coord = (uint16)v1.x;
+    line->p[1].x = (sint16)(coord + x1);
+    coord = (uint16)v1.y;
+    line->p[1].y = (sint16)(coord + y1);
+    hud_finish_line(line);
 }
 
-static uint32 game_radar_draw_diamond(XY screen, uint32 color)
+static void radar_draw_diamond(XY scr, uint32 color)
 {
-    uint32 packet, previous, line;
+    LINE_F2 *line;
+    uint32 line_idx;
     static const sint16 offsets[4][4] = {
-        {0, 2, 2, 0}, {0, -2, 2, 0}, {0, 2, -2, 0}, {0, -2, -2, 0}
+        {0, 2,  2,  0},
+        {0, -2, 2,  0},
+        {0, 2,  -2, 0},
+        {0, -2, -2, 0},
     };
-    packet = r_u32(0x80040690);
-    w_u32(packet + 4, color);
-    for (line = 0; line < 4; ++line) {
-        if (line != 0) {
-            previous = game_radar_advance_line(color, 1);
-            packet = previous + 16;
+    line = render_packet_at(render_state.list, render_state.list->used, sizeof(*line));
+    line->rgbc.rgbc = color;
+    for (line_idx = 0; line_idx < 4; ++line_idx)
+    {
+        if (line_idx != 0)
+        {
+            line = hud_advance_line(color, 1);
         }
-        game_radar_draw_line(packet, screen, screen, offsets[line][0], offsets[line][1], offsets[line][2], offsets[line][3]);
+        radar_draw_line(line, scr, scr, offsets[line_idx][0], offsets[line_idx][1], offsets[line_idx][2], offsets[line_idx][3]);
     }
-    return game_radar_advance_line(0, 0);
+    hud_advance_line(0, 0);
 }
 
-static void game_radar_draw_plus(XY screen, uint32 previous, uint32 color)
+static void radar_draw_plus(XY scr, uint32 color)
 {
-    w_u32(previous + 20, color);
-    game_radar_draw_line(previous + 16, screen, screen, 0, 1, 0, -1);
-    previous = game_radar_advance_line(color, 1);
-    game_radar_draw_line(previous + 16, screen, screen, -1, 0, 1, 0);
-    game_radar_advance_line(0, 0);
+    LINE_F2 *line = render_packet_at(render_state.list, render_state.list->used, sizeof(*line));
+    line->rgbc.rgbc = color;
+    radar_draw_line(line, scr, scr, 0, 1, 0, -1);
+    line = hud_advance_line(color, 1);
+    radar_draw_line(line, scr, scr, -1, 0, 1, 0);
+    hud_advance_line(0, 0);
 }
 
-static uint32 game_radar_project_marker(uint32 distance, MATRIX *rotation_matrix, VECTOR *position, XY *screen)
+static uint32 radar_project_marker(uint32 distance, MATRIX *view_matrix, VECTOR *relative, XY *scr)
 {
-    uint32 scale, shift, distance_product, x, y, z, x_product, y_product, z_product;
-    uint32 scaled_distance, value, player, visible;
+    uint32 scale, shift, x, y, z;
+    uint32 in_front;
     SVECTOR marker = {0};
-    sint32 projection, flags, packed;
+    sint32 proj, flags, packed_xy;
     scale = radar_scale;
-    distance_product = distance * scale;
-    x = (uint32)position->vx;
-    x_product = (x << 8) * scale;
-    y = (uint32)position->vy;
-    y_product = (y << 8) * scale;
-    z = (uint32)position->vz;
-    z_product = (z << 8) * scale;
+    x = relative->vx;
+    y = relative->vy;
+    z = relative->vz;
     shift = RADAR_SCALE_SHIFT & 31;
-    scaled_distance = (uint32)((sint32)distance_product >> shift);
-    marker.vx = (sint16)((uint32)((sint32)x_product >> shift));
-    marker.vy = (sint16)((uint32)((sint32)y_product >> shift));
-    marker.vz = (sint16)((uint32)((sint32)z_product >> shift));
-    if ((sint32)scaled_distance > 500) {
-        value = (sint32)x < 0 ? 0u - x : x;
-        if ((sint32)value > 16000)
+    marker.vx = (sint16)((uint32)((sint32)((x << 8) * scale) >> shift));
+    marker.vy = (sint16)((uint32)((sint32)((y << 8) * scale) >> shift));
+    marker.vz = (sint16)((uint32)((sint32)((z << 8) * scale) >> shift));
+    if ((sint32)((uint32)((sint32)(distance * scale) >> shift)) > 500)
+    {
+        if ((sint32)((sint32)x < 0 ? 0 - x : x) > 16000)
             goto halve_marker;
-        value = (sint32)y < 0 ? 0u - y : y;
-        if ((sint32)value > 16000)
+        if ((sint32)((sint32)y < 0 ? 0 - y : y) > 16000)
             goto halve_marker;
-        value = (sint32)z < 0 ? 0u - z : z;
-        if ((sint32)value <= 16000)
+        if ((sint32)((sint32)z < 0 ? 0 - z : z) <= 16000)
             goto normalize_marker;
-halve_marker:
-        x = (uint32)position->vx;
-        y = (uint32)position->vy;
-        z = (uint32)position->vz;
-        x = (uint32)((sint32)x >> 1);
-        y = (uint32)((sint32)y >> 1);
-        z = (uint32)((sint32)z >> 1);
-        position->vx = (sint32)x;
-        value = (sint32)x < 0 ? 0u - x : x;
-        position->vy = (sint32)y;
-        position->vz = (sint32)z;
-        if ((sint32)value > 16000)
+    halve_marker:
+        x = relative->vx;
+        y = relative->vy;
+        z = relative->vz;
+        x = (sint32)x >> 1;
+        y = (sint32)y >> 1;
+        z = (sint32)z >> 1;
+        relative->vx = x;
+        relative->vy = y;
+        relative->vz = z;
+        if ((sint32)((sint32)x < 0 ? 0 - x : x) > 16000)
             goto halve_marker;
-        value = (sint32)y < 0 ? 0u - y : y;
-        if ((sint32)value > 16000)
+        if ((sint32)((sint32)y < 0 ? 0 - y : y) > 16000)
             goto halve_marker;
-        value = (sint32)z < 0 ? 0u - z : z;
-        if ((sint32)value > 16000)
+        if ((sint32)((sint32)z < 0 ? 0 - z : z) > 16000)
             goto halve_marker;
-normalize_marker:
-        vector_normalize(position, position);
-        x = (uint32)position->vx;
-        x_product = x * 125;
-        y = (uint32)position->vy;
-        marker.vx = (sint16)(x_product >> 10);
-        y_product = y * 125;
-        z = (uint32)position->vz;
-        marker.vy = (sint16)(y_product >> 10);
-        marker.vz = (sint16)((z * 125) >> 10);
+    normalize_marker:
+        vector_normalize(relative, relative);
+        marker.vx = (sint16)((((uint32)relative->vx) * 125) >> 10);
+        marker.vy = (sint16)((((uint32)relative->vy) * 125) >> 10);
+        marker.vz = (sint16)((((uint32)relative->vz) * 125) >> 10);
     }
-    player = r_u32(0x80040FDC);
-    ApplyMatrixSV((MATRIX *)psx_addr(player + 0x11C, 20), &marker, &marker);
-    z = (uint32)(sint32)marker.vz;
-    x = (uint16)marker.vx;
+    ApplyMatrixSV(&object_pool.player->rot, &marker, &marker);
+    z = marker.vz;
     y = (uint16)marker.vy;
-    visible = (~z) >> 31;
-    marker.vx = (sint16)x;
+    in_front = ~z >> 31;
+    marker.vx = (sint16)(uint32)((uint16)marker.vx);
     marker.vy = (sint16)(y + 600);
     marker.vz = (sint16)(z + 2800);
-    SetRotMatrix(rotation_matrix);
-    RotTransPers(&marker, &packed, &projection, &flags);
-    screen->xy = (uint32)packed;
-    return visible;
+    SetRotMatrix(view_matrix);
+    RotTransPers(&marker, &packed_xy, &proj, &flags);
+    scr->xy = packed_xy;
+    return in_front;
 }
 
-void game_draw_radar(uint32 alternate_origin, MATRIX *rotation_matrix, MATRIX *transform)
+static void radar_draw(uint32 alternate_origin, MATRIX *view_matrix, MATRIX *translation_matrix)
 {
-    VECTOR position;
-    static const uint32 identifiers[3] = {3, 1, 6};
-    uint32 timing, x, y, z, value, second, plane, vertex, axis;
-    uint32 player, shift, scale, extent, negative, index, packet, previous;
-    uint32 nearest, group, object, distance, visible, flags, color, plus_color, block;
-    sint32 projection, projected_flags;
+    VECTOR relative;
+    static const uint32 categories[3] = {3, 1, 6};
+    uint32 standard, ox, dx, restore_x, oy, dy, restore_y, dz, target_scale, plane, vertex, axis;
+    GAME_OBJECT *player;
+    uint32 shift, extent, edge, slot;
+    LINE_F2 *line;
+    GAME_OBJECT *object;
+    uint32 nearest_distance, category_idx, distance, in_front, color, plus_color;
+    sint32 proj, radar_flags;
     static const sint16 planes[3][8][3] = {
-        {{-500,0,-500},{0,0,-500},{500,0,-500},{-500,0,0},{500,0,0},{-500,0,500},{0,0,500},{500,0,500}},
-        {{0,-500,-500},{0,0,-500},{0,500,-500},{0,-500,0},{0,500,0},{0,-500,500},{0,0,500},{0,500,500}},
-        {{-500,-500,0},{0,-500,0},{500,-500,0},{-500,0,0},{500,0,0},{-500,500,0},{0,500,0},{500,500,0}}
+        {{-500, 0, -500}, {0, 0, -500}, {500, 0, -500}, {-500, 0, 0}, {500, 0, 0}, {-500, 0, 500}, {0, 0, 500}, {500, 0, 500}},
+        {{0, -500, -500}, {0, 0, -500}, {0, 500, -500}, {0, -500, 0}, {0, 500, 0}, {0, -500, 500}, {0, 0, 500}, {0, 500, 500}},
+        {{-500, -500, 0}, {0, -500, 0}, {500, -500, 0}, {-500, 0, 0}, {500, 0, 0}, {-500, 500, 0}, {0, 500, 0}, {500, 500, 0}},
     };
     static const sint16 cube[8][3] = {
-        {-1,-1,1},{1,-1,1},{1,1,1},{-1,1,1},
-        {-1,-1,-1},{1,-1,-1},{1,1,-1},{-1,1,-1}
+        {-1, -1, 1 },
+        {1,  -1, 1 },
+        {1,  1,  1 },
+        {-1, 1,  1 },
+        {-1, -1, -1},
+        {1,  -1, -1},
+        {1,  1,  -1},
+        {-1, 1,  -1},
     };
-    XY screens[8], screen;
+    XY corners[8], scr;
     SVECTOR vertices[8], center = {0};
-    sint16 coordinates[3];
-    sint32 packed;
+    sint16 coords[3];
+    sint32 packed_xy;
     static const uint32 edges[12][2] = {
-        {0,1},{1,2},{2,3},{3,0},{4,5},{5,6},{6,7},{7,4},{4,0},{5,1},{6,2},{7,3}
+        {0, 1},
+        {1, 2},
+        {2, 3},
+        {3, 0},
+        {4, 5},
+        {5, 6},
+        {6, 7},
+        {7, 4},
+        {4, 0},
+        {5, 1},
+        {6, 2},
+        {7, 3},
     };
     FUNCTION_MARKER(0x800B6454, "GAME.OVL");
-    if (alternate_origin != 0) {
-        timing = video_standard;
-        y = (uint32)video_view.center_y;
-        video_view.geom_x = (sint32)(78);
-        x = 78;
-        if (timing == 0)
-            y += 5;
-    } else {
-        timing = video_standard;
-        if (timing != 0) {
-            x = (uint32)video_view.center_x;
-            y = (uint32)video_view.center_y;
-        } else {
-            y = (uint32)video_view.center_y;
-            x = (uint32)video_view.center_x;
-            y += 16;
-        }
-        video_view.geom_x = (sint32)(x);
+    if (alternate_origin != 0)
+    {
+        standard = video_standard;
+        oy = video_view.center_y;
+        video_view.geom_x = 78;
+        ox = 78;
+        if (standard == 0)
+            oy += 5;
     }
-    video_view.geom_y = (sint32)(y);
-    system_set_projection_offset((sint32)x, (sint32)y);
-    SetTransMatrix(transform);
-    for (plane = 0; plane < 3; ++plane) {
-        player = r_u32(0x80040FDC);
-        for (vertex = 0; vertex < 8; ++vertex) {
-            vertices[vertex] = game_radar_vertex(planes[plane][vertex]);
+    else
+    {
+        if (video_standard != 0)
+        {
+            ox = video_view.center_x;
+            oy = video_view.center_y;
         }
-        if (plane == 0) {
+        else
+        {
+            oy = video_view.center_y;
+            ox = video_view.center_x;
+            oy += 16;
+        }
+        video_view.geom_x = ox;
+    }
+    video_view.geom_y = oy;
+    system_set_proj_offset((sint32)ox, (sint32)oy);
+    SetTransMatrix(translation_matrix);
+    for (plane = 0; plane < 3; ++plane)
+    {
+        player = object_pool.player;
+        for (vertex = 0; vertex < 8; ++vertex)
+        {
+            vertices[vertex] = hud_vertex(planes[plane][vertex]);
+        }
+        if (plane == 0)
+        {
             center.vx = 0;
             center.vy = 600;
             center.vz = 2800;
         }
-        game_radar_transform_geometry(player, rotation_matrix, vertices);
-        game_draw_mesh_effect_quad(&vertices[0], &vertices[1], &vertices[3], &center, 26, 0x600040, 1);
-        game_draw_mesh_effect_quad(&vertices[1], &vertices[2], &center, &vertices[4], 27, 0x600040, 1);
-        game_draw_mesh_effect_quad(&vertices[3], &center, &vertices[5], &vertices[6], 28, 0x600040, 1);
-        game_draw_mesh_effect_quad(&center, &vertices[4], &vertices[6], &vertices[7], 29, 0x600040, 1);
+        radar_transform_geometry(player, view_matrix, vertices);
+        mesh_effect_draw_quad(&vertices[0], &vertices[1], &vertices[3], &center, 26, 0x600040, 1);
+        mesh_effect_draw_quad(&vertices[1], &vertices[2], &center, &vertices[4], 27, 0x600040, 1);
+        mesh_effect_draw_quad(&vertices[3], &center, &vertices[5], &vertices[6], 28, 0x600040, 1);
+        mesh_effect_draw_quad(&center, &vertices[4], &vertices[6], &vertices[7], 29, 0x600040, 1);
     }
-    for (shift = 6; shift < 12; shift += 2) {
-        scale = radar_scale;
-        value = (500u << shift) * scale;
-        second = RADAR_SCALE_SHIFT;
-        extent = (uint32)((sint32)value >> (second & 31));
-        negative = 0u - extent;
+    for (shift = 6; shift < 12; shift += 2)
+    {
+        extent = (sint32)((500u << shift) * radar_scale) >> ((uint32)RADAR_SCALE_SHIFT & 31);
         if ((sint32)extent >= 500)
             continue;
-        player = r_u32(0x80040FDC);
-        for (vertex = 0; vertex < 8; ++vertex) {
-            for (axis = 0; axis < 3; ++axis)
-            {
-                coordinates[axis] = (sint16)(cube[vertex][axis] < 0 ? negative : extent);
-            }
-            vertices[vertex] = game_radar_vertex(coordinates);
-        }
-        game_radar_transform_geometry(player, rotation_matrix, vertices);
+        player = object_pool.player;
         for (vertex = 0; vertex < 8; ++vertex)
         {
-            RotTransPers(&vertices[vertex], &packed, &projection, &projected_flags);
-            screens[vertex].xy = (uint32)packed;
-        }
-        packet = r_u32(0x80040690);
-        w_u32(packet + 4, 0x2020);
-        for (index = 0; index < 12; ++index) {
-            if (index != 0) {
-                previous = game_radar_advance_line(0x2020, 1);
-                packet = previous + 16;
+            for (axis = 0; axis < 3; ++axis)
+            {
+                coords[axis] = (sint16)(cube[vertex][axis] < 0 ? (0 - extent) : extent);
             }
-            game_radar_draw_line(packet, screens[edges[index][0]], screens[edges[index][1]], 0, 0, 0, 0);
+            vertices[vertex] = hud_vertex(coords);
         }
-        game_radar_advance_line(0, 0);
+        radar_transform_geometry(player, view_matrix, vertices);
+        for (vertex = 0; vertex < 8; ++vertex)
+        {
+            RotTransPers(&vertices[vertex], &packed_xy, &proj, &radar_flags);
+            corners[vertex].xy = packed_xy;
+        }
+        line = render_packet_at(render_state.list, render_state.list->used, sizeof(*line));
+        line->rgbc.rgbc = 0x2020;
+        for (edge = 0; edge < 12; ++edge)
+        {
+            if (edge != 0)
+            {
+                line = hud_advance_line(0x2020, 1);
+            }
+            radar_draw_line(line, corners[edges[edge][0]], corners[edges[edge][1]], 0, 0, 0, 0);
+        }
+        hud_advance_line(0, 0);
     }
-    nearest = 0x7FFFFFFF;
-    w_u32(0x800F3DE8, 0);
-    for (group = 0; group < 3; ++group) {
-        object = object_lookup(identifiers[group]);
-        while (object != 0) {
-            flags = r_u32(object + 0x114);
-            if ((flags & 0x8080) != 0)
+    nearest_distance = 0x7FFFFFFF;
+    scene_state.radar_target = NULL;
+    for (category_idx = 0; category_idx < 3; ++category_idx)
+    {
+        object = object_lookup(categories[category_idx]);
+        while (object != NULL)
+        {
+            if ((object->flags & 0x8080) != 0)
                 goto next_radar_object;
-            player = r_u32(0x80040FDC);
-            x = r_u32(object + 8);
-            value = r_u32(player + 8);
-            x = (uint32)((sint32)(x - value) >> 8);
-            position.vx = (sint32)x;
-            y = r_u32(object + 12);
-            value = r_u32(player + 12);
-            y = (uint32)((sint32)(y - value) >> 8);
-            position.vy = (sint32)y;
-            z = r_u32(object + 16);
-            value = r_u32(player + 16);
-            z = (uint32)((sint32)(z - value) >> 8);
-            position.vz = (sint32)z;
-            distance = (uint32)vector_length_approx((sint32)x, (sint32)y, (sint32)z) << 8;
-            if ((sint32)distance < (sint32)nearest && group == 0) {
-                nearest = distance;
-                w_u32(0x800F3DE8, object);
+            player = object_pool.player;
+            dx = object->motion.coords[0];
+            dx = (sint32)(dx - player->motion.coords[0]) >> 8;
+            relative.vx = dx;
+            dy = object->motion.coords[1];
+            dy = (sint32)(dy - player->motion.coords[1]) >> 8;
+            relative.vy = dy;
+            dz = object->motion.coords[2];
+            dz = (sint32)(dz - player->motion.coords[2]) >> 8;
+            relative.vz = dz;
+            distance = (uint32)vector_len_approx((sint32)dx, (sint32)dy, (sint32)dz) << 8;
+            if ((sint32)distance < (sint32)nearest_distance && category_idx == 0)
+            {
+                nearest_distance = distance;
+                scene_state.radar_target = object;
             }
-            visible = game_radar_project_marker(distance, rotation_matrix, &position, &screen);
-            player = r_u32(0x80040FDC);
-            if (object == player) {
-                previous = game_radar_draw_diamond(screen, 0x2020);
-                game_radar_draw_plus(screen, previous, 0x4040);
-            } else {
-                if (group == 0) {
-                    flags = r_u32(object + 0x114);
-                    if ((flags & 0x20000000) == 0) {
-                        value = frame_number;
-                        if ((value & 3) >= 3)
+            in_front = radar_project_marker(distance, view_matrix, &relative, &scr);
+            if (object == object_pool.player)
+            {
+                radar_draw_diamond(scr, 0x2020);
+                radar_draw_plus(scr, 0x4040);
+            }
+            else
+            {
+                if (category_idx == 0)
+                {
+                    if ((object->flags & 0x20000000) == 0)
+                    {
+                        if ((frame_number & 3) >= 3)
                             goto next_radar_object;
-                        color = (flags & 0x800000) != 0 ? 0x7F7F7F : 0x7F2000;
+                        color = (object->flags & 0x800000) != 0 ? 0x7F7F7F : 0x7F2000;
                         plus_color = color << 1;
-                    } else {
+                    }
+                    else
+                    {
                         color = 0x808080;
                         plus_color = 0xFF60;
                     }
-                } else {
-                    color = group == 1 ? 0x8020 : 0x808080;
+                }
+                else
+                {
+                    color = category_idx == 1 ? 0x8020 : 0x808080;
                     plus_color = 0xFF60;
                 }
-                previous = game_radar_draw_diamond(screen, color);
-                if (visible != 0)
-                    game_radar_draw_plus(screen, previous, plus_color);
+                radar_draw_diamond(scr, color);
+                if (in_front != 0)
+                    radar_draw_plus(scr, plus_color);
             }
-next_radar_object:
-            object = r_u32(object + 0x1DC);
+        next_radar_object:
+            object = object->category_next;
         }
     }
-    for (index = 0; index < 2; ++index) {
-        block = 0x8010ACD0 + index * 0x5C48;
-        if (r_u32(block) == 0)
-            continue;
-        player = r_u32(0x80040FDC);
-        x = r_u32(block + 0x38);
-        value = r_u32(player + 8);
-        x = (uint32)((sint32)(x - value) >> 8);
-        position.vx = (sint32)x;
-        y = r_u32(block + 0x3C);
-        value = r_u32(player + 12);
-        y = (uint32)((sint32)(y - value) >> 8);
-        position.vy = (sint32)y;
-        value = r_u32(player + 16);
-        z = r_u32(block + 0x40);
-        z = (uint32)((sint32)(z - value) >> 8);
-        position.vz = (sint32)z;
-        distance = SquareRoot0((sint32)(x * x + y * y + z * z)) << 8;
-        visible = game_radar_project_marker(distance, rotation_matrix, &position, &screen);
-        previous = game_radar_draw_diamond(screen, 128);
-        if (visible != 0)
-            game_radar_draw_plus(screen, previous, 255);
-    }
-    if (((sint32)nearest >> 6) < 500)
-        value = 1024;
-    else if (((sint32)nearest >> 8) < 500)
-        value = 256;
-    else if (((sint32)nearest >> 10) < 500)
-        value = 64;
-    else
-        value = 16;
-    second = radar_scale;
-    if ((sint32)second < (sint32)value) {
-        radar_scale = second + 16;
-        second = radar_scale;
-    }
-    if ((sint32)value < (sint32)second)
-        radar_scale = second - 16;
-    x = (uint32)video_view.center_x;
-    y = (uint32)video_view.center_y;
-    video_view.geom_x = (sint32)(x);
-    video_view.geom_y = (sint32)(y);
-    system_set_projection_offset((sint32)x, (sint32)y);
-}
-
-sint32 game_project_camera_point_native(const VECTOR *point, XY *screen, sint32 *depth)
-{
-    sint32 numerator, divisor, quotient;
-    uint32 value;
-    FUNCTION_MARKER(0x800C81C0, "GAME.OVL");
-    numerator = (sint32)((uint32)point->vx * 200u);
-    divisor = point->vz;
-    if (divisor == 0 || (numerator == (sint32)0x80000000u && divisor == -1))
-        abort();
-    quotient = numerator / divisor;
-    value = (uint32)video_view.center_x + (uint32)quotient;
-    screen->x = (sint16)value;
-    numerator = (sint32)((uint32)point->vy * 200u);
-    divisor = point->vz;
-    if (divisor == 0 || (numerator == (sint32)0x80000000u && divisor == -1))
-        abort();
-    quotient = numerator / divisor;
-    value = (uint32)video_view.center_y + (uint32)quotient;
-    screen->y = (sint16)value;
-    value = (uint32)point->vz;
-    *depth = (sint32)value;
-    return (sint32)value;
-}
-
-static const char *game_hud_text(uint32 address)
-{
-    uint32 length = 0;
-    while (r_u8(address + length) != 0)
+    for (slot = 0; slot < 2; ++slot)
     {
-        ++length;
+        const WARP_GRID *grid = &game_flight.warp[slot];
+        if (grid->state == 0)
+            continue;
+        player = object_pool.player;
+        dx = grid->pos.x;
+        dx = (sint32)(dx - player->motion.coords[0]) >> 8;
+        relative.vx = dx;
+        dy = grid->pos.y;
+        dy = (sint32)(dy - player->motion.coords[1]) >> 8;
+        relative.vy = dy;
+        dz = grid->pos.z;
+        dz = (sint32)(dz - player->motion.coords[2]) >> 8;
+        relative.vz = dz;
+        distance = SquareRoot0((sint32)(dx * dx + dy * dy + dz * dz)) << 8;
+        in_front = radar_project_marker(distance, view_matrix, &relative, &scr);
+        radar_draw_diamond(scr, 128);
+        if (in_front != 0)
+            radar_draw_plus(scr, 255);
     }
-    return (const char *)psx_addr(address, (size_t)length + 1);
+    if ((sint32)nearest_distance >> 6 < 500)
+        target_scale = 1024;
+    else if ((sint32)nearest_distance >> 8 < 500)
+        target_scale = 256;
+    else if ((sint32)nearest_distance >> 10 < 500)
+        target_scale = 64;
+    else
+        target_scale = 16;
+    if ((sint32)radar_scale < (sint32)target_scale)
+    {
+        radar_scale += 16;
+    }
+    if ((sint32)target_scale < (sint32)radar_scale)
+        radar_scale -= 16;
+    restore_x = video_view.center_x;
+    restore_y = video_view.center_y;
+    video_view.geom_x = restore_x;
+    video_view.geom_y = restore_y;
+    system_set_proj_offset((sint32)restore_x, (sint32)restore_y);
 }
 
-static void game_hud_finish_line(uint32 packet)
+static sint32 hud_project_camera_point(const VECTOR *point, XY *scr, sint32 *depth)
 {
-    uint32 ordering;
-    setLineF2((LINE_F2 *)psx_addr(packet, 16));
-    packet = r_u32(0x80040690);
-    SetSemiTrans(psx_addr(packet, 16), 1);
-    ordering = r_u32(0x8004608C);
-    packet = r_u32(0x80040690);
-    AddPrim(psx_addr(ordering + 0x70, 4), psx_addr(packet, 4));
+    sint32 numerator, divisor;
+    uint32 point_z;
+    FUNCTION_MARKER(0x800C81C0, "GAME.OVL");
+    numerator = point->vx * 200u;
+    divisor = point->vz;
+    if (divisor == 0 || numerator == (sint32)0x80000000 && divisor == -1)
+        abort();
+    scr->x = (sint16)((uint32)video_view.center_x + (uint32)(numerator / divisor));
+    numerator = point->vy * 200u;
+    divisor = point->vz;
+    if (divisor == 0 || numerator == (sint32)0x80000000 && divisor == -1)
+        abort();
+    scr->y = (sint16)((uint32)video_view.center_y + (uint32)(numerator / divisor));
+    point_z = point->vz;
+    *depth = point_z;
+    return (sint32)point_z;
 }
 
-static void game_hud_draw_direction(uint32 x, uint32 y, uint32 angle, uint32 color)
+static const char *const weapon_labels[16] = {
+    "LASER",
+    "A.S. LASER",
+    "EMP GUN",
+    "PLASMA CANNON",
+    "SCATTER GUN",
+    "GRAPPLE GUN",
+    "BEAM LASER",
+    "MOTION MISSILE",
+    "STUN MISSILE",
+    "TRACKER MISSILE",
+    "PLASMA TORPEDO",
+    "A.S. TORPEDO",
+    "BURST TORPEDO",
+    "LIGHT MINE",
+    "MOLE MISSILE",
+    "A.S. MISSILE",
+};
+
+static void hud_draw_dir(uint32 x, uint32 y, uint32 angle, uint32 color)
 {
-    uint32 mode, packet, value, outer, side;
-    mode = video_standard;
-    packet = r_u32(0x80040690);
-    w_u32(packet + 4, color);
-    for (side = 0; side < 2; ++side) {
-        outer = side == 0 ? angle - 256 : angle + 256;
-        value = (uint32)rcos((sint32)outer) * 30;
-        packet = r_u32(0x80040690);
-        w_u16(packet + 8, x + (uint32)((sint32)value >> 12));
-        value = (uint32)rsin((sint32)outer) * (mode != 0 ? 36 : 30);
-        packet = r_u32(0x80040690);
-        w_u16(packet + 10, y + (uint32)((sint32)value >> 13));
-        value = (uint32)rcos((sint32)angle) * 40;
-        packet = r_u32(0x80040690);
-        w_u16(packet + 12, x + (uint32)((sint32)value >> 12));
-        value = (uint32)rsin((sint32)angle) * (mode != 0 ? 47 : 40);
-        packet = r_u32(0x80040690);
-        w_u16(packet + 14, y + (uint32)((sint32)value >> 13));
-        game_hud_finish_line(packet);
-        packet = r_u32(0x80040690);
-        w_u32(0x80040690, packet + 16);
-        if (side == 0)
-            w_u32(packet + 20, color);
+    uint32 standard, offset, side_angle, side;
+    standard = video_standard;
+    for (side = 0; side < 2; ++side)
+    {
+        LINE_F2 *line = render_packet_at(render_state.list, render_state.list->used, sizeof(*line));
+        line->rgbc.rgbc = color;
+        side_angle = side == 0 ? angle - 256 : angle + 256;
+        offset = (uint32)rcos((sint32)side_angle) * 30;
+        line->p[0].x = (sint16)(x + ((sint32)offset >> 12));
+        offset = (uint32)rsin((sint32)side_angle) * (standard != 0 ? 36 : 30);
+        line->p[0].y = (sint16)(y + ((sint32)offset >> 13));
+        offset = (uint32)rcos((sint32)angle) * 40;
+        line->p[1].x = (sint16)(x + ((sint32)offset >> 12));
+        offset = (uint32)rsin((sint32)angle) * (standard != 0 ? 47 : 40);
+        line->p[1].y = (sint16)(y + ((sint32)offset >> 13));
+        hud_finish_line(line);
+        render_state.list->used += (uint32)sizeof(*line);
     }
 }
 
-static void game_hud_draw_gauge_quad(uint32 angle, uint32 next, uint32 outer, uint32 current_color, uint32 previous_color)
+static void hud_draw_gauge_quad(uint32 angle, uint32 next_angle, uint32 outer_x, uint32 cur_color, uint32 prev_color)
 {
-    uint32 packet, mode, outer_y, inner_y, vertex, value, center, ordering, phase, radius;
-    packet = r_u32(0x80040690);
-    w_u32(0x80040690, packet + 36);
-    w_u32(packet + 20, current_color << 8);
-    w_u32(packet + 4, 0);
-    w_u32(packet + 12, 0);
-    w_u32(packet + 28, previous_color << 8);
-    SetPolyG4((POLY_G4 *)psx_addr(packet, 36));
-    SetSemiTrans(psx_addr(packet, 36), 1);
-    mode = video_standard;
-    outer_y = mode != 0 ? (outer == 50 ? 57 : 39) : outer;
-    inner_y = mode != 0 ? 46 : 40;
-    for (vertex = 0; vertex < 4; ++vertex) {
-        phase = (vertex & 1) != 0 ? next : angle;
-        radius = vertex < 2 ? outer : 40;
-        value = (uint32)rcos((sint32)phase) * radius;
-        center = (uint32)video_view.center_x;
-        w_u16(packet + 8 + vertex * 8, center + (uint32)((sint32)value >> 12));
+    POLY_G4 *poly;
+    uint32 packet_offset, outer_y, inner_y, vertex, offset, center, phase, radius;
+    uint32 *ot;
+    packet_offset = render_state.list->used;
+    poly = render_packet_at(render_state.list, packet_offset, sizeof(*poly));
+    render_state.list->used = packet_offset + 36;
+    poly->p[2].rgbc.rgbc = cur_color << 8;
+    poly->p[0].rgbc.rgbc = 0;
+    poly->p[1].rgbc.rgbc = 0;
+    poly->p[3].rgbc.rgbc = prev_color << 8;
+    SetPolyG4(poly);
+    SetSemiTrans(poly, 1);
+    outer_y = video_standard != 0 ? (outer_x == 50 ? 57 : 39) : outer_x;
+    inner_y = video_standard != 0 ? 46 : 40;
+    for (vertex = 0; vertex < 4; ++vertex)
+    {
+        phase = (vertex & 1) != 0 ? next_angle : angle;
+        radius = vertex < 2 ? outer_x : 40;
+        offset = rcos((sint32)phase) * radius;
+        center = video_view.center_x;
+        poly->p[vertex].xy.x = (sint16)(center + ((sint32)offset >> 12));
         radius = vertex < 2 ? outer_y : inner_y;
-        value = (uint32)rsin((sint32)phase) * radius;
-        center = (uint32)video_view.center_y;
-        w_u16(packet + 10 + vertex * 8, center + (uint32)((sint32)value >> 13));
+        offset = rsin((sint32)phase) * radius;
+        center = video_view.center_y;
+        poly->p[vertex].xy.y = (sint16)(center + ((sint32)offset >> 13));
     }
-    ordering = r_u32(0x8004608C);
-    AddPrim(psx_addr(ordering + 0x70, 4), psx_addr(packet, 4));
+    ot = render_state.active->ot;
+    AddPrim(ot, poly);
 }
 
-static void game_hud_update_weapon_fade(uint32 bank, uint32 selected_slot, uint32 locked_states)
+static void hud_update_weapon_fade(WEAPON_BANK *bank, uint32 locked_states)
 {
-    uint32 state, value, next, slot;
-    state = r_u32(bank);
-    if (state == 0) {
-        value = r_u32(bank + 8);
-        if ((sint32)value > 0) {
-            next = value - 20;
-            w_u32(bank + 8, next);
-            if ((sint32)next < 0)
-                w_u32(bank + 8, 0);
+    uint32 next_fade, hold_ticks, next_transition;
+    if (bank->state == 0)
+    {
+        if ((sint32)bank->fade > 0)
+        {
+            next_fade = bank->fade - 20;
+            bank->fade = next_fade;
+            if ((sint32)next_fade < 0)
+                bank->fade = 0;
             return;
         }
     }
-    state = r_u32(bank);
-    if (state == 1) {
-        value = r_u32(bank + 8);
-        if ((sint32)value < 255)
+    if (bank->state == 1)
+    {
+        if ((sint32)bank->fade < 255)
             goto increase_fade;
-        state = r_u32(bank);
     }
-    if (state == 3) {
-        value = r_u32(bank + 8);
-        if ((sint32)value < 255) {
-            next = value + 20;
-            w_u32(bank + 8, next);
-            if ((sint32)next >= 256)
-                w_u32(bank + 8, 255);
-            w_u32(bank + 4, 64);
+    if (bank->state == 3)
+    {
+        if ((sint32)bank->fade < 255)
+        {
+            next_fade = bank->fade + 20;
+            bank->fade = next_fade;
+            if ((sint32)next_fade >= 256)
+                bank->fade = 255;
+            bank->hold = 64;
             return;
         }
-        if (value == 255) {
-            next = r_u32(bank + 4) - 1;
-            w_u32(bank + 4, next);
-            if ((sint32)next <= 0)
-                w_u32(bank, 0);
+        if (bank->fade == 255)
+        {
+            hold_ticks = bank->hold - 1;
+            bank->hold = hold_ticks;
+            if ((sint32)hold_ticks <= 0)
+                bank->state = 0;
             return;
         }
     }
-    state = r_u32(bank);
-    if (state == 2) {
-        value = r_u32(bank + 8);
-        if ((sint32)value < 255)
+    if (bank->state == 2)
+    {
+        if ((sint32)bank->fade < 255)
             goto increase_fade;
-        value = r_u32(bank + 12);
-        if ((sint32)value < 255) {
-            next = value + 20;
-            w_u32(bank + 12, next);
-            if ((sint32)next < 255)
+        if ((sint32)bank->transition < 255)
+        {
+            next_transition = bank->transition + 20;
+            bank->transition = next_transition;
+            if ((sint32)next_transition < 255)
                 return;
         }
-        slot = r_u32(selected_slot);
-        w_u32(bank, 3);
-        w_u32(bank + 12, 0);
-        w_u32(bank + 4, 64);
-        w_u32(bank + 16, slot);
+        bank->state = 3;
+        bank->transition = 0;
+        bank->hold = 64;
+        bank->disp_slot = bank->sel_slot;
         return;
     }
-    if (locked_states == 0 || (state != 4 && state != 6 && state != 5))
+    if (locked_states == 0 || bank->state != 4 && bank->state != 6 && bank->state != 5)
         return;
-    value = r_u32(bank + 8);
 increase_fade:
-    next = value + 20;
-    w_u32(bank + 8, next);
-    if ((sint32)next >= 256)
-        w_u32(bank + 8, 255);
+    next_fade = bank->fade + 20;
+    bank->fade = next_fade;
+    if ((sint32)next_fade >= 256)
+        bank->fade = 255;
 }
 
-static void game_hud_transform_scratch(MATRIX *matrix, VECTOR *position)
+static void hud_transform_pos(MATRIX *matrix, VECTOR *pos)
 {
-    VECTOR result;
-    ApplyMatrixLV(matrix, position, &result);
-    position->vx = result.vx;
-    position->vy = result.vy;
-    position->vz = result.vz;
+    VECTOR t;
+    ApplyMatrixLV(matrix, pos, &t);
+    pos->vx = t.vx;
+    pos->vy = t.vy;
+    pos->vz = t.vz;
 }
 
-static void game_hud_scale_first_row(MATRIX *matrix)
+static void hud_scale_horizontal(MATRIX *matrix)
 {
-    sint32 x, y, z;
-    x = matrix->m[0][0] * 8;
-    y = matrix->m[0][1] * 8;
-    z = matrix->m[0][2] * 8;
-    matrix->m[0][0] = (sint16)(x / 5);
-    matrix->m[0][1] = (sint16)(y / 5);
-    matrix->m[0][2] = (sint16)(z / 5);
+    matrix->m[0][0] = (sint16)(matrix->m[0][0] * 8 / 5);
+    matrix->m[0][1] = (sint16)(matrix->m[0][1] * 8 / 5);
+    matrix->m[0][2] = (sint16)(matrix->m[0][2] * 8 / 5);
 }
 
-static void game_hud_prepare_weapon_icon(MATRIX *rotation, uint32 x, uint32 negative)
+static void hud_prepare_weapon_icon(MATRIX *view_matrix, uint32 x, uint32 reverse_spin)
 {
-    uint32 y, z, clock, angle;
-    MATRIX transform = {0}, icon = {0};
+    uint32 y, z, frame;
+    MATRIX translation_matrix = {0}, icon_matrix = {0};
     SVECTOR angles = {0};
-    VECTOR position;
-    position.vx = (sint32)x;
-    position.vy = 850;
-    position.vz = 1800;
-    game_hud_transform_scratch(rotation, &position);
+    VECTOR pos;
+    pos.vx = x;
+    pos.vy = 850;
+    pos.vz = 1800;
+    hud_transform_pos(view_matrix, &pos);
     angles.vx = 0;
-    x = (uint32)position.vx;
-    y = (uint32)position.vy;
-    z = (uint32)position.vz;
-    clock = frame_number;
-    transform.t[0] = (sint32)x;
-    angle = negative != 0 ? 0u - clock : clock;
-    transform.t[1] = (sint32)y;
-    transform.t[2] = (sint32)z;
-    angles.vy = (sint16)(angle << 6);
-    angles.vz = (sint16)(clock << 3);
-    RotMatrix(&angles, &icon);
-    MulMatrix0(&icon, rotation, &icon);
-    game_hud_scale_first_row(&icon);
-    SetRotMatrix(&icon);
-    SetTransMatrix(&transform);
+    x = pos.vx;
+    y = pos.vy;
+    z = pos.vz;
+    frame = frame_number;
+    translation_matrix.t[0] = x;
+    translation_matrix.t[1] = y;
+    translation_matrix.t[2] = z;
+    angles.vy = (sint16)((reverse_spin != 0 ? 0 - frame : frame) << 6);
+    angles.vz = (sint16)(frame << 3);
+    RotMatrix(&angles, &icon_matrix);
+    MulMatrix0(&icon_matrix, view_matrix, &icon_matrix);
+    hud_scale_horizontal(&icon_matrix);
+    SetRotMatrix(&icon_matrix);
+    SetTransMatrix(&translation_matrix);
 }
 
-static uint32 game_hud_meter_index(uint32 value)
+static uint32 hud_meter_idx(uint32 level)
 {
-    sint32 index = (sint32)(value * 14) >> 8;
-    if (index >= 15)
-        index = 14;
-    if (index < 0)
-        index = 0;
-    return (uint32)index;
+    sint32 idx = (sint32)(level * 14) >> 8;
+    if (idx >= 15)
+        idx = 14;
+    if (idx < 0)
+        idx = 0;
+    return idx;
 }
 
-void game_draw_flight_hud(MATRIX *cockpit_rotation, const MATRIX *cockpit_transform, MATRIX *view_rotation)
+static void hud_draw_aim(void)
 {
-    uint32 saved_x = (uint32)video_view.geom_x;
-    uint32 saved_y, x, y, z, a, b, c, player, camera, target, angle = 0, indicator;
-    uint32 packet, ordering, value, index, color, previous, next, alternate = 0;
-    uint32 mode, model_left, model_right, weapon_color, binding, data, tex, capacity;
-    uint32 phase, text;
-    sint32 projection, flags, fraction, row_x, row_y, row_z;
-    VECTOR point, position;
+    TILE_1 *tile;
+    const uint32 *camera_coords;
+    OBJECT_MOTION *camera;
+    GAME_OBJECT *player, *target;
+    uint32 sight_x, sight_y, forward, player_coord, camera_coord, axis;
+    uint32 tx, ty, delta_x, delta_y, angle = 0, show_dir;
+    uint32 dot, dot_angle, dot_offset, standard;
+    uint32 charge_ticks, show_charge, gauge_color, prev_color, next_angle;
+    uint32 *ot;
+    sint32 proj, flags, target_depth, charge_fraction;
+    VECTOR target_pos;
     SVECTOR sight;
     sint16 components[3];
-    XY screen;
-    sint32 packed;
-    MATRIX transform = {0}, icon = {0};
-    SVECTOR angles = {0};
-    FUNCTION_MARKER(0x800B8E4C, "GAME.OVL");
-    saved_y = (uint32)video_view.geom_y;
-    system_read_counter_one();
-    if (frame_number == 2) {
-        sound_play_sample_pitch(15, 110);
-        sound_play_sample_pitch(15, 110);
-        sound_play_sample_pitch(15, 110);
-        sound_play_sample_pitch(15, 110);
+    XY scr;
+    sint32 packed_xy;
+    if ((sint32)camera_state.mode < 4)
+    {
+        sight_x = video_view.center_x;
+        sight_y = video_view.center_y;
     }
-    if ((sint32)camera_state.mode < 4) {
-        x = (uint32)video_view.center_x;
-        y = (uint32)video_view.center_y;
-    } else {
+    else
+    {
         camera_state.render.t[0] = 0;
         camera_state.render.t[1] = 0;
         camera_state.render.t[2] = 0;
         SetRotMatrix(&camera_state.render);
         SetTransMatrix(&camera_state.render);
-        player = r_u32(0x80040FDC);
-        camera = r_u32(0x80040C94);
-        for (index = 0; index < 3; ++index) {
-            a = r_u16(player + 0x128 + index * 2);
-            b = r_u32(player + 8 + index * 4);
-            c = r_u32(camera + 8 + index * 4);
-            components[index] = (sint16)(b + (a << 2) - c);
+        player = object_pool.player;
+        camera = camera_state.active;
+        for (axis = 0; axis < 3; ++axis)
+        {
+            forward = (uint16)player->rot.m[2][axis];
+            player_coord = player->motion.coords[axis];
+            camera_coord = camera->coords[axis];
+            components[axis] = (sint16)(player_coord + (forward << 2) - camera_coord);
         }
-        sight = game_radar_vertex(components);
-        RotTransPers(&sight, &packed, &projection, &flags);
-        screen.xy = (uint32)packed;
-        x = (uint32)screen.x;
-        y = (uint32)screen.y;
+        sight = hud_vertex(components);
+        RotTransPers(&sight, &packed_xy, &proj, &flags);
+        scr.xy = packed_xy;
+        sight_x = scr.x;
+        sight_y = scr.y;
     }
-    target = r_u32(0x800F3DE8);
-    if (target != 0) {
-        camera = r_u32(0x80040C94);
-        a = r_u32(target + 8); b = r_u32(camera + 8); point.vx = (sint32)(a - b);
-        a = r_u32(target + 12); b = r_u32(camera + 12); point.vy = (sint32)(a - b);
-        a = r_u32(target + 16); b = r_u32(camera + 16); point.vz = (sint32)(a - b);
-        ApplyMatrixLV(&camera_state.render, &point, &point);
-        a = (uint32)point.vx;
-        b = (uint32)point.vy;
-        indicator = 1;
-        if (point.vz > 0) {
-            game_project_camera_point_native(&point, &screen, &projection);
-            c = (uint16)screen.x - x;
-            value = (uint16)screen.y - y;
-            c = (uint32)(sint32)(sint16)c;
-            value = (uint32)(sint32)(sint16)value;
-            projection = SquareRoot0((sint32)(c * c + value * value));
-            if (projection < 40)
-                indicator = 0;
+    if (scene_state.radar_target != NULL)
+    {
+        camera_coords = (camera_state.active)->coords;
+        target_pos.vx = scene_state.radar_target->motion.coords[0] - camera_coords[0];
+        target_pos.vy = scene_state.radar_target->motion.coords[1] - camera_coords[1];
+        target_pos.vz = scene_state.radar_target->motion.coords[2] - camera_coords[2];
+        ApplyMatrixLV(&camera_state.render, &target_pos, &target_pos);
+        tx = target_pos.vx;
+        ty = target_pos.vy;
+        show_dir = 1;
+        if (target_pos.vz > 0)
+        {
+            hud_project_camera_point(&target_pos, &scr, &target_depth);
+            delta_x = (uint16)scr.x - sight_x;
+            delta_y = (uint16)scr.y - sight_y;
+            delta_x = (sint32)(sint16)delta_x;
+            delta_y = (sint32)(sint16)delta_y;
+            if ((sint32)SquareRoot0((sint32)(delta_x * delta_x + delta_y * delta_y)) < 40)
+                show_dir = 0;
         }
-        if (indicator != 0) {
-            angle = (uint32)ratan2((sint32)a, (sint32)b);
-            game_hud_draw_direction(x, y, angle, 0xFF0000);
+        if (show_dir != 0)
+        {
+            angle = ratan2((sint32)tx, (sint32)ty);
+            hud_draw_dir(sight_x, sight_y, angle, 0xFF0000);
         }
-        for (index = 0; index < 16; ++index) {
-            mode = video_standard;
-            packet = r_u32(0x80040690);
-            w_u32(packet + 4, 0xFF0000);
-            phase = angle + index * 256;
-            value = (uint32)rcos((sint32)phase) * 25;
-            packet = r_u32(0x80040690);
-            w_u16(packet + 8, x + (uint32)((sint32)value >> 12));
-            value = (uint32)rsin((sint32)phase) * (mode != 0 ? 30 : 25);
-            packet = r_u32(0x80040690);
-            w_u16(packet + 10, y + (uint32)((sint32)value >> 13));
-            SetTile1((TILE_1 *)psx_addr(packet, 12));
-            packet = r_u32(0x80040690);
-            SetSemiTrans(psx_addr(packet, 12), 1);
-            ordering = r_u32(0x8004608C);
-            packet = r_u32(0x80040690);
-            AddPrim(psx_addr(ordering + 0x70, 4), psx_addr(packet, 4));
-            packet = r_u32(0x80040690);
-            w_u32(0x80040690, packet + 12);
+        for (dot = 0; dot < 16; ++dot)
+        {
+            standard = video_standard;
+            tile = render_packet_at(render_state.list, render_state.list->used, sizeof(*tile));
+            tile->rgbc.rgbc = 0xFF0000;
+            dot_angle = angle + dot * 256;
+            dot_offset = (uint32)rcos((sint32)dot_angle) * 25;
+            tile->p[0].x = (sint16)(sight_x + ((sint32)dot_offset >> 12));
+            dot_offset = (uint32)rsin((sint32)dot_angle) * (standard != 0 ? 30 : 25);
+            tile->p[0].y = (sint16)(sight_y + ((sint32)dot_offset >> 13));
+            SetTile1(tile);
+            SetSemiTrans(tile, 1);
+            ot = render_state.active->ot;
+            AddPrim(ot, tile);
+            render_state.list->used += (uint32)sizeof(*tile);
         }
     }
-    target = r_u32(0x800EF4E0);
-    if (target != 0 && r_u32(0x800EF4BC) == 5) {
-        a = (uint32)r_s16(target + 0x108);
-        b = (uint32)r_s16(target + 0x10A);
-        angle = (uint32)ratan2((sint32)(a - x), (sint32)(b - y));
-        game_hud_draw_direction(x, y, angle, 255);
+    target = game_flight.targeting.sel;
+    if (target != NULL && player_weapons.secondary.state == 5)
+    {
+        angle = ratan2((sint32)(((uint32)target->scr_x) - sight_x), (sint32)(((uint32)target->scr_y) - sight_y));
+        hud_draw_dir(sight_x, sight_y, angle, 255);
     }
-    if ((sint32)camera_state.mode < 4) {
-        value = r_u32(0x800EC8A0);
-        if ((sint32)value > 0) {
-            a = r_u32(0x800EC89C);
-            fraction = checked_signed_quotient(value << 12, a);
-            value = 1;
-            if (fraction >= 4096) {
-                fraction = 4096;
-                value = (frame_number & 3) < 2 ? 255 : 0;
+    if ((sint32)camera_state.mode < 4)
+    {
+        charge_ticks = player_weapons.charge_frames;
+        if ((sint32)charge_ticks > 0)
+        {
+            charge_fraction = math_divide_checked(charge_ticks << 12, player_weapons.charge_limit);
+            show_charge = 1;
+            if (charge_fraction >= 4096)
+            {
+                charge_fraction = 4096;
+                show_charge = (frame_number & 3) < 2 ? 255 : 0;
             }
-            if ((sint32)value > 0) {
-                if (fraction == 0)
-                    fraction = 1;
-                color = fraction >= 4096 ? 0x5050 : 0;
-                if (fraction > 0) {
+            if ((sint32)show_charge > 0)
+            {
+                if (charge_fraction == 0)
+                    charge_fraction = 1;
+                gauge_color = charge_fraction >= 4096 ? 0x5050 : 0;
+                if (charge_fraction > 0)
+                {
                     angle = 0;
-                    next = 128;
-                    do {
-                        previous = color;
-                        color = fraction >= 4096 ? 0x5050 : (uint32)checked_signed_quotient(angle << 7, (uint32)fraction);
-                        game_hud_draw_gauge_quad(angle, next, 50, color, previous);
-                        game_hud_draw_gauge_quad(angle, next, 35, color, previous);
-                        next += 256;
+                    next_angle = 128;
+                    do
+                    {
+                        prev_color = gauge_color;
+                        gauge_color = charge_fraction >= 4096 ? 0x5050 : (uint32)math_divide_checked(angle << 7, charge_fraction);
+                        hud_draw_gauge_quad(angle, next_angle, 50, gauge_color, prev_color);
+                        hud_draw_gauge_quad(angle, next_angle, 35, gauge_color, prev_color);
+                        next_angle += 256;
                         angle += 256;
-                    } while ((sint32)angle < fraction);
+                    } while ((sint32)angle < charge_fraction);
                 }
             }
         }
     }
-    position.vx = 0;
-    position.vy = 300;
-    position.vz = 0;
-    game_hud_transform_scratch(view_rotation, &position);
-    x = (uint32)position.vx; y = (uint32)position.vy; z = (uint32)position.vz;
-    value = r_u32(0x8001020C);
-    transform.t[0] = (sint32)x;
-    transform.t[1] = (sint32)y;
-    transform.t[2] = (sint32)z;
-    if (value != 0)
-        goto restore_projection;
-    system_read_counter_one();
-    target = r_u32(0x800EF4E0);
-    w_u32(0x800EF4E8, target);
-    if ((sint32)camera_state.mode < 4 && r_u32(0x800ECE70) != 0)
-        value = 56;
-    else {
-        alternate = 1;
-        game_flight.view_thrust = (sint32)(0);
-        value = 200;
+}
+
+static void hud_set_model_matrix(MATRIX *matrix)
+{
+    sint32 row_x, row_y, row_z;
+    uint32 prev_roll, standard, scaled_y, pal_scale;
+    RotMatrix(&hud_model_angles, matrix);
+    row_x = matrix->m[0][0] * 8;
+    row_y = matrix->m[0][1] * 8;
+    hud_model_angles.vx = (sint16)((uint32)((uint16)hud_model_angles.vx) + 10);
+    row_z = matrix->m[0][2] * 8;
+    prev_roll = (uint16)hud_model_angles.vz;
+    hud_model_angles.vy = (sint16)((uint32)((uint16)hud_model_angles.vy) + 20);
+    standard = video_standard;
+    hud_model_angles.vz = (sint16)(prev_roll + 30);
+    matrix->m[0][0] = (sint16)(row_x / 5);
+    matrix->m[0][1] = (sint16)(row_y / 5);
+    matrix->m[0][2] = (sint16)(row_z / 5);
+    if (standard != 0)
+    {
+        scaled_y = matrix->m[1][0];
+        pal_scale = video_pal_scale_numerator;
+        scaled_y *= pal_scale;
+        matrix->m[1][0] = (sint16)((sint32)scaled_y / 240);
+        matrix->m[1][1] = (sint16)((sint32)((uint32)matrix->m[1][1] * pal_scale) / 240);
+        matrix->m[1][2] = (sint16)((sint32)((uint32)matrix->m[1][2] * pal_scale) / 240);
     }
-    w_u32(0x80031120, value);
-    value = r_u32(0x800EF4A4);
-    w_u32(0x800EF4A4, value + 1);
-    SetRotMatrix(view_rotation);
-    SetTransMatrix(&transform);
-    game_draw_target_lock_reticle();
-    if ((sint32)camera_state.mode < 4)
-        game_draw_horizontal_reticle(r_u32(0x80040690));
-    game_draw_radar(alternate, view_rotation, &transform);
-    SetRotMatrix(view_rotation);
-    SetTransMatrix(&transform);
-    game_hud_update_weapon_fade(0x800EF4A8, 0x800EC874, 0);
-    game_hud_update_weapon_fade(0x800EF4BC, 0x800EC878, 1);
-    RotMatrix(&hud_model_angles, &transform);
-    row_x = transform.m[0][0] * 8;
-    row_y = transform.m[0][1] * 8;
-    value = (uint16)hud_model_angles.vx;
-    hud_model_angles.vx = (sint16)(value + 10);
-    a = (uint16)hud_model_angles.vy;
-    row_z = transform.m[0][2] * 8;
-    b = (uint16)hud_model_angles.vz;
-    hud_model_angles.vy = (sint16)(a + 20);
-    mode = video_standard;
-    hud_model_angles.vz = (sint16)(b + 30);
-    transform.m[0][0] = (sint16)(row_x / 5);
-    transform.m[0][1] = (sint16)(row_y / 5);
-    transform.m[0][2] = (sint16)(row_z / 5);
-    if (mode != 0) {
-        a = (uint32)transform.m[1][0];
-        value = video_pal_scale_numerator;
-        a *= value;
-        b = (uint32)transform.m[1][1] * value;
-        c = (uint32)transform.m[1][2] * value;
-        transform.m[1][0] = (sint16)((sint32)a / 240);
-        transform.m[1][1] = (sint16)((sint32)b / 240);
-        transform.m[1][2] = (sint16)((sint32)c / 240);
-    }
-    transform.t[0] = 0;
-    transform.t[1] = 0;
-    transform.t[2] = 40000;
-    SetRotMatrix(&transform);
-    SetTransMatrix(&transform);
-    a = r_u32(0x800EC874); b = r_u32(0x800EC878);
-    model_left = r_u32(0x80119C54 + a * 52) - 1;
-    model_right = r_u32(0x80119C54 + b * 52) - 1;
-    value = r_u32(0x800EF4BC);
-    if (value == 4 || value == 6)
-        weapon_color = r_u32(0x800EF4C4);
-    else if (value == 5) {
+    matrix->t[0] = 0;
+    matrix->t[1] = 0;
+    matrix->t[2] = 40000;
+    SetRotMatrix(matrix);
+    SetTransMatrix(matrix);
+}
+
+static void hud_draw_weapon_icons(HUD_MODELS *hud, MATRIX *view_matrix, uint32 alternate_layout)
+{
+    uint32 primary_icon, secondary_icon, secondary_color;
+    uint32 ox, oy, primary_fade, standard, label_width;
+    primary_icon = player_weapons.slots[player_weapons.primary.sel_slot].type - 1;
+    secondary_icon = player_weapons.slots[player_weapons.secondary.sel_slot].type - 1;
+    if (player_weapons.secondary.state == 4 || player_weapons.secondary.state == 6)
+        secondary_color = player_weapons.secondary.fade;
+    else if (player_weapons.secondary.state == 5)
+    {
         if ((frame_number & 1) != 0)
-            weapon_color = r_u32(0x800EF4C4);
-        else {
-            value = r_u32(0x800EF4C4);
-            weapon_color = value + (value << 8);
+            secondary_color = player_weapons.secondary.fade;
+        else
+        {
+            secondary_color = player_weapons.secondary.fade + (player_weapons.secondary.fade << 8);
         }
-    } else {
-        value = r_u32(0x800EF4C4);
-        weapon_color = (uint32)((sint32)value >> 1) << 8;
     }
-    if ((alternate & 255) != 0) {
-        mode = video_standard;
-        y = mode != 0 ? (uint32)-58 : (uint32)-32;
-        x = (uint32)video_view.center_x;
-        video_view.geom_y = (sint32)(y); video_view.geom_x = (sint32)(x);
-        system_set_projection_offset((sint32)x, (sint32)y);
-    } else if (video_standard != 0) {
-        y = (uint32)video_view.center_y;
-        x = (uint32)video_view.center_x;
-        y -= 20;
-        video_view.geom_x = (sint32)(x); video_view.geom_y = (sint32)(y);
-        system_set_projection_offset((sint32)x, (sint32)y);
+    else
+    {
+        secondary_color = (uint32)((sint32)player_weapons.secondary.fade >> 1) << 8;
     }
-    value = r_u32(0x800EF4B0);
-    draw_color.red = 128; draw_color.green = 128; draw_color.blue = 128;
+    if ((alternate_layout & 255) != 0)
+    {
+        oy = video_standard != 0 ? (uint32)-58 : (uint32)-32;
+        ox = video_view.center_x;
+        video_view.geom_y = oy;
+        video_view.geom_x = ox;
+        system_set_proj_offset((sint32)ox, (sint32)oy);
+    }
+    else if (video_standard != 0)
+    {
+        oy = video_view.center_y;
+        ox = video_view.center_x;
+        oy -= 20;
+        video_view.geom_x = ox;
+        video_view.geom_y = oy;
+        system_set_proj_offset((sint32)ox, (sint32)oy);
+    }
+    primary_fade = player_weapons.primary.fade;
+    draw_color.r = 128;
+    draw_color.g = 128;
+    draw_color.b = 128;
     game_font.bank = 242;
-    if ((sint32)value > 0 && r_u32(0x80127038) != 0) {
-        game_hud_prepare_weapon_icon(view_rotation, (uint32)-900, 1);
-        value = r_u32(0x800EF4B0);
-        a = r_u32(0x8010AC90 + model_left * 4);
-        mesh_render_adaptive_alternate(a, (uint32)((sint32)value >> 1) << 8);
-        mode = video_standard;
+    if ((sint32)primary_fade > 0 && player_weapons.primary.count != 0)
+    {
+        hud_prepare_weapon_icon(view_matrix, (uint32)-900, 1);
+        primary_fade = player_weapons.primary.fade;
+        XASSERT(primary_icon < 16 && hud->weapon_icons[primary_icon]);
+        mesh_render_wire_overlay(hud->weapon_icons[primary_icon], (uint32)((sint32)primary_fade >> 1) << 8);
+        standard = video_standard;
         game_font.x = 32;
-        game_font.y = alternate != 0 ? 64 : 220;
-        if (mode != 0)
-            game_font.y = alternate != 0 ? 68 : 233;
-        text = r_u32(0x800F2514 + model_left * 4);
-        font_draw_current(game_hud_text(text));
+        game_font.y = alternate_layout != 0 ? 64 : 220;
+        if (standard != 0)
+            game_font.y = alternate_layout != 0 ? 68 : 233;
+        font_draw_cur(weapon_labels[primary_icon]);
     }
-    if (r_s32(0x800EF4C4) > 0 && r_u32(0x80127038) != 0) {
-        game_hud_prepare_weapon_icon(view_rotation, 900, 0);
-        a = r_u32(0x8010AC90 + model_right * 4);
-        mesh_render_adaptive_alternate(a, weapon_color);
-        text = 0x800F2514 + model_right * 4;
-        value = r_u32(text);
-        value = text_measure_width(value);
-        game_font.x = 480 - value;
-        mode = video_standard;
-        game_font.y = alternate != 0 ? 64 : 220;
-        if (mode != 0)
-            game_font.y = alternate != 0 ? 68 : 233;
-        value = r_u32(text);
-        font_draw_current(game_hud_text(value));
+    if ((sint32)player_weapons.secondary.fade > 0 && player_weapons.primary.count != 0)
+    {
+        hud_prepare_weapon_icon(view_matrix, 900, 0);
+        XASSERT(secondary_icon < 16 && hud->weapon_icons[secondary_icon]);
+        mesh_render_wire_overlay(hud->weapon_icons[secondary_icon], secondary_color);
+        label_width = text_measure_width(weapon_labels[secondary_icon]);
+        game_font.x = 480 - label_width;
+        standard = video_standard;
+        game_font.y = alternate_layout != 0 ? 64 : 220;
+        if (standard != 0)
+            game_font.y = alternate_layout != 0 ? 68 : 233;
+        font_draw_cur(weapon_labels[secondary_icon]);
     }
-    player = r_u32(0x80040FDC);
-    a = r_u32(player + 0x14); b = r_u32(player + 0x18); c = r_u32(player + 0x1C);
-    value = vector_length_approx((sint32)a >> 8, (sint32)b >> 8, (sint32)c >> 8);
-    index = game_hud_meter_index((uint32)((sint32)value >> 1));
-    binding = r_u32(0x80123F48);
-    tex = r_u16(0x800F33B8 + index * 2);
-    player = r_u32(0x80040FDC);
-    data = r_u32(binding + 16);
-    w_u16(data + 0x11E8, tex);
-    value = r_u32(player + 0x234);
-    if ((sint32)value > 0) {
-        data = r_u32(binding + 16);
-        w_u32(data + 0xEE8, 0xFFFF8080);
-        value *= 330;
-        data = r_u32(binding + 16);
-        tex = r_u16(0x80108984);
-    } else {
-        value = r_u32(player + 0x238);
-        data = r_u32(binding + 16);
-        w_u32(data + 0xEE8, 0xFF8080FF);
-        value *= 330;
-        data = r_u32(binding + 16);
-        tex = r_u16(0x80108986);
+}
+
+static void hud_update_meters(HUD_MODELS *hud)
+{
+    GAME_OBJECT *player, *target;
+    uint32 speed, player_health, target_health, capacity;
+    uint32 primary_slot, meter_idx, heat_idx, ammo_idx;
+    sint32 health_fraction, sensor_fraction;
+    uint16 clut;
+    player = object_pool.player;
+
+    speed = vector_len_approx(player->motion.vel.x >> 8, player->motion.vel.y >> 8, player->motion.vel.z >> 8);
+    meter_idx = hud_meter_idx((uint32)((sint32)speed >> 1));
+    clut = hud->meter_clut[meter_idx];
+    player = object_pool.player;
+    hud->player_panel->faces[76].clut = clut;
+    player_health = player->shield;
+    if ((sint32)player_health > 0)
+    {
+        hud->player_panel->faces[63].color = 0xFFFF8080;
+        player_health *= 330;
+        clut = hud->weapon_clut[14];
     }
-    index = game_hud_meter_index((uint32)((sint32)value >> 8));
-    w_u16(data + 0x1008, tex);
-    binding = r_u32(0x80123F48);
-    data = r_u32(binding + 16);
-    tex = r_u16(0x800F33B8 + index * 2);
-    w_u16(data + 0xEDC, tex);
-    target = r_u32(0x800EF4E8);
-    if (target != 0) {
-        value = r_u32(target + 0x234);
-        if ((sint32)value > 0) {
-            a = r_u32(target + 4);
-            binding = r_u32(0x800F3D9C);
-            capacity = r_u32(0x800536A4 + a * 60);
-            data = r_u32(binding + 16);
-            w_u32(data + 0xEE8, 0xFFFF8080);
-            data = r_u32(binding + 16);
-            tex = r_u16(0x80108984);
-        } else {
-            a = r_u32(target + 4);
-            value = r_u32(target + 0x238);
-            binding = r_u32(0x800F3D9C);
-            capacity = r_u32(0x800536A8 + a * 60);
-            data = r_u32(binding + 16);
-            w_u32(data + 0xEE8, 0xFF8080FF);
-            data = r_u32(binding + 16);
-            tex = r_u16(0x80108986);
+    else
+    {
+        player_health = player->hull;
+        hud->player_panel->faces[63].color = 0xFF8080FF;
+        player_health *= 330;
+        clut = hud->weapon_clut[15];
+    }
+    meter_idx = hud_meter_idx((uint32)((sint32)player_health >> 8));
+    hud->player_panel->faces[68].clut = clut;
+    clut = hud->meter_clut[meter_idx];
+    hud->player_panel->faces[63].clut = clut;
+    target = game_flight.targeting.hud_snapshot;
+    if (target != NULL)
+    {
+        target_health = target->shield;
+        if ((sint32)target_health > 0)
+        {
+            capacity = script_ships[target->identifier].shield;
+            hud->target_panel->faces[63].color = 0xFFFF8080;
+            clut = hud->weapon_clut[14];
         }
-        fraction = checked_signed_quotient(value << 8, capacity);
-        w_u16(data + 0x1008, tex);
-        index = game_hud_meter_index((uint32)fraction);
-        binding = r_u32(0x800F3D9C);
-        tex = r_u16(0x800F33B8 + index * 2);
-        target = r_u32(0x800EF4E8);
-        data = r_u32(binding + 16);
-        w_u16(data + 0xEDC, tex);
-        a = r_u32(target + 4);
-        value = r_u32(target + 0x244);
-        capacity = r_u32(0x800536AC + a * 60);
-        fraction = checked_signed_quotient(value << 8, capacity);
-        index = game_hud_meter_index((uint32)fraction);
-        data = r_u32(binding + 16);
-        tex = r_u16(0x800F33B8 + index * 2);
-        w_u16(data + 0x11E8, tex);
-    } else {
-        binding = r_u32(0x800F3D9C);
-        tex = r_u16(0x800F33B8);
-        data = r_u32(binding + 16);
-        w_u16(data + 0xEDC, tex);
-        data = r_u32(binding + 16);
-        tex = r_u16(0x800F33B8);
-        w_u16(data + 0x11E8, tex);
+        else
+        {
+            target_health = target->hull;
+            capacity = script_ships[target->identifier].hull;
+            hud->target_panel->faces[63].color = 0xFF8080FF;
+            clut = hud->weapon_clut[15];
+        }
+        health_fraction = math_divide_checked(target_health << 8, capacity);
+        hud->target_panel->faces[68].clut = clut;
+        meter_idx = hud_meter_idx(health_fraction);
+        clut = hud->meter_clut[meter_idx];
+        target = game_flight.targeting.hud_snapshot;
+        hud->target_panel->faces[63].clut = clut;
+        sensor_fraction = math_divide_checked(target->sensor << 8, script_ships[target->identifier].sensor);
+        meter_idx = hud_meter_idx(sensor_fraction);
+        clut = hud->meter_clut[meter_idx];
+        hud->target_panel->faces[76].clut = clut;
     }
-    index = 0;
-    if (r_u32(0x80127038) != 0) {
-        a = r_u32(0x800EC874);
-        value = r_u32(0x80119C4C + a * 52);
-        capacity = r_u32(0x80119C44 + a * 52);
-        index = (uint32)checked_signed_quotient(value * 6, capacity);
-        if ((sint32)index >= 7)
-            index = 6;
+    else
+    {
+        clut = hud->meter_clut[0];
+        hud->target_panel->faces[63].clut = clut;
+        clut = hud->meter_clut[0];
+        hud->target_panel->faces[76].clut = clut;
     }
-    binding = r_u32(0x80123F48);
-    data = r_u32(binding + 16);
-    tex = r_u16(0x80108968 + index * 2);
-    w_u16(data + 0xFCC, tex);
-    index = 0;
-    if (r_u32(0x80127040) != 0) {
-        a = r_u32(0x800EC878);
-        index = r_u32(0x80119C58 + a * 52);
-        if ((sint32)index >= 7)
-            index = 6;
+    heat_idx = 0;
+    if (player_weapons.primary.count != 0)
+    {
+        primary_slot = player_weapons.primary.sel_slot;
+        heat_idx = math_divide_checked(player_weapons.slots[primary_slot].heat * 6, player_weapons.slots[primary_slot].heat_limit);
+        if ((sint32)heat_idx >= 7)
+            heat_idx = 6;
     }
-    binding = r_u32(0x800F3D9C);
-    data = r_u32(binding + 16);
-    tex = r_u16(0x80108968 + index * 2);
-    w_u16(data + 0xFCC, tex);
-    position.vx = -2500;
-    position.vy = 650;
-    position.vz = 2500;
-    game_hud_transform_scratch(view_rotation, &position);
-    x = (uint32)position.vx; y = (uint32)position.vy;
-    value = frame_number;
-    z = (uint32)position.vz;
-    phase = value << 5;
-    transform.t[0] = (sint32)x;
-    transform.t[1] = (sint32)y;
-    transform.t[2] = (sint32)z;
-    if ((sint32)phase < 1024) {
-        angles.vx = (sint16)(894 - phase);
-        angles.vy = (sint16)(phase - 1024);
-    } else {
+    XASSERT(heat_idx <= 6);
+    clut = hud->weapon_clut[heat_idx];
+    hud->player_panel->faces[67].clut = clut;
+    ammo_idx = 0;
+    if (player_weapons.secondary.count != 0)
+    {
+        ammo_idx = player_weapons.slots[player_weapons.secondary.sel_slot].ammunition;
+        if ((sint32)ammo_idx >= 7)
+            ammo_idx = 6;
+    }
+    XASSERT(ammo_idx <= 6);
+    clut = hud->weapon_clut[ammo_idx];
+    hud->target_panel->faces[67].clut = clut;
+}
+
+void hud_draw_flight(MATRIX *cockpit_matrix, const MATRIX *camera_matrix, MATRIX *view_matrix)
+{
+    uint32 saved_x = video_view.geom_x;
+    GAME_OBJECT *target;
+    uint32 saved_y, restore_x, restore_y, hud_y, hud_z, panel_y, panel_z;
+    uint32 is_paused, baseline, panel_phase, alternate_layout = 0;
+    HUD_MODELS *hud = &game_model_load.hud;
+    VECTOR pos;
+    MATRIX matrix = {0}, panel_matrix = {0};
+    SVECTOR angles = {0};
+    FUNCTION_MARKER(0x800B8E4C, "GAME.OVL");
+    saved_y = video_view.geom_y;
+    system_read_counter_one();
+    if (frame_number == 2)
+    {
+        sound_play_sample_pitch(15, 110);
+        sound_play_sample_pitch(15, 110);
+        sound_play_sample_pitch(15, 110);
+        sound_play_sample_pitch(15, 110);
+    }
+    hud_draw_aim();
+    pos.vx = 0;
+    pos.vy = 300;
+    pos.vz = 0;
+    hud_transform_pos(view_matrix, &pos);
+    hud_y = pos.vy;
+    hud_z = pos.vz;
+    is_paused = mission_state.paused;
+    matrix.t[0] = ((uint32)pos.vx);
+    matrix.t[1] = hud_y;
+    matrix.t[2] = hud_z;
+    if (is_paused != 0)
+        goto restore_proj;
+    system_read_counter_one();
+    target = game_flight.targeting.sel;
+    game_flight.targeting.hud_snapshot = target;
+    if ((sint32)camera_state.mode < 4 && game_flight.cockpit_enabled != 0)
+        baseline = 56;
+    else
+    {
+        alternate_layout = 1;
+        game_flight.view_thrust = 0;
+        baseline = 200;
+    }
+    message_baseline = baseline;
+    game_flight.targeting.hud_frames += 1;
+    SetRotMatrix(view_matrix);
+    SetTransMatrix(&matrix);
+    hud_draw_lock_reticle();
+    if ((sint32)camera_state.mode < 4)
+        hud_draw_horizontal_reticle(render_state.list->used);
+    radar_draw(alternate_layout, view_matrix, &matrix);
+    SetRotMatrix(view_matrix);
+    SetTransMatrix(&matrix);
+    hud_update_weapon_fade(&player_weapons.primary, 0);
+    hud_update_weapon_fade(&player_weapons.secondary, 1);
+    hud_set_model_matrix(&matrix);
+
+    hud_draw_weapon_icons(hud, view_matrix, alternate_layout);
+    hud_update_meters(hud);
+    pos.vx = -2500;
+    pos.vy = 650;
+    pos.vz = 2500;
+    hud_transform_pos(view_matrix, &pos);
+    panel_y = pos.vy;
+    panel_z = pos.vz;
+    panel_phase = frame_number << 5;
+    matrix.t[0] = ((uint32)pos.vx);
+    matrix.t[1] = panel_y;
+    matrix.t[2] = panel_z;
+    if ((sint32)panel_phase < 1024)
+    {
+        angles.vx = (sint16)(894 - panel_phase);
+        angles.vy = (sint16)(panel_phase - 1024);
+    }
+    else
+    {
         angles.vx = -130;
         angles.vy = 0;
     }
     angles.vz = 0;
-    RotMatrix(&angles, &icon);
-    MulMatrix0(&icon, view_rotation, &icon);
-    SetRotMatrix(&icon);
-    SetTransMatrix(&transform);
-    a = r_u32(0x800EC890);
-    XASSERT(a < MODEL_CAPACITY);
-    mesh_render_fixed_alternate(model_table.records[a].mesh);
-    if ((sint32)phase >= 1025)
-        phase = 1024;
-    value = (1024 - phase) * 3;
-    position.vx = (sint32)((uint32)((sint32)value >> 1) + 2500);
-    position.vy = 650;
-    position.vz = 2500;
-    game_hud_transform_scratch(view_rotation, &position);
-    x = (uint32)position.vx; y = (uint32)position.vy; z = (uint32)position.vz;
-    transform.t[0] = (sint32)x;
-    transform.t[1] = (sint32)y;
-    transform.t[2] = (sint32)z;
-    if ((sint32)phase < 1024) {
-        angles.vx = (sint16)(894 - phase);
-        value = 0u - ((phase - 1024) * 10);
-        angles.vy = (sint16)((uint32)((sint32)value >> 3));
-    } else {
+    RotMatrix(&angles, &panel_matrix);
+    MulMatrix0(&panel_matrix, view_matrix, &panel_matrix);
+    SetRotMatrix(&panel_matrix);
+    SetTransMatrix(&matrix);
+    mesh_render_overlay(hud->player_panel);
+    if ((sint32)panel_phase >= 1025)
+        panel_phase = 1024;
+    pos.vx = (uint32)((sint32)((1024 - panel_phase) * 3) >> 1) + 2500;
+    pos.vy = 650;
+    pos.vz = 2500;
+    hud_transform_pos(view_matrix, &pos);
+    panel_y = pos.vy;
+    panel_z = pos.vz;
+    matrix.t[0] = ((uint32)pos.vx);
+    matrix.t[1] = panel_y;
+    matrix.t[2] = panel_z;
+    if ((sint32)panel_phase < 1024)
+    {
+        angles.vx = (sint16)(894 - panel_phase);
+        angles.vy = (sint16)((uint32)((sint32)(0 - (panel_phase - 1024) * 10) >> 3));
+    }
+    else
+    {
         angles.vx = -130;
         angles.vy = 0;
     }
     angles.vz = 0;
-    RotMatrix(&angles, &icon);
-    MulMatrix0(&icon, view_rotation, &icon);
-    SetRotMatrix(&icon);
-    SetTransMatrix(&transform);
-    a = r_u32(0x800EC894);
-    XASSERT(a < MODEL_CAPACITY);
-    mesh_render_fixed_alternate(model_table.records[a].mesh);
-    x = (uint32)video_view.center_x; y = (uint32)video_view.center_y;
-    video_view.geom_x = (sint32)(x); video_view.geom_y = (sint32)(y);
-    system_set_projection_offset((sint32)x, (sint32)y);
-    if ((alternate & 255) == 0) {
-        position.vx = 0;
-        position.vy = -1000;
-        position.vz = 13000;
-        game_hud_transform_scratch(cockpit_rotation, &position);
-        x = (uint32)position.vx; a = (uint32)cockpit_transform->t[0];
-        transform.t[0] = (sint32)(x + a);
-        y = (uint32)position.vy; b = (uint32)cockpit_transform->t[1];
-        transform.t[1] = (sint32)(y + b);
-        z = (uint32)position.vz; c = (uint32)cockpit_transform->t[2];
-        transform.t[2] = (sint32)(z + c);
-        SetRotMatrix(cockpit_rotation);
-        SetTransMatrix(&transform);
-        a = r_u32(0x800EC898);
-        XASSERT(a < MODEL_CAPACITY);
-        mesh_render_fixed_alternate(model_table.records[a].mesh);
+    RotMatrix(&angles, &panel_matrix);
+    MulMatrix0(&panel_matrix, view_matrix, &panel_matrix);
+    SetRotMatrix(&panel_matrix);
+    SetTransMatrix(&matrix);
+    mesh_render_overlay(hud->target_panel);
+    restore_x = video_view.center_x;
+    restore_y = video_view.center_y;
+    video_view.geom_x = restore_x;
+    video_view.geom_y = restore_y;
+    system_set_proj_offset((sint32)restore_x, (sint32)restore_y);
+    if ((alternate_layout & 255) == 0)
+    {
+        pos.vx = 0;
+        pos.vy = -1000;
+        pos.vz = 13000;
+        hud_transform_pos(cockpit_matrix, &pos);
+
+        matrix.t[0] = ((uint32)pos.vx) + ((uint32)camera_matrix->t[0]);
+
+        matrix.t[1] = ((uint32)pos.vy) + ((uint32)camera_matrix->t[1]);
+
+        matrix.t[2] = ((uint32)pos.vz) + ((uint32)camera_matrix->t[2]);
+        SetRotMatrix(cockpit_matrix);
+        SetTransMatrix(&matrix);
+        mesh_render_overlay(hud->cockpit);
     }
-    x = (uint32)video_view.center_x; y = (uint32)video_view.center_y;
-    video_view.geom_x = (sint32)(x); video_view.geom_y = (sint32)(y);
-    system_set_projection_offset((sint32)x, (sint32)y);
-restore_projection:
-    video_view.geom_x = (sint32)(saved_x); video_view.geom_y = (sint32)(saved_y);
-    system_set_projection_offset((sint32)saved_x, (sint32)saved_y);
+    restore_x = video_view.center_x;
+    restore_y = video_view.center_y;
+    video_view.geom_x = restore_x;
+    video_view.geom_y = restore_y;
+    system_set_proj_offset((sint32)restore_x, (sint32)restore_y);
+restore_proj:
+    video_view.geom_x = saved_x;
+    video_view.geom_y = saved_y;
+    system_set_proj_offset((sint32)saved_x, (sint32)saved_y);
+}
+
+void hud_draw_and_select_target(GAME_OBJECT *object)
+{
+    OBJECT_MOTION *camera;
+    uint32 weapon_slot, x, y, z, standard;
+    sint32 packed_xy, proj, flags, depth, depth_limit, scr_x, scr_y;
+    SVECTOR vertex;
+    FUNCTION_MARKER(0x800A5E84, "GAME.OVL");
+    if ((sint32)object_draw_visible(object) > 0)
+        goto clear_target;
+    if (player_weapons.slots[player_weapons.secondary.disp_slot].targeting != 3)
+        return;
+    camera_state.render.t[0] = 0;
+    camera_state.render.t[1] = 0;
+    camera_state.render.t[2] = 0;
+    SetRotMatrix(&camera_state.render);
+    SetTransMatrix(&camera_state.render);
+    camera = camera_state.active;
+    x = object->motion.coords[0];
+    x -= camera->coords[0];
+    if ((sint32)((sint32)x < 0 ? 0u - x : x) >> 2 >= 32000)
+        goto clear_target;
+    y = object->motion.coords[1];
+    y -= camera->coords[1];
+    if ((sint32)((sint32)y < 0 ? 0u - y : y) >> 2 >= 32000)
+        goto clear_target;
+    z = object->motion.coords[2];
+    z -= camera->coords[2];
+    if ((sint32)((sint32)z < 0 ? 0u - z : z) >> 2 >= 32000)
+        goto clear_target;
+    vertex.vx = (sint16)((sint32)x >> 2);
+    y = object->motion.coords[1];
+    y -= camera->coords[1];
+    vertex.vy = (sint16)((sint32)y >> 2);
+    z = object->motion.coords[2];
+    z -= camera->coords[2];
+    vertex.vz = (sint16)((sint32)z >> 2);
+    depth = RotTransPers(&vertex, &packed_xy, &proj, &flags);
+    object->scr_x = (sint16)(uint16)packed_xy;
+    scr_y = (sint16)((uint32)packed_xy >> 16);
+    weapon_slot = player_weapons.secondary.disp_slot;
+    object->scr_depth = (uint32)depth;
+    object->scr_y = (sint16)(uint16)scr_y;
+    depth_limit = 32000;
+    if (player_weapons.slots[weapon_slot].type == 6)
+    {
+        standard = video_standard;
+        game_font.x = 64;
+        game_font.y = 64;
+        if (standard != 0)
+            game_font.y = 68;
+        depth_limit = 4000;
+    }
+    if (depth < 201 || depth >= depth_limit)
+        goto clear_target;
+    scr_x = (sint16)(uint16)packed_xy;
+    if (scr_x <= 0 || scr_x >= (sint32)video_view.width)
+        goto clear_target;
+    if (scr_y <= 0 || scr_y >= (sint32)video_view.height)
+        goto clear_target;
+    if (game_flight.targeting.sel == NULL)
+        game_flight.targeting.sel = object;
+    return;
+clear_target:
+    if (game_flight.targeting.sel == object)
+        game_flight.targeting.sel = NULL;
+}
+
+static void reticle_draw_elliptic_line(LINE_F2 *line, uint32 angle0, uint32 angle1, uint32 radius_mode, uint32 outer_x, uint32 outer_y, uint32 dynamic_phase)
+{
+    uint32 coord, angle, trig_factor, radius, offset, center;
+    angle = dynamic_phase != 0 ? game_flight.targeting.reticle_angle + angle0 : angle0;
+    for (coord = 0; coord < 4; ++coord)
+    {
+        trig_factor = ((coord & 1) == 0 ? rcos((sint32)angle) : rsin((sint32)angle));
+        if (radius_mode == 1 || radius_mode == 2 && coord >= 2)
+        {
+            radius = (coord & 1) == 0 ? outer_x : outer_y;
+        }
+        else
+        {
+            radius = game_flight.targeting.lock_radius;
+            if ((coord & 1) != 0)
+                radius = (sint32)radius >> 1;
+        }
+        offset = radius * trig_factor;
+        if (dynamic_phase != 0 && coord < 3)
+            angle = game_flight.targeting.reticle_angle + angle0;
+        else if (dynamic_phase == 0)
+            angle = coord == 0 ? angle0 : angle1;
+        center = (coord & 1) == 0 ? game_flight.targeting.center_x : game_flight.targeting.center_y;
+        if ((coord & 1) == 0)
+            line->p[coord / 2].x = (sint16)(center + ((sint32)offset >> 12));
+        else
+            line->p[coord / 2].y = (sint16)(center + ((sint32)offset >> 12));
+    }
+    hud_finish_line(line);
+}
+
+static uint32 hud_draw_lock_reticle(void)
+{
+    uint32 weapon_slot = player_weapons.secondary.disp_slot;
+    GAME_OBJECT *target;
+    uint32 state, next_angle, radius, outer_x, outer_y;
+    uint32 delta, limit, step, quarter, offset, angle0, angle1;
+    LINE_F2 *line;
+    uint32 x, y, color, line_idx, standard;
+    static const sint16 blink_lines[12][4] = {
+        {-32, -12, -24, -16},
+        {-32, -12, -8,  -4 },
+        {-8,  -4,  -24, -16},
+        {32,  -12, 24,  -16},
+        {32,  -12, 8,   -4 },
+        {8,   -4,  24,  -16},
+        {32,  12,  24,  16 },
+        {8,   4,   24,  16 },
+        {32,  12,  8,   4  },
+        {-32, 12,  -24, 16 },
+        {-8,  4,   -24, 16 },
+        {-32, 12,  -8,  4  },
+    };
+    static const sint16 target_lines[4][4] = {
+        {-28, -4, -8, -14},
+        {28,  -4, 8,  -14},
+        {-28, 4,  -8, 14 },
+        {28,  4,  8,  14 },
+    };
+    FUNCTION_MARKER(0x800B43E0, "GAME.OVL");
+    if (player_weapons.slots[weapon_slot].type == 15)
+        return 15;
+    target = game_flight.targeting.sel;
+    if (target != NULL)
+    {
+        state = player_weapons.secondary.state;
+        if (state == 4)
+            goto acquiring_lock;
+        if (state == 5 || state == 6)
+        {
+            if (state != 5 || (frame_number & 1) == 0)
+                goto target_marker;
+            x = target->scr_x;
+            line = render_packet_at(render_state.list, render_state.list->used, sizeof(*line));
+            y = target->scr_y;
+            line->p[0].x = (sint16)(x - 32);
+            game_flight.targeting.center_x = x;
+            game_flight.targeting.center_y = y;
+            line->rgbc.rgbc = 255;
+            line->p[0].y = (sint16)(y - 12);
+            line->p[1].x = (sint16)(x - 24);
+            line->p[1].y = (sint16)(y - 16);
+            hud_finish_line(line);
+            for (line_idx = 1; line_idx < 12; ++line_idx)
+            {
+                line = hud_advance_line(255, 1);
+                x = game_flight.targeting.center_x;
+                y = game_flight.targeting.center_y;
+                line->p[0].x = (sint16)(x + blink_lines[line_idx][0]);
+                line->p[0].y = (sint16)(y + blink_lines[line_idx][1]);
+                line->p[1].x = (sint16)(x + blink_lines[line_idx][2]);
+                line->p[1].y = (sint16)(y + blink_lines[line_idx][3]);
+                hud_finish_line(line);
+            }
+            hud_advance_line(0, 0);
+            goto target_marker;
+        }
+    }
+    state = player_weapons.secondary.state;
+    game_flight.targeting.lock_radius = 512;
+    if (state == 5)
+    {
+        player_weapons.secondary.state = ((uint32)(sint32)player_weapons.slots[player_weapons.secondary.sel_slot].lock_mode) == 1 ? 4 : 6;
+    }
+    goto target_marker;
+acquiring_lock:;
+    y = target->scr_y;
+    radius = game_flight.targeting.lock_radius;
+    game_flight.targeting.center_x = target->scr_x;
+    game_flight.targeting.center_y = y;
+    if ((sint32)radius >= 33)
+    {
+        radius -= (uint32)((sint32)radius >> 2);
+        game_flight.targeting.lock_radius = radius;
+        if ((sint32)radius < 33)
+            game_flight.targeting.lock_radius = 32;
+    }
+    radius = game_flight.targeting.lock_radius;
+    if (radius == 32)
+    {
+        delta = game_flight.targeting.center_x - video_view.center_x;
+        limit = video_view.width;
+        if ((sint32)delta < 0)
+            delta = 0 - delta;
+        if ((sint32)delta < (sint32)limit >> 4)
+        {
+            delta = game_flight.targeting.center_y - video_view.center_y;
+            limit = video_view.height;
+            if ((sint32)delta < 0)
+                delta = 0 - delta;
+            if ((sint32)delta < (sint32)limit >> 4)
+            {
+                if (game_flight.targeting.sel->scr_depth < 10000)
+                {
+                    if (player_weapons.secondary.state != 5)
+                        sound_play_sample(17);
+                    player_weapons.secondary.state = 5;
+                }
+            }
+        }
+        radius = game_flight.targeting.lock_radius;
+    }
+    outer_x = radius + ((sint32)radius >> 1);
+    outer_y = (sint32)outer_x >> 1;
+    for (step = 256; step < 1024; step += 256)
+    {
+        for (quarter = 0; quarter < 4; ++quarter)
+        {
+            angle0 = game_flight.targeting.reticle_angle + step + (quarter == 3 ? 0xC0A : quarter * 1024);
+            angle1 = angle0 + 256;
+            if (quarter == 0)
+            {
+                line = render_packet_at(render_state.list, render_state.list->used, sizeof(*line));
+                line->rgbc.rgbc = 255;
+            }
+            else
+            {
+                line = hud_advance_line(255, 1);
+            }
+            reticle_draw_elliptic_line(line, angle0, angle1, 0, outer_x, outer_y, 0);
+            line = hud_advance_line(255, 1);
+            reticle_draw_elliptic_line(line, angle0, angle1, 1, outer_x, outer_y, 0);
+        }
+        hud_advance_line(0, 0);
+    }
+    line = render_packet_at(render_state.list, render_state.list->used, sizeof(*line));
+    line->rgbc.rgbc = 255;
+    for (quarter = 0; quarter < 4; ++quarter)
+    {
+        offset = quarter == 3 ? 0xC0A : quarter * 1024;
+        if (quarter != 0)
+            line = hud_advance_line(255, 1);
+        reticle_draw_elliptic_line(line, offset, offset, 2, outer_x, outer_y, 1);
+    }
+    hud_advance_line(0, 0);
+target_marker:
+    target = game_flight.targeting.sel;
+    if (target != NULL)
+    {
+        draw_color.r = 128;
+        draw_color.g = 128;
+        draw_color.b = 128;
+        game_font.bank = 242;
+        color = target->kind == 1 ? 0xFF00 : 0xFF4000;
+        x = target->scr_x;
+        line = render_packet_at(render_state.list, render_state.list->used, sizeof(*line));
+        y = target->scr_y;
+        line->p[0].x = (sint16)(x - 28);
+        game_flight.targeting.center_x = x;
+        game_flight.targeting.center_y = y;
+        line->rgbc.rgbc = color;
+        line->p[0].y = (sint16)(y - 4);
+        line->p[1].x = (sint16)(x - 8);
+        line->p[1].y = (sint16)(y - 14);
+        hud_finish_line(line);
+        for (line_idx = 1; line_idx < 4; ++line_idx)
+        {
+            line = hud_advance_line(color, 1);
+            x = game_flight.targeting.center_x;
+            y = game_flight.targeting.center_y;
+            line->p[0].x = (sint16)(x + target_lines[line_idx][0]);
+            line->p[0].y = (sint16)(y + target_lines[line_idx][1]);
+            line->p[1].x = (sint16)(x + target_lines[line_idx][2]);
+            line->p[1].y = (sint16)(y + target_lines[line_idx][3]);
+            hud_finish_line(line);
+        }
+        x = game_flight.targeting.center_x;
+        render_state.list->used += (uint32)sizeof(*line);
+        y = game_flight.targeting.center_y;
+        game_font.x = x + 18;
+        standard = video_standard;
+        y += 8;
+        game_font.y = y;
+        if (standard != 0)
+            game_font.y = y + ((sint32)y >> 4);
+        target = game_flight.targeting.sel;
+        font_draw_cur(mission_state.tracked[((uint32)(sint32)target->name_slot)].name);
+    }
+    next_angle = game_flight.targeting.reticle_angle + 64;
+    game_flight.targeting.reticle_angle = next_angle;
+    return next_angle;
+}
+
+static uint32 hud_draw_horizontal_reticle(uint32 packet_offset)
+{
+    LINE_F2 *line;
+    uint32 side;
+    FUNCTION_MARKER(0x800B5C74, "GAME.OVL");
+    for (side = 0; side < 2; ++side)
+    {
+        uint32 x = video_view.center_x;
+        sint32 y = video_view.center_y;
+        uint32 dir = side ? 1 : 0 - 1u;
+        line = render_packet_at(render_state.list, packet_offset, sizeof(*line));
+        line->rgbc.rgbc = 0x8040;
+        line->p[0].x = (sint16)(x + dir * 8);
+        line->p[0].y = (sint16)y;
+        line->p[1].x = (sint16)(x + dir * 16);
+        line->p[1].y = (sint16)y;
+        setLineF2(line);
+        line->rgbc.code |= 2;
+        AddPrim(render_state.active->ot, line);
+        packet_offset += (uint32)sizeof(*line);
+        render_state.list->used = packet_offset;
+    }
+    return packet_offset;
 }

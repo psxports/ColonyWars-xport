@@ -1,11 +1,43 @@
+#include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "game_functions.h"
 
+static void front_draw_wide_text(const char *text, uint32 x, uint32 y, uint32 color);
+static sint32 front_wide_character_glyph(uint32 character);
+static void front_draw_text_clip_bottom(const char *text, uint32 x, uint32 y, uint32 color, uint32 height);
+static void front_draw_text_clip_top(const char *text, uint32 x, uint32 y, uint32 color, uint32 trim);
+
 FRONT_FONT front_font;
 
-void front_draw_text_native(const char *text, uint32 x, uint32 y, uint32 color, sint32 blend)
+static void front_emit_font_mode(uint32 packet_offset, uint32 bucket, uint16 page)
+{
+    DR_MODE *mode = render_packet_at(&front_render.active->list, packet_offset, sizeof(*mode));
+    SetDrawMode(mode, 0, 1, page, NULL);
+    AddPrim(front_render.active->ot + bucket, mode);
+}
+
+static void front_emit_glyph(uint32 packet_offset, uint32 bucket, const ATLAS_ENTRY *atlas, uint32 x, uint32 y, uint32 texel_shift, uint32 top, uint32 height, uint32 color, sint32 semi)
+{
+    SPRT *spr = render_packet_at(&front_render.active->list, packet_offset, sizeof(*spr));
+    setSprt(spr);
+    spr->p[0].xy.x = (sint16)x;
+    spr->p[0].xy.y = (sint16)y;
+    spr->p[0].uv.u = (uint8)(((uint16)atlas->x & 63u) << texel_shift);
+    spr->p[0].uv.v = (uint8)(atlas->y + top);
+    spr->w = atlas->advance;
+    spr->h = (sint16)height;
+    spr->p[0].attr = GetClut(atlas->clut_x, atlas->clut_y);
+    spr->rgbc.r = (uint8)color;
+    spr->rgbc.g = (uint8)(color >> 8);
+    spr->rgbc.b = (uint8)(color >> 16);
+    if (semi)
+        spr->rgbc.code |= 2;
+    AddPrim(front_render.active->ot + bucket, spr);
+}
+
+void front_draw_text_with_blend(const char *text, uint32 x, uint32 y, uint32 color, sint32 blend)
 {
     uint32 character;
     uint32 glyph;
@@ -13,23 +45,17 @@ void front_draw_text_native(const char *text, uint32 x, uint32 y, uint32 color, 
     const ATLAS_ENTRY *atlas;
     uint32 page = 0;
     uint32 cached_page = 0;
-    uint32 packet;
-    uint32 table;
-    uint32 shift;
-    uint32 atlas_x;
+    uint32 packet_offset;
     uint32 atlas_y;
-    uint32 value;
-    sint32 previous;
+    uint32 glyph_advance;
+    sint32 prev_page;
     sint32 depth;
     sint32 graph_type;
-    sint32 clut_x;
-    sint32 clut_y;
-    uint16 clut;
     FUNCTION_MARKER(0x80097118, "FRONT.OVL");
     character = (uint8)*text;
     if (character & 128)
     {
-        front_draw_wide_text_native(text, x, y, color);
+        front_draw_wide_text(text, x, y, color);
         return;
     }
     while (character)
@@ -40,364 +66,49 @@ void front_draw_text_native(const char *text, uint32 x, uint32 y, uint32 color, 
         else
         {
             bank = front_font.bank;
-            atlas = &texture_atlas[glyph + bank];
+            atlas = &tex_atlas[glyph + bank];
             depth = atlas->depth;
             graph_type = GetGraphType();
-            shift = (2 - (uint32)depth) & 31;
             if (graph_type == 1 || GetGraphType() == 2)
             {
-                atlas_y = (uint16)atlas->y;
-                atlas_x = (uint16)atlas->x;
-                page = (((uint32)depth & 3) << 9) | (((uint32)blend & 3) << 7) | ((atlas_y & 0x300) >> 3) | ((atlas_x & 0x3FF) >> 6);
+                page = ((uint32)depth & 3) << 9 | ((uint32)blend & 3) << 7 | ((uint32)((uint16)atlas->y) & 0x300) >> 3 | ((uint32)((uint16)atlas->x) & 0x3FF) >> 6;
             }
             else
             {
                 atlas_y = (uint16)atlas->y;
-                atlas_x = (uint16)atlas->x;
-                page = (((uint32)depth & 3) << 7) | (((uint32)blend & 3) << 5) | ((atlas_y >> 4) & 0x10) | ((atlas_x & 0x3FF) >> 6) | ((atlas_y & 0x200) << 2);
+                page = ((uint32)depth & 3) << 7 | ((uint32)blend & 3) << 5 | atlas_y >> 4 & 0x10 | ((uint32)((uint16)atlas->x) & 0x3FF) >> 6 | (atlas_y & 0x200) << 2;
             }
-            previous = (sint16)cached_page;
+            prev_page = (sint16)cached_page;
             if (!(uint16)cached_page)
             {
                 cached_page = page;
-                previous = (sint16)cached_page;
+                prev_page = (sint16)cached_page;
             }
-            if ((uint32)previous != page)
+            if ((uint32)prev_page != page)
             {
-                packet = r_u32(0x801132B8);
+                packet_offset = front_render.active->list.used;
                 cached_page = page;
-                SetDrawMode((DR_MODE *)psx_addr(packet, 12), 0, 1, (uint16)previous, NULL);
-                table = r_u32(0x801132BC);
-                AddPrim(psx_addr(table, 4), psx_addr(packet, 12));
-                w_u32(0x801132B8, packet + 12);
+                front_emit_font_mode(packet_offset, 0, (uint16)prev_page);
+                front_render.active->list.used = packet_offset + 12;
             }
-            packet = r_u32(0x801132B8);
-            w_u8(packet + 3, 4);
-            w_u8(packet + 7, 0x64);
-            w_u16(packet + 8, x);
-            w_u16(packet + 10, y);
-            value = (uint16)atlas->x;
-            w_u8(packet + 12, (value & 63) << shift);
-            w_u8(packet + 13, (uint16)atlas->y);
-            w_u16(packet + 16, (uint16)atlas->advance);
-            w_u16(packet + 18, (uint16)atlas->height);
-            clut_x = atlas->clut_x;
-            clut_y = atlas->clut_y;
-            clut = GetClut(clut_x, clut_y);
-            w_u16(packet + 14, clut);
-            w_u8(packet + 4, color);
-            w_u8(packet + 5, color >> 8);
-            w_u8(packet + 6, color >> 16);
-            if (blend > 0)
-                w_u8(packet + 7, r_u8(packet + 7) | 2);
-            table = r_u32(0x801132BC);
-            AddPrim(psx_addr(table, 4), psx_addr(packet, 20));
-            value = (uint32)atlas->advance;
-            w_u32(0x801132B8, packet + 20);
-            x += value;
+            packet_offset = front_render.active->list.used;
+            front_emit_glyph(packet_offset, 0, atlas, x, y, 2 - (uint32)depth & 31, 0, (uint16)atlas->height, color, blend > 0);
+            glyph_advance = atlas->advance;
+            front_render.active->list.used = packet_offset + 20;
+            x += glyph_advance;
         }
-        character = (uint8)*++text;
+        character = (uint8) * ++text;
     }
-    packet = r_u32(0x801132B8);
-    SetDrawMode((DR_MODE *)psx_addr(packet, 12), 0, 1, (uint16)page, NULL);
-    table = r_u32(0x801132BC);
-    AddPrim(psx_addr(table, 4), psx_addr(packet, 12));
-    w_u32(0x801132B8, packet + 12);
-}
-
-uint32 front_wide_text_width(uint32 text)
-{
-    uint32 width = 0;
-    uint32 bank;
-    sint32 character;
-    sint32 glyph;
-    FUNCTION_MARKER(0x80096B84, "FRONT.OVL");
-    character = r_s16(text);
-    while (character)
-    {
-        glyph = front_wide_character_glyph((uint32)character);
-        if (glyph >= 0)
-        {
-            bank = front_font.bank;
-            width += (uint32)texture_atlas[(uint32)glyph + bank].advance;
-        }
-        else
-            width += glyph == -1 ? 4 : 16;
-        text += 2;
-        character = r_s16(text);
-    }
-    return width;
-}
-
-void front_draw_single_page_text_native(const char *text, uint32 x, uint32 y, uint32 color)
-{
-    uint32 character;
-    uint32 glyph;
-    const ATLAS_ENTRY *atlas;
-    uint32 page = 0;
-    uint32 cached_page = 0;
-    uint32 packet;
-    uint32 table;
-    uint32 shift;
-    uint32 atlas_x;
-    uint32 atlas_y;
-    uint32 value;
-    uint32 opcode;
-    sint32 depth;
-    sint32 graph_type;
-    uint16 clut;
-    FUNCTION_MARKER(0x80097440, "FRONT.OVL");
-    character = (uint8)*text;
-    if (character & 128)
-    {
-        front_draw_wide_text_native(text, x, y, color);
-        return;
-    }
-    if (character)
-    {
-        character = (uint8)*text;
-        do
-        {
-            glyph = front_font.glyph[character];
-            if ((sint32)glyph < 0)
-                x += 4;
-            else
-            {
-                value = front_font.bank;
-                atlas = &texture_atlas[glyph + value];
-                depth = atlas->depth;
-                shift = (2 - (uint32)depth) & 31;
-                if (!(uint16)cached_page)
-                {
-                    graph_type = GetGraphType();
-                    if (graph_type == 1 || GetGraphType() == 2)
-                    {
-                        atlas_y = (uint16)atlas->y;
-                        atlas_x = (uint16)atlas->x;
-                        page = (((uint32)depth & 3) << 9) | ((atlas_y & 0x300) >> 3) |
-                               0x80 | ((atlas_x & 0x3FF) >> 6);
-                    }
-                    else
-                    {
-                        atlas_y = (uint16)atlas->y;
-                        atlas_x = (uint16)atlas->x;
-                        page = (((uint32)depth & 3) << 7) | ((atlas_y >> 4) & 0x10) |
-                               0x20 | ((atlas_x & 0x3FF) >> 6) | ((atlas_y & 0x200) << 2);
-                    }
-                    cached_page = page;
-                }
-                packet = r_u32(0x801132B8);
-                w_u8(packet + 3, 4);
-                w_u8(packet + 7, 0x64);
-                w_u16(packet + 8, x);
-                w_u16(packet + 10, y);
-                value = (uint16)atlas->x;
-                w_u8(packet + 12, (value & 63) << shift);
-                w_u8(packet + 13, (uint16)atlas->y);
-                w_u16(packet + 16, (uint16)atlas->advance);
-                w_u16(packet + 18, (uint16)atlas->height);
-                clut = GetClut(atlas->clut_x, atlas->clut_y);
-                w_u16(packet + 14, clut);
-                opcode = r_u8(packet + 7);
-                w_u8(packet + 4, color);
-                w_u8(packet + 5, color >> 8);
-                w_u8(packet + 7, opcode | 2);
-                w_u8(packet + 6, color >> 16);
-                table = r_u32(0x801132BC);
-                AddPrim(psx_addr(table, 4), psx_addr(packet, 20));
-                value = (uint32)atlas->advance;
-                w_u32(0x801132B8, packet + 20);
-                x += value;
-            }
-            character = (uint8)*++text;
-        } while (character);
-    }
-    packet = r_u32(0x801132B8);
-    SetDrawMode((DR_MODE *)psx_addr(packet, 12), 0, 1, (uint16)page, NULL);
-    table = r_u32(0x801132BC);
-    AddPrim(psx_addr(table, 4), psx_addr(packet, 12));
-    w_u32(0x801132B8, packet + 12);
+    packet_offset = front_render.active->list.used;
+    front_emit_font_mode(packet_offset, 0, (uint16)page);
+    front_render.active->list.used = packet_offset + 12;
 }
 
 static uint32 front_text_quotient(uint32 numerator, uint32 denominator)
 {
-    if (!denominator || (numerator == 0x80000000 && denominator == 0xFFFFFFFF))
+    if (!denominator || numerator == 0x80000000 && denominator == 0xFFFFFFFF)
         abort();
     return (uint32)((sint32)numerator / (sint32)denominator);
-}
-
-static uint32 front_text_remainder(uint32 numerator, uint32 denominator)
-{
-    if (!denominator || (numerator == 0x80000000 && denominator == 0xFFFFFFFF))
-        abort();
-    return (uint32)((sint32)numerator % (sint32)denominator);
-}
-
-static void front_draw_scrolling_text_panel(FRONT_TEXT_PANEL *panel, uint32 right_aligned, uint32 reverse)
-{
-    uint32 count;
-    uint32 spacing;
-    uint32 scroll;
-    uint32 numerator;
-    uint32 denominator;
-    uint32 index;
-    uint32 row;
-    uint32 trim;
-    uint32 x;
-    uint32 y;
-    uint32 color;
-    uint32 bottom;
-    uint32 next_y;
-    uint32 height;
-    char **lines;
-    const char *text;
-    uint32 width;
-    if (!panel)
-        return;
-    count = panel->line_count;
-    if (!count)
-        return;
-    front_font.bank = panel->font;
-    if (!reverse || (front_timing.frame_counter & 1))
-    {
-        index = panel->line_index;
-        spacing = panel->line_height;
-        scroll = panel->scroll;
-        if (index * spacing != scroll)
-        {
-            count = panel->line_count;
-            denominator = count * spacing;
-            panel->scroll = (uint32)(front_text_remainder(scroll + 1, denominator));
-        }
-    }
-    if (!reverse)
-    {
-        scroll = panel->scroll;
-        spacing = panel->line_height;
-        row = front_text_quotient(scroll, spacing);
-        trim = front_text_remainder(scroll, spacing);
-        count = panel->line_count;
-        index = front_text_remainder(row, count);
-        x = panel->x;
-        color = panel->color;
-        y = panel->y;
-        if (right_aligned)
-        {
-            width = panel->width;
-            y -= trim;
-            lines = panel->lines;
-            text = lines[index];
-            x += width;
-            width = front_text_width_native(text);
-            lines = panel->lines;
-            text = lines[index];
-            front_draw_text_clip_top(text, x - width, y, color, trim);
-        }
-        else
-        {
-            lines = panel->lines;
-            y -= trim;
-            text = lines[index];
-            front_draw_text_clip_top(text, x, y, color, trim);
-        }
-    }
-    else
-    {
-        count = panel->line_count;
-        spacing = panel->line_height;
-        scroll = panel->scroll;
-        height = panel->height;
-        numerator = scroll + (count + 1) * spacing - height;
-        trim = front_text_remainder(numerator, spacing);
-        numerator = scroll + spacing - trim;
-        row = front_text_quotient(numerator, spacing);
-        index = front_text_remainder(row, count);
-        color = panel->color;
-        x = panel->x;
-        y = panel->y;
-        lines = panel->lines;
-        y -= trim;
-        text = lines[index];
-        front_draw_text_clip_top(text, x, y, color, trim);
-    }
-    for (;;)
-    {
-        spacing = panel->line_height;
-        bottom = panel->y;
-        height = panel->height;
-        y += spacing;
-        next_y = y + spacing;
-        bottom += height;
-        ++index;
-        if ((sint32)bottom < (sint32)next_y)
-            break;
-        count = panel->line_count;
-        row = front_text_remainder(index, count);
-        lines = panel->lines;
-        text = lines[row];
-        if (right_aligned)
-        {
-            width = front_text_width_native(text);
-            count = panel->line_count;
-            row = front_text_remainder(index, count);
-            lines = panel->lines;
-            text = lines[row];
-            front_draw_colored_text_native(text, x - width, y, color);
-        }
-        else
-            front_draw_colored_text_native(text, x, y, color);
-    }
-    bottom = panel->y;
-    height = panel->height;
-    bottom += height;
-    if ((sint32)y < (sint32)bottom)
-    {
-        if (right_aligned)
-        {
-            count = panel->line_count;
-            row = front_text_remainder(index, count);
-            scroll = panel->scroll;
-            spacing = panel->line_height;
-            trim = front_text_remainder(scroll + height, spacing);
-            lines = panel->lines;
-            text = lines[row];
-            width = front_text_width_native(text);
-            count = panel->line_count;
-            row = front_text_remainder(index, count);
-            lines = panel->lines;
-            text = lines[row];
-            front_draw_text_clip_bottom(text, x - width, y, color, trim);
-        }
-        else
-        {
-            scroll = panel->scroll;
-            spacing = panel->line_height;
-            trim = front_text_remainder(reverse ? scroll : scroll + height, spacing);
-            count = panel->line_count;
-            row = front_text_remainder(index, count);
-            lines = panel->lines;
-            text = lines[row];
-            front_draw_text_clip_bottom(text, x, y, color, trim);
-        }
-    }
-}
-
-void front_scroll_text_left(FRONT_TEXT_PANEL *panel)
-{
-    FUNCTION_MARKER(0x8009830C, "FRONT.OVL");
-    front_draw_scrolling_text_panel(panel, 0, 0);
-}
-
-void front_scroll_text_right(FRONT_TEXT_PANEL *panel)
-{
-    FUNCTION_MARKER(0x800985AC, "FRONT.OVL");
-    front_draw_scrolling_text_panel(panel, 1, 0);
-}
-
-void front_scroll_text_reverse(FRONT_TEXT_PANEL *panel)
-{
-    FUNCTION_MARKER(0x80098914, "FRONT.OVL");
-    front_draw_scrolling_text_panel(panel, 0, 1);
 }
 
 void front_reset_text_emphasis(void)
@@ -406,14 +117,13 @@ void front_reset_text_emphasis(void)
     front_font.emphasis = 0;
 }
 
-uint32 front_text_width_without_brackets(uint32 text)
+uint32 front_text_width_without_brackets(const char *text)
 {
     uint32 width = 0;
     uint32 character;
     uint32 glyph;
-    uint32 bank;
     FUNCTION_MARKER(0x80099370, "FRONT.OVL");
-    character = r_u8(text);
+    character = (uint8)*text;
     while (character)
     {
         if (character != '[' && character != ']')
@@ -423,67 +133,59 @@ uint32 front_text_width_without_brackets(uint32 text)
                 width += 4;
             else
             {
-                bank = front_font.bank;
-                width += (uint32)texture_atlas[glyph + bank].advance;
+                width += tex_atlas[glyph + front_font.bank].advance;
             }
         }
-        character = r_u8(++text);
+        character = (uint8) * ++text;
     }
     return width;
 }
 
-uint32 front_scan_text_emphasis(uint32 text)
+uint32 front_scan_text_emphasis(const char *text)
 {
     uint32 character;
     FUNCTION_MARKER(0x80099408, "FRONT.OVL");
-    character = r_u8(text);
+    character = (uint8)*text;
     while (character)
     {
         if (character == '[')
             front_font.emphasis = 1;
         else if (character == ']')
             front_font.emphasis = 0;
-        character = r_u8(++text);
+        character = (uint8) * ++text;
     }
     return 0;
 }
 
-void front_draw_justified_text_native(const char *text, const uint32 *layout)
+void front_draw_justified_text(const char *text, const FRONT_TEXT_LAYOUT *layout)
 {
     uint32 x;
     uint32 y;
     uint32 color;
-    uint32 remaining;
-    uint32 increment;
-    uint32 accumulated = 0;
-    uint32 previous_accumulated = 0;
-    uint32 extra;
+    uint32 spaces_left;
+    uint32 space_step;
+    uint32 extra_spacing = 0;
+    uint32 prev_spacing = 0;
     uint32 character;
     uint32 glyph;
     uint32 bank;
     const ATLAS_ENTRY *atlas;
     uint32 page = 0;
     uint32 cached_page = 0;
-    uint32 packet;
-    uint32 table;
-    uint32 shift;
-    uint32 atlas_x;
+    uint32 packet_offset;
     uint32 atlas_y;
-    uint32 value;
-    sint32 previous;
+    uint32 glyph_advance;
+    sint32 prev_page;
     sint32 depth;
     sint32 graph_type;
-    sint32 clut_x;
-    sint32 clut_y;
-    uint16 clut;
     FUNCTION_MARKER(0x80098FB8, "FRONT.OVL");
-    x = layout[0];
-    remaining = layout[4];
-    y = layout[1];
-    color = layout[2];
-    increment = 0;
-    if ((sint32)remaining > 0)
-        increment = front_text_quotient(layout[3] << 16, remaining);
+    x = layout->x;
+    spaces_left = layout->spaces;
+    y = layout->y;
+    color = layout->color;
+    space_step = 0;
+    if ((sint32)spaces_left > 0)
+        space_step = front_text_quotient(layout->extra_width << 16, spaces_left);
     character = (uint8)*text;
     while (character)
     {
@@ -492,19 +194,17 @@ void front_draw_justified_text_native(const char *text, const uint32 *layout)
         {
             if (glyph == 0xFFFFFFFF)
             {
-                --remaining;
-                if (!remaining)
+                --spaces_left;
+                if (!spaces_left)
                 {
-                    extra = layout[3];
-                    x += 4 + extra - (uint32)((sint32)accumulated >> 16);
-                    accumulated = extra << 16;
+                    x += 4 + layout->extra_width - ((sint32)extra_spacing >> 16);
+                    extra_spacing = layout->extra_width << 16;
                 }
                 else
                 {
-                    accumulated += increment;
-                    x += 4 + (uint32)((sint32)accumulated >> 16) -
-                         (uint32)((sint32)previous_accumulated >> 16);
-                    previous_accumulated = accumulated;
+                    extra_spacing += space_step;
+                    x += 4 + (uint32)((sint32)extra_spacing >> 16) - (uint32)((sint32)prev_spacing >> 16);
+                    prev_spacing = extra_spacing;
                 }
             }
             else
@@ -513,130 +213,84 @@ void front_draw_justified_text_native(const char *text, const uint32 *layout)
         else
         {
             bank = front_font.bank;
-            atlas = &texture_atlas[glyph + bank];
+            atlas = &tex_atlas[glyph + bank];
             depth = atlas->depth;
             graph_type = GetGraphType();
-            shift = (2 - (uint32)depth) & 31;
             if (graph_type == 1 || GetGraphType() == 2)
             {
-                atlas_y = (uint16)atlas->y;
-                atlas_x = (uint16)atlas->x;
-                page = (((uint32)depth & 3) << 9) | 0x80 | ((atlas_y & 0x300) >> 3) | ((atlas_x & 0x3FF) >> 6);
+                page = ((uint32)depth & 3) << 9 | 0x80 | ((uint32)((uint16)atlas->y) & 0x300) >> 3 | ((uint32)((uint16)atlas->x) & 0x3FF) >> 6;
             }
             else
             {
                 atlas_y = (uint16)atlas->y;
-                atlas_x = (uint16)atlas->x;
-                page = (((uint32)depth & 3) << 7) | 0x20 | ((atlas_y >> 4) & 0x10) | ((atlas_x & 0x3FF) >> 6) | ((atlas_y & 0x200) << 2);
+                page = ((uint32)depth & 3) << 7 | 0x20 | atlas_y >> 4 & 0x10 | ((uint32)((uint16)atlas->x) & 0x3FF) >> 6 | (atlas_y & 0x200) << 2;
             }
-            previous = (sint16)cached_page;
+            prev_page = (sint16)cached_page;
             if (!(uint16)cached_page)
             {
                 cached_page = page;
-                previous = (sint16)cached_page;
+                prev_page = (sint16)cached_page;
             }
-            if ((uint32)previous != page)
+            if ((uint32)prev_page != page)
             {
-                packet = r_u32(0x801132B8);
+                packet_offset = front_render.active->list.used;
                 cached_page = page;
-                SetDrawMode((DR_MODE *)psx_addr(packet, 12), 0, 1, (uint16)previous, NULL);
-                table = r_u32(0x801132BC);
-                AddPrim(psx_addr(table, 4), psx_addr(packet, 12));
-                w_u32(0x801132B8, packet + 12);
+                front_emit_font_mode(packet_offset, 0, (uint16)prev_page);
+                front_render.active->list.used = packet_offset + 12;
             }
-            packet = r_u32(0x801132B8);
-            w_u8(packet + 3, 4);
-            w_u8(packet + 7, 0x64);
-            w_u16(packet + 8, x);
-            w_u16(packet + 10, y);
-            value = (uint16)atlas->x;
-            w_u8(packet + 12, (value & 63) << shift);
-            w_u8(packet + 13, (uint16)atlas->y);
-            w_u16(packet + 16, (uint16)atlas->advance);
-            w_u16(packet + 18, (uint16)atlas->height);
-            clut_x = atlas->clut_x;
-            clut_y = atlas->clut_y;
-            clut = GetClut(clut_x, clut_y);
-            w_u16(packet + 14, clut);
-            value = r_u8(packet + 7);
-            w_u8(packet + 4, color);
-            w_u8(packet + 5, color >> 8);
-            w_u8(packet + 7, value | 2);
-            w_u8(packet + 6, color >> 16);
-            table = r_u32(0x801132BC);
-            AddPrim(psx_addr(table, 4), psx_addr(packet, 20));
-            value = (uint32)atlas->advance;
-            w_u32(0x801132B8, packet + 20);
-            x += value;
+            packet_offset = front_render.active->list.used;
+            front_emit_glyph(packet_offset, 0, atlas, x, y, 2 - (uint32)depth & 31, 0, (uint16)atlas->height, color, 1);
+            glyph_advance = atlas->advance;
+            front_render.active->list.used = packet_offset + 20;
+            x += glyph_advance;
         }
-        character = (uint8)*++text;
+        character = (uint8) * ++text;
     }
-    packet = r_u32(0x801132B8);
-    SetDrawMode((DR_MODE *)psx_addr(packet, 12), 0, 1, (uint16)page, NULL);
-    table = r_u32(0x801132BC);
-    AddPrim(psx_addr(table, 4), psx_addr(packet, 12));
-    w_u32(0x801132B8, packet + 12);
+    packet_offset = front_render.active->list.used;
+    front_emit_font_mode(packet_offset, 0, (uint16)page);
+    front_render.active->list.used = packet_offset + 12;
 }
 
-void front_draw_justified_text(uint32 text, uint32 layout)
+static uint32 front_draw_emphasis_run(const char *text, FRONT_TEXT_LAYOUT *layout, uint32 clipping, sint32 extent)
 {
-    uint32 length = 0u;
-    while (r_u8(text + length) != 0u)
-    {
-        ++length;
-    }
-    front_draw_justified_text_native((const char *)psx_addr(text, (size_t)length + 1u), (const uint32 *)psx_addr(layout, 20u));
-}
-
-static uint32 front_draw_emphasis_run(uint32 text, uint32 *layout, uint32 clipping, sint32 extent)
-{
-    uint32 budget;
+    uint32 chars_left;
     uint32 x;
     uint32 y;
-    uint32 remaining;
+    uint32 spaces_left;
     uint32 color;
-    uint32 reference;
-    uint32 increment = 0;
-    uint32 accumulated = 0;
-    uint32 previous_accumulated = 0;
-    uint32 extra;
-    uint32 red;
-    uint32 green;
-    uint32 blue;
+    uint32 space_step = 0;
+    uint32 extra_spacing = 0;
+    uint32 prev_spacing = 0;
+    uint32 r;
+    uint32 g;
+    uint32 b;
     uint32 character;
     uint32 glyph;
     const ATLAS_ENTRY *atlas;
-    uint32 value;
-    uint32 packet;
-    uint32 mode_packet;
-    uint32 table;
+    uint32 bank;
+    uint32 packet_offset;
+    uint32 mode_offset;
     uint32 page = 0;
     uint16 cached_page = 0;
-    sint32 previous;
+    sint32 prev_page;
     sint32 glyph_height;
     sint32 depth;
     sint32 graph_type;
-    uint32 shift;
-    uint32 atlas_x;
     uint32 atlas_y;
-    uint16 clut;
     if (clipping == 1)
     {
-        budget = layout[5];
-        x = layout[0];
-        y = layout[1];
+        chars_left = layout->char_limit;
+        x = layout->x;
+        y = layout->y;
         if (extent < 0)
         {
-            y -= (uint32)extent;
+            y -= extent;
             extent = 0;
         }
-        reference = front_font.glyph[65];
-        value = front_font.bank;
-        glyph_height = texture_atlas[reference + value].height;
-        if (glyph_height < extent)
+        if (tex_atlas[front_font.glyph[65] + front_font.bank].height < extent)
             return 0;
-        remaining = layout[4];
-        color = layout[2];
+        spaces_left = layout->spaces;
+        color = layout->color;
     }
     else
     {
@@ -644,71 +298,67 @@ static uint32 front_draw_emphasis_run(uint32 text, uint32 *layout, uint32 clippi
         {
             if (extent <= 0)
                 return 0;
-            reference = front_font.glyph[65];
-            value = front_font.bank;
-            glyph_height = texture_atlas[reference + value].height;
+            glyph_height = tex_atlas[front_font.glyph[65] + front_font.bank].height;
             if (glyph_height < extent)
                 extent = glyph_height;
         }
-        budget = layout[5];
-        x = layout[0];
-        remaining = layout[4];
-        y = layout[1];
-        color = layout[2];
+        chars_left = layout->char_limit;
+        x = layout->x;
+        spaces_left = layout->spaces;
+        y = layout->y;
+        color = layout->color;
     }
-    if ((sint32)remaining > 0)
-        increment = front_text_quotient(layout[3] << 16, remaining);
+    if ((sint32)spaces_left > 0)
+        space_step = front_text_quotient(layout->extra_width << 16, spaces_left);
     if (front_font.emphasis)
     {
-        red = (uint8)(color << 1);
-        green = (uint8)((color >> 8) << 1);
-        blue = (uint8)((color >> 16) << 1);
+        r = (uint8)(color << 1);
+        g = (uint8)((color >> 8) << 1);
+        b = (uint8)((color >> 16) << 1);
     }
     else
     {
-        red = (uint8)color;
-        green = (uint8)(color >> 8);
-        blue = (uint8)(color >> 16);
+        r = (uint8)color;
+        g = (uint8)(color >> 8);
+        b = (uint8)(color >> 16);
     }
-    character = r_u8(text);
-    packet = r_u32(0x801132B8);
-    while (character && (sint32)budget > 0)
+    character = (uint8)*text;
+    packet_offset = front_render.active->list.used;
+    while (character && (sint32)chars_left > 0)
     {
         if (character == '[')
         {
-            red = (uint8)(color << 1);
-            green = (uint8)((color >> 8) << 1);
-            blue = (uint8)((color >> 16) << 1);
+            r = (uint8)(color << 1);
+            g = (uint8)((color >> 8) << 1);
+            b = (uint8)((color >> 16) << 1);
             front_font.emphasis = 1;
         }
         else if (character == ']')
         {
-            red = (uint8)color;
-            green = (uint8)(color >> 8);
-            blue = (uint8)(color >> 16);
+            r = (uint8)color;
+            g = (uint8)(color >> 8);
+            b = (uint8)(color >> 16);
             front_font.emphasis = 0;
         }
         else
         {
-            character = r_u8(text);
+            character = (uint8)*text;
             glyph = front_font.glyph[character];
             if ((sint32)glyph < 0)
             {
                 if (glyph == 0xFFFFFFFF)
                 {
-                    --remaining;
-                    if (!remaining)
+                    --spaces_left;
+                    if (!spaces_left)
                     {
-                        extra = layout[3];
-                        x += 4 + extra - (uint32)((sint32)accumulated >> 16);
-                        accumulated = extra << 16;
+                        x += 4 + layout->extra_width - ((sint32)extra_spacing >> 16);
+                        extra_spacing = layout->extra_width << 16;
                     }
                     else
                     {
-                        accumulated += increment;
-                        x += 4 + (uint32)((sint32)accumulated >> 16) -
-                             (uint32)((sint32)previous_accumulated >> 16);
-                        previous_accumulated = accumulated;
+                        extra_spacing += space_step;
+                        x += 4 + (uint32)((sint32)extra_spacing >> 16) - (uint32)((sint32)prev_spacing >> 16);
+                        prev_spacing = extra_spacing;
                     }
                 }
                 else
@@ -716,555 +366,216 @@ static uint32 front_draw_emphasis_run(uint32 text, uint32 *layout, uint32 clippi
             }
             else
             {
-                value = front_font.bank;
-                atlas = &texture_atlas[glyph + value];
+                bank = front_font.bank;
+                atlas = &tex_atlas[glyph + bank];
                 depth = atlas->depth;
                 page = 2;
-                shift = (2 - (uint32)depth) & 31;
                 graph_type = GetGraphType();
                 if (graph_type == 1 || GetGraphType() == 2)
                 {
-                    atlas_y = (uint16)atlas->y;
-                    atlas_x = (uint16)atlas->x;
-                    page = (((uint32)depth & 3) << 9) | ((atlas_y & 0x300) >> 3) |
-                           0x80 | ((atlas_x & 0x3FF) >> 6);
+                    page = ((uint32)depth & 3) << 9 | ((uint32)((uint16)atlas->y) & 0x300) >> 3 | 0x80 | ((uint32)((uint16)atlas->x) & 0x3FF) >> 6;
                 }
                 else
                 {
                     atlas_y = (uint16)atlas->y;
-                    atlas_x = (uint16)atlas->x;
-                    page = (((uint32)depth & 3) << 7) | ((atlas_y >> 4) & 0x10) |
-                           0x20 | ((atlas_x & 0x3FF) >> 6) | ((atlas_y & 0x200) << 2);
+                    page = ((uint32)depth & 3) << 7 | atlas_y >> 4 & 0x10 | 0x20 | ((uint32)((uint16)atlas->x) & 0x3FF) >> 6 | (atlas_y & 0x200) << 2;
                 }
                 if (!cached_page)
                     cached_page = (uint16)page;
-                previous = (sint16)cached_page;
-                if ((uint32)previous != page)
+                prev_page = (sint16)cached_page;
+                if ((uint32)prev_page != page)
                 {
-                    mode_packet = packet;
-                    SetDrawMode((DR_MODE *)psx_addr(mode_packet, 12), 0, 1, (uint16)previous, NULL);
-                    table = r_u32(0x801132BC);
-                    packet += 12;
+                    front_emit_font_mode(packet_offset, 1, (uint16)prev_page);
+                    packet_offset += 12;
                     cached_page = (uint16)page;
-                    AddPrim(psx_addr(table + 4, 4), psx_addr(mode_packet, 12));
                 }
-                w_u8(packet + 3, 4);
-                w_u8(packet + 7, 0x64);
-                w_u16(packet + 8, x);
-                w_u16(packet + 10, clipping == 1 ? y + (uint32)extent : y);
-                value = (uint16)atlas->x;
-                w_u8(packet + 12, (value & 63) << shift);
-                if (clipping == 1)
-                    w_u8(packet + 13, (uint8)atlas->y + (uint32)extent);
-                else
-                    w_u8(packet + 13, (uint16)atlas->y);
-                value = (uint16)atlas->advance;
-                if (clipping == 2)
-                {
-                    w_u16(packet + 18, (uint32)extent);
-                    w_u16(packet + 16, value);
-                }
-                else
-                {
-                    w_u16(packet + 16, value);
-                    value = (uint16)atlas->height;
-                    if (clipping == 1)
-                        value -= (uint32)extent;
-                    w_u16(packet + 18, value);
-                }
-                clut = GetClut(atlas->clut_x, atlas->clut_y);
-                w_u16(packet + 14, clut);
-                w_u8(packet + 4, red);
-                w_u8(packet + 5, green);
-                w_u8(packet + 6, blue);
-                table = r_u32(0x801132BC);
-                AddPrim(psx_addr(table + 4, 4), psx_addr(packet, 20));
-                value = (uint32)atlas->advance;
-                packet += 20;
-                x += value;
+                uint32 top = clipping == 1 ? (uint32)extent : 0;
+                front_emit_glyph(packet_offset, 1, atlas, x, y + top, 2 - (uint32)depth & 31, top, (clipping == 2 ? (uint32)extent : (uint16)atlas->height - top), r | g << 8 | b << 16, 0);
+                packet_offset += 20;
+                x += atlas->advance;
             }
-            --budget;
+            --chars_left;
         }
-        character = r_u8(++text);
+        character = (uint8) * ++text;
     }
-    mode_packet = packet;
-    layout[0] = x;
-    SetDrawMode((DR_MODE *)psx_addr(mode_packet, 12), 0, 1, (uint16)page, NULL);
-    table = r_u32(0x801132BC);
-    AddPrim(psx_addr(table + 4, 4), psx_addr(mode_packet, 12));
-    w_u32(0x801132B8, mode_packet + 12);
-    return budget;
+    mode_offset = packet_offset;
+    layout->x = x;
+    front_emit_font_mode(mode_offset, 1, (uint16)page);
+    front_render.active->list.used = mode_offset + 12;
+    return chars_left;
 }
 
-uint32 front_draw_emphasized_text_native(uint32 text, uint32 *layout)
+uint32 front_draw_emphasized_text(const char *text, FRONT_TEXT_LAYOUT *layout)
 {
     FUNCTION_MARKER(0x80099470, "FRONT.OVL");
     return front_draw_emphasis_run(text, layout, 0, 0);
 }
 
-uint32 front_draw_emphasized_text_clip_top_native(uint32 text, uint32 *layout, sint32 trim)
+uint32 front_draw_emphasized_text_clip_top(const char *text, FRONT_TEXT_LAYOUT *layout, sint32 trim)
 {
     FUNCTION_MARKER(0x80099928, "FRONT.OVL");
     return front_draw_emphasis_run(text, layout, 1, trim);
 }
 
-uint32 front_draw_emphasized_text_clip_bottom_native(uint32 text, uint32 *layout, sint32 height)
+uint32 front_draw_emphasized_text_clip_bottom(const char *text, FRONT_TEXT_LAYOUT *layout, sint32 height)
 {
     FUNCTION_MARKER(0x80099E38, "FRONT.OVL");
     return front_draw_emphasis_run(text, layout, 2, height);
 }
 
-uint32 front_draw_emphasized_text(uint32 text, uint32 layout)
-{
-    return front_draw_emphasized_text_native(text, (uint32 *)psx_addr(layout, 24u));
-}
-
-uint32 front_draw_emphasized_text_clip_top(uint32 text, uint32 layout, sint32 trim)
-{
-    return front_draw_emphasized_text_clip_top_native(text, (uint32 *)psx_addr(layout, 24u), trim);
-}
-
-uint32 front_draw_emphasized_text_clip_bottom(uint32 text, uint32 layout, sint32 height)
-{
-    return front_draw_emphasized_text_clip_bottom_native(text,
-        height > 0 ? (uint32 *)psx_addr(layout, 24u) : NULL, height);
-}
-
-void front_texture_cache_idle(void)
-{
-    FUNCTION_MARKER(0x8009B3A0, "FRONT.OVL");
-    /* Original function only returns */
-}
-
-enum
-{
-    FRONT_CACHE_SIZE = 256,
-    FRONT_CACHE_ROWS = 52,
-    FRONT_CACHE_SPRITES = 512
-};
-
-typedef struct FRONT_TEXT_CACHE
-{
-    uint32 x, y;
-    uint32 width, height;
-    sint32 rows;
-    uint32 row_height;
-    uint32 row_end[FRONT_CACHE_ROWS];
-    uint32 capacity, used;
-    SPRT sprites[FRONT_CACHE_SPRITES];
-    uint32 ordering_table;
-} FRONT_TEXT_CACHE;
-
-static FRONT_TEXT_CACHE text_cache;
-
 void front_font_reset(void)
 {
     memset(&front_font, 0, sizeof(front_font));
-    memset(&text_cache, 0, sizeof(text_cache));
-    if (!gpu_register_packet_range(text_cache.sprites, sizeof(text_cache.sprites)) ||
-        !gpu_register_packet_range(&text_cache.ordering_table, sizeof(text_cache.ordering_table)))
-        abort();
 }
 
-void front_initialize_text_texture_cache(uint32 x, uint32 y, sint32 row_height)
+void front_draw_scaled_text(const char *text, const PSX_RECT *rect, uint32 color, uint32 blend)
 {
-    sint32 rows;
-    sint32 index;
-    FUNCTION_MARKER(0x8009B3A8, "FRONT.OVL");
-    rows = (sint32)front_text_quotient(FRONT_CACHE_SIZE, (uint32)row_height);
-    text_cache.x = x;
-    text_cache.y = y;
-    text_cache.width = FRONT_CACHE_SIZE;
-    text_cache.height = FRONT_CACHE_SIZE;
-    text_cache.row_height = (uint32)row_height;
-    text_cache.capacity = FRONT_CACHE_SPRITES;
-    text_cache.used = 0;
-    // a shorter row must not let the clear loop overrun the row table
-    text_cache.rows = rows > FRONT_CACHE_ROWS ? 0 : rows;
-    for (index = 0; index < text_cache.rows; ++index)
-    {
-        text_cache.row_end[index] = 0;
-    }
-    ClearOTagR(&text_cache.ordering_table, 1);
-}
-
-void front_render_text_texture_cache(void)
-{
-    DRAWENV saved;
-    DRAWENV target;
-    uint32 x;
-    uint32 y;
-    uint32 width;
-    uint32 height;
-    uint32 reference;
-    uint32 bank;
-    const ATLAS_ENTRY *atlas;
-    sint32 depth;
-    FUNCTION_MARKER(0x8009B478, "FRONT.OVL");
-    GetDrawEnv(&saved);
-    x = text_cache.x;
-    y = text_cache.y;
-    width = text_cache.width;
-    height = text_cache.height;
-    SetDefDrawEnv(&target, (sint32)x, (sint32)y, (sint32)width, (sint32)height);
-    reference = front_font.glyph[65];
-    bank = front_font.bank;
-    target.isbg = 1;
-    target.dfe = 1;
-    target.dtd = 0;
-    atlas = &texture_atlas[reference + bank];
-    depth = atlas->depth;
-    target.tpage = GetTPage(depth, 1, atlas->x, atlas->y);
-    target.r0 = 0;
-    target.g0 = 0;
-    target.b0 = 0;
-    PutDrawEnv(&target);
-    DrawOTag(&text_cache.ordering_table);
-    DrawSync(0);
-    PutDrawEnv(&saved);
-}
-
-void front_cache_text_texture(uint32 record)
-{
-    uint32 text;
-    uint32 length;
-    uint32 width;
-    uint32 selected;
-    uint32 *row;
-    uint32 packet;
-    uint32 character;
-    uint32 glyph;
-    const ATLAS_ENTRY *atlas;
-    uint32 shift;
-    uint32 value;
-    FUNCTION_MARKER(0x8009B56C, "FRONT.OVL");
-    text = r_u32(record);
-    length = 0;
-    while (r_u8(text + length))
-    {
-        if (length >= text_cache.capacity - text_cache.used)
-            goto unavailable;
-        ++length;
-    }
-
-    width = front_text_width(r_u32(record));
-    for (selected = 0; (sint32)selected < text_cache.rows; ++selected)
-    {
-        if ((sint32)(text_cache.row_end[selected] + width) < (sint32)text_cache.width)
-            break;
-    }
-    if ((sint32)selected >= text_cache.rows)
-        goto unavailable;
-
-    row = &text_cache.row_end[selected];
-    w_u32(record + 12, *row + text_cache.x);
-    text = r_u32(record);
-    w_u32(record + 20, width);
-    w_u32(record + 16, text_cache.row_height * selected + text_cache.y);
-    w_u32(record + 24, text_cache.row_height);
-    packet = text_cache.used;
-    length = 0;
-    while (r_u8(text + length))
-    {
-        if (length >= text_cache.capacity - text_cache.used)
-            goto unavailable;
-        ++length;
-    }
-    text_cache.used += length;
-    while (length)
-    {
-        character = r_u8(text++);
-        --length;
-        glyph = front_font.glyph[character];
-        if ((sint32)glyph < 0)
-            *row += 4;
-        else
-        {
-            SPRT *sprite = &text_cache.sprites[packet];
-            atlas = &texture_atlas[glyph + front_font.bank];
-            shift = (2u - (uint32)atlas->depth) & 31;
-            setSprt(sprite);
-            sprite->p[0].xy.x = *row;
-            sprite->p[0].xy.y = text_cache.row_height * selected;
-            sprite->p[0].uv.u = ((uint16)atlas->x & 63u) << shift;
-            sprite->p[0].uv.v = (uint16)atlas->y;
-            sprite->w = (uint32)atlas->width << shift;
-            sprite->h = atlas->height;
-            sprite->p[0].attr = GetClut(atlas->clut_x, atlas->clut_y);
-            sprite->rgbc.r = 128;
-            sprite->rgbc.g = 128;
-            sprite->rgbc.b = 128;
-            setSemiTrans(sprite, 1);
-            AddPrim(&text_cache.ordering_table, sprite);
-            value = (uint32)atlas->advance;
-            ++packet;
-            *row += value;
-        }
-    }
-    *row = (*row + 1) & 0xFFFE;
-    return;
-
-unavailable:
-    w_u32(record + 12, 0xFFFFFFFFu);
-    w_u32(record + 16, 0xFFFFFFFFu);
-}
-
-void front_draw_surface_sprite(uint32 sprite)
-{
-    uint32 packet, color, ordering_table;
-    SPRT *output;
-    FUNCTION_MARKER(0x8009B884, "FRONT.OVL");
-    if (r_s32(sprite + 12) <= 0)
-        return;
-    packet = r_u32(0x801132B8);
-    output = (SPRT *)psx_addr(packet, sizeof(SPRT));
-    setSprt(output);
-    output->p[0].xy.x = r_u32(sprite + 4);
-    output->p[0].xy.y = r_u32(sprite + 8);
-    output->p[0].uv.u = r_u32(sprite + 12) - text_cache.x;
-    output->p[0].uv.v = r_u32(sprite + 16) - text_cache.y;
-    output->w = r_u32(sprite + 20);
-    output->h = r_u32(sprite + 24);
-    color = r_u32(sprite + 28);
-    output->rgbc.r = color;
-    output->rgbc.g = color >> 8;
-    output->rgbc.b = color >> 16;
-    ordering_table = r_u32(0x801132BC);
-    AddPrim(psx_addr(ordering_table, 4), output);
-    w_u32(0x801132B8, packet + 20);
-}
-
-void front_set_surface_texture_page(void)
-{
-    uint32 packet, ordering_table;
-    uint16 page;
-    DR_MODE *mode;
-    FUNCTION_MARKER(0x8009B96C, "FRONT.OVL");
-    packet = r_u32(0x801132B8);
-    page = GetTPage(2, 1, (sint32)text_cache.x, (sint32)text_cache.y);
-    mode = (DR_MODE *)psx_addr(packet, sizeof(DR_MODE));
-    SetDrawMode(mode, 0, 0, page, NULL);
-    ordering_table = r_u32(0x801132BC);
-    AddPrim(psx_addr(ordering_table, 4), mode);
-    w_u32(0x801132B8, packet + 12);
-}
-
-void front_draw_scaled_text_native(const char *text, const PSX_RECT *rectangle, uint32 color, uint32 blend)
-{
-    sint32 measured;
+    sint32 text_width;
     sint32 depth;
     sint32 page_x;
     sint32 page_y;
-    sint32 product;
-    sint32 scaled;
-    uint32 advance = 0u;
+    sint32 width_product, advance_product, space_product;
+    sint32 scaled_width, scaled_advance;
+    uint32 pen_offset = 0;
     uint32 character;
     uint32 glyph;
     const ATLAS_ENTRY *atlas;
-    uint32 packet;
-    uint32 shift;
-    uint32 span;
-    uint32 u;
-    uint32 v;
-    uint32 first;
-    uint32 second;
-    uint32 right;
-    uint32 bottom;
-    uint32 height;
-    uint32 opcode;
+    uint32 packet_offset;
+    uint32 texel_shift;
+    uint32 texel_span;
+    POLY_FT4 *poly;
     uint16 page;
-    uint16 clut;
     FUNCTION_MARKER(0x800A9BB0, "FRONT.OVL");
-    measured = (sint16)front_text_width_native(text);
+    text_width = (sint16)front_text_width(text);
     character = (uint8)*text;
-    while (character != 0u) {
-        glyph = front_font.glyph[character];
-        if ((sint32)glyph < 0) {
-            product = (sint32)rectangle->w * 4;
-            if (measured == 0)
-                abort();
-            advance += (uint32)(product / measured);
-        } else {
-            atlas = &texture_atlas[glyph + front_font.bank];
-            depth = atlas->depth;
-            page_x = (atlas->x / 64) * 64;
-            shift = (2u - (uint32)depth) & 31u;
-            page_y = (atlas->y / 256) * 256;
-            page = GetTPage(depth, (sint16)blend, page_x, page_y);
-            packet = r_u32(0x801132B8u);
-            SetPolyFT4((POLY_FT4 *)psx_addr(packet, 40u));
-            w_u16(packet + 22u, page);
-            w_u16(packet + 8u, (uint16)rectangle->x + advance);
-            w_u16(packet + 10u, (uint16)rectangle->y);
-            w_u8(packet + 12u, ((uint32)atlas->x - (uint32)page_x) << shift);
-            w_u8(packet + 13u, (uint8)atlas->y - (uint32)page_y);
-            span = ((uint32)atlas->width << shift) - 1u;
-            product = (sint32)rectangle->w * (sint32)(sint16)span;
-            if (measured == 0)
-                abort();
-            scaled = product / measured;
-            u = r_u8(packet + 12u);
-            height = (uint16)atlas->height;
-            first = r_u16(packet + 10u);
-            second = r_u16(packet + 8u);
-            w_u16(packet + 18u, first);
-            w_u16(packet + 24u, second);
-            second = r_u16(packet + 8u);
-            first = r_u16(packet + 10u);
-            w_u16(packet + 16u, second + (uint32)scaled);
-            bottom = (uint16)rectangle->h;
-            second = r_u8(packet + 12u);
-            v = r_u8(packet + 13u);
-            height -= 1u;
-            w_u8(packet + 28u, u);
-            w_u8(packet + 21u, v);
-            right = r_u16(packet + 16u);
-            w_u16(packet + 26u, first + bottom);
-            bottom = r_u16(packet + 26u);
-            w_u8(packet + 20u, second + span);
-            first = r_u8(packet + 13u);
-            second = r_u8(packet + 20u);
-            w_u8(packet + 29u, first + height);
-            w_u16(packet + 32u, right);
-            w_u16(packet + 34u, bottom);
-            w_u8(packet + 36u, second);
-            w_u8(packet + 37u, r_u8(packet + 29u));
-            clut = GetClut(atlas->clut_x, atlas->clut_y);
-            w_u16(packet + 14u, clut);
-            opcode = r_u8(packet + 7u);
-            w_u8(packet + 4u, color);
-            w_u8(packet + 5u, color >> 8);
-            w_u8(packet + 7u, opcode | 2u);
-            w_u8(packet + 6u, color >> 16);
-            AddPrim(psx_addr(r_u32(0x801132BCu) + 4u, 4u), psx_addr(packet, 40u));
-            product = (sint32)rectangle->w * atlas->advance;
-            if (measured == 0)
-                abort();
-            scaled = product / measured;
-            w_u32(0x801132B8u, packet + 40u);
-            advance += (uint32)scaled;
-        }
-        character = (uint8)*++text;
-    }
-}
-
-void front_draw_scaled_text(uint32 text, uint32 rectangle, uint32 color, uint32 blend)
-{
-    uint32 length = 0u;
-    while (r_u8(text + length) != 0u)
+    while (character != 0)
     {
-        ++length;
+        glyph = front_font.glyph[character];
+        if ((sint32)glyph < 0)
+        {
+            space_product = rect->w * 4;
+            if (text_width == 0)
+                abort();
+            pen_offset += (uint32)(space_product / text_width);
+        }
+        else
+        {
+            atlas = &tex_atlas[glyph + front_font.bank];
+            depth = atlas->depth;
+            page_x = atlas->x / 64 * 64;
+            texel_shift = 2u - depth & 31;
+            page_y = atlas->y / 256 * 256;
+            page = GetTPage(depth, (sint16)blend, page_x, page_y);
+            packet_offset = front_render.active->list.used;
+            poly = render_packet_at(&front_render.active->list, packet_offset, sizeof(*poly));
+            setPolyFT4(poly);
+            poly->p[1].attr = page;
+            poly->p[0].xy.x = (sint16)((uint16)rect->x + pen_offset);
+            poly->p[0].xy.y = rect->y;
+            poly->p[0].uv.u = (uint8)(((uint32)atlas->x - page_x) << texel_shift);
+            poly->p[0].uv.v = (uint8)((uint8)atlas->y - (uint32)page_y);
+            texel_span = ((uint32)atlas->width << texel_shift) - 1u;
+            width_product = rect->w * ((sint16)texel_span);
+            if (text_width == 0)
+                abort();
+            scaled_width = width_product / text_width;
+            poly->p[1].xy.x = (sint16)((uint16)poly->p[0].xy.x + (uint32)scaled_width);
+            poly->p[1].xy.y = rect->y;
+            poly->p[2].xy.x = poly->p[0].xy.x;
+            poly->p[2].xy.y = (sint16)((uint16)rect->y + (uint16)rect->h);
+            poly->p[3].xy.x = poly->p[1].xy.x;
+            poly->p[3].xy.y = poly->p[2].xy.y;
+            poly->p[1].uv.u = (uint8)(poly->p[0].uv.u + texel_span);
+            poly->p[1].uv.v = poly->p[0].uv.v;
+            poly->p[2].uv.u = poly->p[0].uv.u;
+            poly->p[2].uv.v = (uint8)(poly->p[0].uv.v + atlas->height - 1);
+            poly->p[3].uv.u = poly->p[1].uv.u;
+            poly->p[3].uv.v = poly->p[2].uv.v;
+            poly->p[0].attr = GetClut(atlas->clut_x, atlas->clut_y);
+            poly->rgbc.r = (uint8)color;
+            poly->rgbc.g = (uint8)(color >> 8);
+            poly->rgbc.b = (uint8)(color >> 16);
+            poly->rgbc.code |= 2;
+            AddPrim(front_render.active->ot + 1, poly);
+            advance_product = rect->w * atlas->advance;
+            if (text_width == 0)
+                abort();
+            scaled_advance = advance_product / text_width;
+            front_render.active->list.used = packet_offset + 40;
+            pen_offset += scaled_advance;
+        }
+        character = (uint8) * ++text;
     }
-    front_draw_scaled_text_native((const char *)psx_addr(text, (size_t)length + 1u), (const PSX_RECT *)psx_addr(rectangle, 8u), color, blend);
 }
 
-void front_draw_wide_text_native(const char *text, uint32 x, uint32 y, uint32 color)
+static void front_draw_wide_text(const char *text, uint32 x, uint32 y, uint32 color)
 {
-    uint32 character, bank, page, cached_page, shift, packet, table, value, opcode;
+    uint32 character, bank, page, cached_page, packet_offset, glyph_advance;
     const ATLAS_ENTRY *atlas;
-    uint32 atlas_x, atlas_y, next_packet;
-    uint32 red, green, blue;
-    sint32 glyph, depth, graph_type, bias, previous_page, character_height;
-    uint16 clut;
+    uint32 atlas_y, next_packet;
+    sint32 glyph, depth, graph_type, vertical_bias, prev_page;
     FUNCTION_MARKER(0x80096C3C, "FRONT.OVL");
-    page = 0; cached_page = 0;
-    character = (uint8)text[0] | ((uint32)(uint8)text[1] << 8);
-    if ((character & 0x80) == 0) {
-        front_draw_colored_text_native(text, x, y, color);
+    page = 0;
+    cached_page = 0;
+    if ((((uint8)text[0] | (uint32)(uint8)text[1] << 8) & 0x80) == 0)
+    {
+        front_draw_colored_text(text, x, y, color);
         return;
     }
-    bank = front_font.glyph[65];
-    value = front_font.bank;
-    green = (color >> 8) & 0xFF; blue = (color >> 16) & 0xFF; red = color & 0xFF;
-    character_height = texture_atlas[bank + value].height;
-    bias = (16 - character_height) / 2;
-    do {
-        character = (uint32)(sint32)(sint16)((uint8)text[0] | ((uint32)(uint8)text[1] << 8));
-        glyph = front_wide_character_glyph(character);
-        if (glyph == -1) {
+    vertical_bias = (16 - tex_atlas[front_font.glyph[65] + front_font.bank].height) / 2;
+    do
+    {
+        glyph = front_wide_character_glyph(((uint32)(sint32)(sint16)((uint8)text[0] | (uint32)(uint8)text[1] << 8)));
+        if (glyph == -1)
+        {
             x += 4;
-        } else if (glyph >= 0) {
+        }
+        else if (glyph >= 0)
+        {
             bank = front_font.bank;
-            atlas = &texture_atlas[bank + (uint32)glyph];
+            atlas = &tex_atlas[bank + glyph];
             depth = atlas->depth;
             graph_type = GetGraphType();
-            shift = (2u - (uint32)depth) & 31;
-            if (graph_type == 1 || GetGraphType() == 2) {
-                atlas_y = (uint16)atlas->y; atlas_x = (uint16)atlas->x;
-                page = (((uint32)depth & 3) << 9) | ((atlas_y & 0x300) >> 3) |
-                       0x80 | ((atlas_x & 0x3FF) >> 6);
-            } else {
-                atlas_y = (uint16)atlas->y; atlas_x = (uint16)atlas->x;
-                page = (((uint32)depth & 3) << 7) | ((atlas_y >> 4) & 0x10) |
-                       0x20 | ((atlas_x & 0x3FF) >> 6) | ((atlas_y & 0x200) << 2);
+            if (graph_type == 1 || GetGraphType() == 2)
+            {
+                page = ((uint32)depth & 3) << 9 | ((uint32)((uint16)atlas->y) & 0x300) >> 3 | 0x80 | ((uint32)((uint16)atlas->x) & 0x3FF) >> 6;
             }
-            if ((uint16)cached_page == 0) cached_page = (uint16)page;
-            previous_page = (sint16)cached_page;
-            if ((uint32)previous_page != page) {
-                packet = r_u32(0x801132B8);
+            else
+            {
+                atlas_y = (uint16)atlas->y;
+                page = ((uint32)depth & 3) << 7 | atlas_y >> 4 & 0x10 | 0x20 | ((uint32)((uint16)atlas->x) & 0x3FF) >> 6 | (atlas_y & 0x200) << 2;
+            }
+            if ((uint16)cached_page == 0)
                 cached_page = (uint16)page;
-                SetDrawMode((DR_MODE *)psx_addr(packet, 12), 0, 1, (uint16)previous_page, NULL);
-                table = r_u32(0x801132BC);
-                next_packet = packet + 12;
-                AddPrim(psx_addr(table, 4), psx_addr(packet, 12));
-                w_u32(0x801132B8, next_packet);
+            prev_page = (sint16)cached_page;
+            if ((uint32)prev_page != page)
+            {
+                packet_offset = front_render.active->list.used;
+                cached_page = (uint16)page;
+                front_emit_font_mode(packet_offset, 0, (uint16)prev_page);
+                next_packet = packet_offset + 12;
+                front_render.active->list.used = next_packet;
             }
-            packet = r_u32(0x801132B8);
-            w_u8(packet + 3, 4); w_u8(packet + 7, 0x64);
-            w_u16(packet + 8, x); w_u16(packet + 10, y);
-            if (bias > 0) w_u16(packet + 10, y + (uint32)bias);
-            value = (uint16)atlas->x;
-            w_u8(packet + 12, (value & 63) << shift);
-            w_u8(packet + 13, (uint16)atlas->y);
-            w_u16(packet + 16, (uint16)atlas->advance);
-            w_u16(packet + 18, (uint16)atlas->height);
-            clut = GetClut(atlas->clut_x, atlas->clut_y);
-            w_u16(packet + 14, clut);
-            opcode = r_u8(packet + 7);
-            w_u8(packet + 4, red); w_u8(packet + 5, green);
-            w_u8(packet + 7, opcode | 2); w_u8(packet + 6, blue);
-            table = r_u32(0x801132BC);
-            AddPrim(psx_addr(table, 4), psx_addr(packet, 20));
-            value = (uint32)atlas->advance;
-            w_u32(0x801132B8, packet + 20);
-            x += value;
+            packet_offset = front_render.active->list.used;
+            front_emit_glyph(packet_offset, 0, atlas, x, vertical_bias > 0 ? y + vertical_bias : y, 2u - depth & 31, 0, (uint16)atlas->height, color, 1);
+            glyph_advance = atlas->advance;
+            front_render.active->list.used = packet_offset + 20;
+            x += glyph_advance;
         }
         text += 2;
-        character = (uint8)text[0] | ((uint32)(uint8)text[1] << 8);
+        character = (uint8)text[0] | (uint32)(uint8)text[1] << 8;
     } while (character != 0);
-    packet = r_u32(0x801132B8);
-    SetDrawMode((DR_MODE *)psx_addr(packet, 12), 0, 1, (uint16)page, NULL);
-    table = r_u32(0x801132BC);
-    next_packet = packet + 12;
-    AddPrim(psx_addr(table, 4), psx_addr(packet, 12));
-    w_u32(0x801132B8, next_packet);
+    packet_offset = front_render.active->list.used;
+    front_emit_font_mode(packet_offset, 0, (uint16)page);
+    next_packet = packet_offset + 12;
+    front_render.active->list.used = next_packet;
 }
 
-void front_draw_wide_text(uint32 text, uint32 x, uint32 y, uint32 color)
-{
-    uint32 length = 0;
-    if ((r_u16(text) & 0x80) != 0) {
-        while (r_u16(text + length) != 0)
-        {
-            length += 2;
-        }
-        length += 2;
-    } else {
-        while (r_u8(text + length) != 0)
-        {
-            ++length;
-        }
-        ++length;
-        if (length < 2) length = 2;
-    }
-    front_draw_wide_text_native((const char *)psx_addr(text, length), x, y, color);
-}
-
-sint32 front_character_glyph(uint32 character)
+static sint32 front_character_glyph(uint32 character)
 {
     static const uint8 punctuation[26] = {44, 46, 63, 47, 34, 64, 36, 40, 41, 43, 45, 61, 42, 37, 91, 93, 59, 58, 60, 62, 39, 125, 123, 35, 126, 0};
-    const uint8 *table;
-    uint32 index, value;
+    const uint8 *entry;
+    uint32 punctuation_idx, candidate;
     FUNCTION_MARKER(0x8009683C, "FRONT.OVL");
     character &= 0xFF;
     if (character >= 0xC0 && character <= 0xD6)
@@ -1287,48 +598,38 @@ sint32 front_character_glyph(uint32 character)
         return character + 4;
     if (character == ' ')
         return -1;
-    table = punctuation;
-    value = *table;
-    if (!value)
+    entry = punctuation;
+    candidate = *entry;
+    if (!candidate)
         return -2;
-    index = 0;
-    while (character != value)
+    punctuation_idx = 0;
+    while (character != candidate)
     {
-        ++table;
-        value = *table;
-        ++index;
-        if (!value)
+        ++entry;
+        candidate = *entry;
+        ++punctuation_idx;
+        if (!candidate)
             break;
     }
-    if (*table)
-        return index + 0x3E;
+    if (*entry)
+        return punctuation_idx + 0x3E;
     return -2;
 }
 
-uint32 front_initialize_character_map(void)
+uint32 front_init_character_map(void)
 {
     uint32 character;
     FUNCTION_MARKER(0x80096AB4, "FRONT.OVL");
     for (character = 0; character < 256; ++character)
     {
-        front_font.glyph[character] = (uint32)front_character_glyph(character);
+        front_font.glyph[character] = front_character_glyph(character);
     }
     return 0;
 }
 
-uint32 front_text_width(uint32 text)
+uint32 front_text_width(const char *text)
 {
-    uint32 length = 0u;
-    while (r_u8(text + length) != 0u)
-    {
-        ++length;
-    }
-    return front_text_width_native((const char *)psx_addr(text, (size_t)length + 1u));
-}
-
-uint32 front_text_width_native(const char *text)
-{
-    uint32 character, width = 0, glyph, bank;
+    uint32 character, width = 0, glyph;
     FUNCTION_MARKER(0x80096B04, "FRONT.OVL");
     character = (uint8)*text;
     while (character)
@@ -1338,47 +639,24 @@ uint32 front_text_width_native(const char *text)
             width += 4;
         else
         {
-            bank = front_font.bank;
-            width += (uint32)texture_atlas[bank + glyph].advance;
+            width += tex_atlas[front_font.bank + glyph].advance;
         }
-        character = (uint8)*++text;
+        character = (uint8) * ++text;
     }
     return width;
 }
 
-void front_draw_colored_text(uint32 text, uint32 x, uint32 y, uint32 color)
+void front_draw_colored_text(const char *text, uint32 x, uint32 y, uint32 color)
 {
-    uint32 length = 0;
-    if (r_u8(text) & 128)
-    {
-        while (r_u16(text + length))
-        {
-            length += 2;
-        }
-        front_draw_colored_text_native((const char *)psx_addr(text, (size_t)length + 2), x, y, color);
-    }
-    else
-    {
-        while (r_u8(text + length))
-        {
-            ++length;
-        }
-        front_draw_colored_text_native((const char *)psx_addr(text, (size_t)length + 1), x, y, color);
-    }
-}
-
-void front_draw_colored_text_native(const char *text, uint32 x, uint32 y, uint32 color)
-{
-    uint32 character, glyph, bank, page = 0, last_page = 0;
+    uint32 character, glyph, bank, page = 0, cached_page = 0;
     const ATLAS_ENTRY *atlas;
-    uint32 packet, ordering_table, shift, atlas_x, atlas_y, value, opcode;
-    sint32 depth, graph_type, previous_page, clut_x, clut_y;
-    uint16 clut;
+    uint32 packet_offset, atlas_y, glyph_advance;
+    sint32 depth, graph_type, prev_page;
     FUNCTION_MARKER(0x800976E0, "FRONT.OVL");
     character = (uint8)*text;
     if (character & 0x80)
     {
-        front_draw_wide_text_native(text, x, y, color);
+        front_draw_wide_text(text, x, y, color);
         return;
     }
     if (character)
@@ -1392,82 +670,53 @@ void front_draw_colored_text_native(const char *text, uint32 x, uint32 y, uint32
             else
             {
                 bank = front_font.bank;
-                atlas = &texture_atlas[bank + glyph];
+                atlas = &tex_atlas[bank + glyph];
                 depth = atlas->depth;
                 graph_type = GetGraphType();
-                shift = (2u - (uint32)depth) & 31;
                 if (graph_type == 1 || GetGraphType() == 2)
                 {
-                    atlas_y = (uint16)atlas->y;
-                    atlas_x = (uint16)atlas->x;
-                    page = (((uint32)depth & 3) << 9) | ((atlas_y & 0x300) >> 3) |
-                           0x80 | ((atlas_x & 0x3FF) >> 6);
+                    page = ((uint32)depth & 3) << 9 | ((uint32)((uint16)atlas->y) & 0x300) >> 3 | 0x80 | ((uint32)((uint16)atlas->x) & 0x3FF) >> 6;
                 }
                 else
                 {
                     atlas_y = (uint16)atlas->y;
-                    atlas_x = (uint16)atlas->x;
-                    page = (((uint32)depth & 3) << 7) | ((atlas_y >> 4) & 0x10) |
-                           0x20 | ((atlas_x & 0x3FF) >> 6) | ((atlas_y & 0x200) << 2);
+                    page = ((uint32)depth & 3) << 7 | atlas_y >> 4 & 0x10 | 0x20 | ((uint32)((uint16)atlas->x) & 0x3FF) >> 6 | (atlas_y & 0x200) << 2;
                 }
-                previous_page = (sint16)last_page;
-                if (!(uint16)last_page)
+                prev_page = (sint16)cached_page;
+                if (!(uint16)cached_page)
                 {
-                    last_page = page;
-                    previous_page = (sint16)last_page;
+                    cached_page = page;
+                    prev_page = (sint16)cached_page;
                 }
-                if ((uint32)previous_page != page)
+                if ((uint32)prev_page != page)
                 {
-                    packet = r_u32(0x801132B8);
-                    last_page = page;
-                    SetDrawMode((DR_MODE *)psx_addr(packet, 12), 0, 1, (uint16)previous_page, NULL);
-                    ordering_table = r_u32(0x801132BC);
-                    AddPrim(psx_addr(ordering_table, 4), psx_addr(packet, 12));
-                    w_u32(0x801132B8, packet + 12);
+                    packet_offset = front_render.active->list.used;
+                    cached_page = page;
+                    front_emit_font_mode(packet_offset, 0, (uint16)prev_page);
+                    front_render.active->list.used = packet_offset + 12;
                 }
-                packet = r_u32(0x801132B8);
-                w_u8(packet + 3, 4);
-                w_u8(packet + 7, 0x64);
-                w_u16(packet + 8, x);
-                w_u16(packet + 10, y);
-                value = (uint16)atlas->x;
-                w_u8(packet + 12, (value & 0x3F) << shift);
-                w_u8(packet + 13, (uint16)atlas->y);
-                w_u16(packet + 16, (uint16)atlas->advance);
-                w_u16(packet + 18, (uint16)atlas->height);
-                clut_x = atlas->clut_x;
-                clut_y = atlas->clut_y;
-                clut = GetClut(clut_x, clut_y);
-                w_u16(packet + 14, clut);
-                opcode = r_u8(packet + 7);
-                w_u8(packet + 4, color);
-                w_u8(packet + 5, color >> 8);
-                w_u8(packet + 7, opcode | 2);
-                w_u8(packet + 6, color >> 16);
-                ordering_table = r_u32(0x801132BC);
-                AddPrim(psx_addr(ordering_table, 4), psx_addr(packet, 20));
-                value = (uint32)atlas->advance;
-                w_u32(0x801132B8, packet + 20);
-                x += value;
+                packet_offset = front_render.active->list.used;
+                front_emit_glyph(packet_offset, 0, atlas, x, y, 2u - depth & 31, 0, (uint16)atlas->height, color, 1);
+                glyph_advance = atlas->advance;
+                front_render.active->list.used = packet_offset + 20;
+                x += glyph_advance;
             }
-            character = (uint8)*++text;
+            character = (uint8) * ++text;
         } while (character);
     }
-    packet = r_u32(0x801132B8);
-    SetDrawMode((DR_MODE *)psx_addr(packet, 12), 0, 1, (uint16)page, NULL);
-    ordering_table = r_u32(0x801132BC);
-    AddPrim(psx_addr(ordering_table, 4), psx_addr(packet, 12));
-    w_u32(0x801132B8, packet + 12);
+    packet_offset = front_render.active->list.used;
+    front_emit_font_mode(packet_offset, 0, (uint16)page);
+    front_render.active->list.used = packet_offset + 12;
 }
 
-sint32 front_wide_character_glyph(uint32 character)
+static sint32 front_wide_character_glyph(uint32 character)
 {
     uint32 lead = character & 0xFF;
-    uint32 trail = (character >> 8) & 0xFF;
+    uint32 trail = character >> 8 & 0xFF;
     static const uint16 punctuation[26] = {0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0x4681, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0x0000};
-    const uint16 *table;
-    uint32 index, value;
-    sint32 present;
+    const uint16 *entry;
+    uint32 punctuation_idx, candidate;
+    sint32 entry_code;
     FUNCTION_MARKER(0x80096990, "FRONT.OVL");
     if (lead == 0x82)
     {
@@ -1485,165 +734,134 @@ sint32 front_wide_character_glyph(uint32 character)
     }
     else
         return -2;
-    table = punctuation;
-    present = (sint16)*table;
-    value = *table;
-    if (!present)
+    entry = punctuation;
+    entry_code = (sint16)*entry;
+    candidate = *entry;
+    if (!entry_code)
         return -2;
-    index = 0;
-    while ((sint16)character != (sint16)value)
+    punctuation_idx = 0;
+    while ((sint16)character != (sint16)candidate)
     {
-        ++table;
-        present = (sint16)*table;
-        value = *table;
-        ++index;
-        if (!present)
+        ++entry;
+        entry_code = (sint16)*entry;
+        candidate = *entry;
+        ++punctuation_idx;
+        if (!entry_code)
             break;
     }
-    present = (sint16)*table;
-    index += 62;
-    return present ? (sint16)index : -2;
+    entry_code = (sint16)*entry;
+    punctuation_idx += 62;
+    return entry_code ? (sint16)punctuation_idx : -2;
 }
 
-void front_initialize_glyph_widths(void)
+void front_init_glyph_widths(void)
 {
-    uint32 index, width;
-    sint32 depth;
+    uint32 atlas_idx;
     FUNCTION_MARKER(0x800967D4, "FRONT.OVL");
-    for (index = 0; index < 484; ++index)
+    for (atlas_idx = 0; atlas_idx < 484; ++atlas_idx)
     {
-        ATLAS_ENTRY *glyph = &texture_atlas[index];
+        ATLAS_ENTRY *glyph = &tex_atlas[atlas_idx];
         if (!glyph->advance)
         {
-            depth = glyph->depth;
-            width = (uint32)glyph->width;
-            glyph->advance = (sint16)(width << ((2 - (uint32)depth) & 31));
+            glyph->advance = (sint16)(((uint32)glyph->width) << (2 - (uint32)(sint32)glyph->depth & 31));
         }
     }
 }
 
 void front_draw_text_panel(FRONT_TEXT_PANEL *panel)
 {
-    uint32 bank, index, line_height, scroll, count, numerator, denominator, clip;
-    uint32 color, y, origin, x, right, width, remainder, bottom, limit;
-    char **lines;
+    uint32 line_idx, line_height, scroll, line_count, ring_height, top_trim;
+    uint32 next_scroll, clip_offset, line_offset, start_line, bottom_height;
+    uint32 color, y, x, right, width, bottom_line_idx, line_bottom, panel_bottom;
     const char *text;
     FUNCTION_MARKER(0x80098C10, "FRONT.OVL");
     if (!panel)
         return;
     if (!panel->line_count)
         return;
-    bank = panel->font;
-    front_font.bank = bank;
-    index = panel->line_index;
+    front_font.bank = panel->font;
     line_height = panel->line_height;
-    numerator = index * line_height;
     scroll = panel->scroll;
-    if (numerator != scroll)
+    if (panel->line_idx * line_height != scroll)
     {
-        count = panel->line_count;
-        denominator = count * line_height;
-        numerator = scroll + 1;
-        if (!denominator || (denominator == 0xFFFFFFFF && numerator == 0x80000000))
+        ring_height = panel->line_count * line_height;
+        next_scroll = scroll + 1;
+        if (!ring_height || ring_height == 0xFFFFFFFF && next_scroll == 0x80000000)
             abort();
-        panel->scroll = (uint32)((uint32)((sint32)numerator % (sint32)denominator));
+        panel->scroll = (sint32)next_scroll % (sint32)ring_height;
     }
-    count = panel->line_count;
+    line_count = panel->line_count;
     line_height = panel->line_height;
     scroll = panel->scroll;
-    bottom = panel->height;
-    numerator = scroll + (count + 1) * line_height - bottom;
-    if (!line_height || (line_height == 0xFFFFFFFF && numerator == 0x80000000))
+    clip_offset = scroll + (line_count + 1) * line_height - panel->height;
+    if (!line_height || line_height == 0xFFFFFFFF && clip_offset == 0x80000000)
         abort();
-    clip = (uint32)((sint32)numerator % (sint32)line_height);
-    numerator = scroll + line_height - clip;
-    if (!line_height || (line_height == 0xFFFFFFFF && numerator == 0x80000000))
+    top_trim = (sint32)clip_offset % (sint32)line_height;
+    line_offset = scroll + line_height - top_trim;
+    if (!line_height || line_height == 0xFFFFFFFF && line_offset == 0x80000000)
         abort();
-    numerator = (uint32)((sint32)numerator / (sint32)line_height);
-    if (!count || (count == 0xFFFFFFFF && numerator == 0x80000000))
+    start_line = (sint32)line_offset / (sint32)line_height;
+    if (!line_count || line_count == 0xFFFFFFFF && start_line == 0x80000000)
         abort();
-    index = (uint32)((sint32)numerator % (sint32)count);
+    line_idx = (sint32)start_line % (sint32)line_count;
     color = panel->color;
-    origin = panel->y;
-    x = panel->x;
-    y = origin - clip;
-    lines = panel->lines;
-    width = panel->width;
-    text = lines[index];
-    right = x + width;
-    width = front_text_width_native(text);
-    x = right - width;
-    lines = panel->lines;
-    text = lines[index];
-    front_draw_text_clip_top(text, x, y, color, clip);
+    y = panel->y - top_trim;
+    text = panel->lines[line_idx];
+    right = panel->x + panel->width;
+    x = right - front_text_width(text);
+    text = panel->lines[line_idx];
+    front_draw_text_clip_top(text, x, y, color, top_trim);
     for (;;)
     {
-        line_height = panel->line_height;
-        origin = panel->y;
-        bottom = panel->height;
-        y += line_height;
-        limit = origin + bottom;
-        bottom = y + line_height;
-        ++index;
-        if ((sint32)limit < (sint32)bottom)
+        y += panel->line_height;
+        panel_bottom = panel->y + panel->height;
+        line_bottom = y + panel->line_height;
+        ++line_idx;
+        if ((sint32)panel_bottom < (sint32)line_bottom)
             break;
-        count = panel->line_count;
-        if (!count || (count == 0xFFFFFFFF && index == 0x80000000))
+        line_count = panel->line_count;
+        if (!line_count || line_count == 0xFFFFFFFF && line_idx == 0x80000000)
             abort();
-        remainder = (uint32)((sint32)index % (sint32)count);
-        lines = panel->lines;
-        text = lines[remainder];
-        width = front_text_width_native(text);
-        count = panel->line_count;
-        if (!count || (count == 0xFFFFFFFF && index == 0x80000000))
+        text = panel->lines[((uint32)((sint32)line_idx % (sint32)line_count))];
+        width = front_text_width(text);
+        line_count = panel->line_count;
+        if (!line_count || line_count == 0xFFFFFFFF && line_idx == 0x80000000)
             abort();
-        remainder = (uint32)((sint32)index % (sint32)count);
-        x = right - width;
-        lines = panel->lines;
-        text = lines[remainder];
-        front_draw_colored_text_native(text, x, y, color);
+        text = panel->lines[((uint32)((sint32)line_idx % (sint32)line_count))];
+        front_draw_colored_text(text, right - width, y, color);
     }
-    origin = panel->y;
-    bottom = panel->height;
-    if ((sint32)y >= (sint32)(origin + bottom))
+    if ((sint32)y >= (sint32)(panel->y + panel->height))
         return;
-    count = panel->line_count;
-    if (!count || (count == 0xFFFFFFFF && index == 0x80000000))
+    line_count = panel->line_count;
+    if (!line_count || line_count == 0xFFFFFFFF && line_idx == 0x80000000)
         abort();
-    remainder = (uint32)((sint32)index % (sint32)count);
+    bottom_line_idx = (sint32)line_idx % (sint32)line_count;
     line_height = panel->line_height;
     scroll = panel->scroll;
-    if (!line_height || (line_height == 0xFFFFFFFF && scroll == 0x80000000))
+    if (!line_height || line_height == 0xFFFFFFFF && scroll == 0x80000000)
         abort();
-    clip = (uint32)((sint32)scroll % (sint32)line_height);
-    lines = panel->lines;
-    text = lines[remainder];
-    width = front_text_width_native(text);
-    count = panel->line_count;
-    if (!count || (count == 0xFFFFFFFF && index == 0x80000000))
+    bottom_height = (sint32)scroll % (sint32)line_height;
+    text = panel->lines[bottom_line_idx];
+    width = front_text_width(text);
+    line_count = panel->line_count;
+    if (!line_count || line_count == 0xFFFFFFFF && line_idx == 0x80000000)
         abort();
-    remainder = (uint32)((sint32)index % (sint32)count);
-    x = right - width;
-    lines = panel->lines;
-    text = lines[remainder];
-    front_draw_text_clip_bottom(text, x, y, color, clip);
+    text = panel->lines[((uint32)((sint32)line_idx % (sint32)line_count))];
+    front_draw_text_clip_bottom(text, right - width, y, color, bottom_height);
 }
 
-void front_draw_text_clip_bottom(const char *text, uint32 x, uint32 y, uint32 color, uint32 height)
+static void front_draw_text_clip_bottom(const char *text, uint32 x, uint32 y, uint32 color, uint32 height)
 {
-    uint32 glyph, bank, character, packet, page = 0, cached_page = 0;
+    uint32 glyph, bank, character, packet_offset, page = 0, cached_page = 0;
     const ATLAS_ENTRY *atlas;
-    uint32 shift, type, atlas_x, atlas_y, value, width, ordering_table, opcode;
-    sint32 metric_height, depth, previous_page, clut_x, clut_y;
-    uint16 clut;
+    uint32 graph_type, atlas_y, glyph_advance;
+    sint32 metric_height, depth, prev_page;
     FUNCTION_MARKER(0x800979CC, "FRONT.OVL");
     if ((sint32)height <= 0)
         return;
-    glyph = front_font.glyph[65];
-    bank = front_font.bank;
-    metric_height = texture_atlas[glyph + bank].height;
+    metric_height = tex_atlas[front_font.glyph[65] + front_font.bank].height;
     if (metric_height < (sint32)height)
-        height = (uint32)metric_height;
+        height = metric_height;
     character = (uint8)*text;
     while (character)
     {
@@ -1653,92 +871,57 @@ void front_draw_text_clip_bottom(const char *text, uint32 x, uint32 y, uint32 co
         else
         {
             bank = front_font.bank;
-            atlas = &texture_atlas[glyph + bank];
+            atlas = &tex_atlas[glyph + bank];
             depth = atlas->depth;
-            type = GetGraphType();
-            shift = (2 - (uint32)depth) & 31;
-            if (type == 1 || GetGraphType() == 2)
+            graph_type = GetGraphType();
+            if (graph_type == 1 || GetGraphType() == 2)
             {
-                atlas_y = (uint16)atlas->y;
-                atlas_x = (uint16)atlas->x;
-                page = (((uint32)depth & 3) << 9) | ((atlas_y & 0x300) >> 3) |
-                       0x80 | ((atlas_x & 0x3FF) >> 6);
+                page = ((uint32)depth & 3) << 9 | ((uint32)((uint16)atlas->y) & 0x300) >> 3 | 0x80 | ((uint32)((uint16)atlas->x) & 0x3FF) >> 6;
             }
             else
             {
                 atlas_y = (uint16)atlas->y;
-                atlas_x = (uint16)atlas->x;
-                page = (((uint32)depth & 3) << 7) | ((atlas_y >> 4) & 0x10) |
-                       0x20 | ((atlas_x & 0x3FF) >> 6) | ((atlas_y & 0x200) << 2);
+                page = ((uint32)depth & 3) << 7 | atlas_y >> 4 & 0x10 | 0x20 | ((uint32)((uint16)atlas->x) & 0x3FF) >> 6 | (atlas_y & 0x200) << 2;
             }
-            previous_page = (sint16)cached_page;
+            prev_page = (sint16)cached_page;
             if (!(uint16)cached_page)
             {
                 cached_page = page;
-                previous_page = (sint16)cached_page;
+                prev_page = (sint16)cached_page;
             }
-            if ((uint32)previous_page != page)
+            if ((uint32)prev_page != page)
             {
-                packet = r_u32(0x801132B8);
+                packet_offset = front_render.active->list.used;
                 cached_page = page;
-                SetDrawMode((DR_MODE *)psx_addr(packet, 12), 0, 1, (uint16)previous_page, NULL);
-                ordering_table = r_u32(0x801132BC);
-                AddPrim(psx_addr(ordering_table, 4), psx_addr(packet, 12));
-                w_u32(0x801132B8, packet + 12);
+                front_emit_font_mode(packet_offset, 0, (uint16)prev_page);
+                front_render.active->list.used = packet_offset + 12;
             }
-            packet = r_u32(0x801132B8);
-            w_u8(packet + 3, 4);
-            w_u8(packet + 7, 0x64);
-            w_u16(packet + 8, x);
-            w_u16(packet + 10, y);
-            value = (uint16)atlas->x;
-            w_u8(packet + 12, (value & 63) << shift);
-            value = (uint16)atlas->y;
-            w_u8(packet + 13, value);
-            width = (uint16)atlas->advance;
-            w_u16(packet + 18, height);
-            w_u16(packet + 16, width);
-            clut_x = atlas->clut_x;
-            clut_y = atlas->clut_y;
-            clut = GetClut(clut_x, clut_y);
-            w_u16(packet + 14, clut);
-            opcode = r_u8(packet + 7);
-            w_u8(packet + 4, color);
-            w_u8(packet + 5, color >> 8);
-            w_u8(packet + 7, opcode | 2);
-            w_u8(packet + 6, color >> 16);
-            ordering_table = r_u32(0x801132BC);
-            AddPrim(psx_addr(ordering_table, 4), psx_addr(packet, 20));
-            value = (uint32)atlas->advance;
-            w_u32(0x801132B8, packet + 20);
-            x += value;
+            packet_offset = front_render.active->list.used;
+            front_emit_glyph(packet_offset, 0, atlas, x, y, 2 - (uint32)depth & 31, 0, height, color, 1);
+            glyph_advance = atlas->advance;
+            front_render.active->list.used = packet_offset + 20;
+            x += glyph_advance;
         }
-        character = (uint8)*++text;
+        character = (uint8) * ++text;
     }
-    packet = r_u32(0x801132B8);
-    SetDrawMode((DR_MODE *)psx_addr(packet, 12), 0, 1, (uint16)page, NULL);
-    ordering_table = r_u32(0x801132BC);
-    AddPrim(psx_addr(ordering_table, 4), psx_addr(packet, 12));
-    w_u32(0x801132B8, packet + 12);
+    packet_offset = front_render.active->list.used;
+    front_emit_font_mode(packet_offset, 0, (uint16)page);
+    front_render.active->list.used = packet_offset + 12;
 }
 
-void front_draw_text_clip_top(const char *text, uint32 x, uint32 y, uint32 color, uint32 trim)
+static void front_draw_text_clip_top(const char *text, uint32 x, uint32 y, uint32 color, uint32 trim)
 {
-    uint32 glyph, bank, character, packet, page = 0, cached_page = 0;
+    uint32 glyph, bank, character, packet_offset, page = 0, cached_page = 0;
     const ATLAS_ENTRY *atlas;
-    uint32 shift, type, atlas_x, atlas_y, value, ordering_table, opcode;
-    sint32 metric_height, depth, previous_page, clut_x, clut_y;
-    uint16 clut;
+    uint32 graph_type, atlas_y, glyph_advance;
+    sint32 depth, prev_page;
     FUNCTION_MARKER(0x80097CD4, "FRONT.OVL");
     if ((sint32)trim < 0)
     {
         y -= trim;
         trim = 0;
     }
-    glyph = front_font.glyph[65];
-    bank = front_font.bank;
-    metric_height = texture_atlas[glyph + bank].height;
-    if (metric_height < (sint32)trim)
+    if (tex_atlas[front_font.glyph[65] + front_font.bank].height < (sint32)trim)
         return;
     character = (uint8)*text;
     while (character)
@@ -1749,72 +932,315 @@ void front_draw_text_clip_top(const char *text, uint32 x, uint32 y, uint32 color
         else
         {
             bank = front_font.bank;
-            atlas = &texture_atlas[glyph + bank];
+            atlas = &tex_atlas[glyph + bank];
             depth = atlas->depth;
-            type = GetGraphType();
-            shift = (2 - (uint32)depth) & 31;
-            if (type == 1 || GetGraphType() == 2)
+            graph_type = GetGraphType();
+            if (graph_type == 1 || GetGraphType() == 2)
             {
-                atlas_y = (uint16)atlas->y;
-                atlas_x = (uint16)atlas->x;
-                page = (((uint32)depth & 3) << 9) | ((atlas_y & 0x300) >> 3) |
-                       0x80 | ((atlas_x & 0x3FF) >> 6);
+                page = ((uint32)depth & 3) << 9 | ((uint32)((uint16)atlas->y) & 0x300) >> 3 | 0x80 | ((uint32)((uint16)atlas->x) & 0x3FF) >> 6;
             }
             else
             {
                 atlas_y = (uint16)atlas->y;
-                atlas_x = (uint16)atlas->x;
-                page = (((uint32)depth & 3) << 7) | ((atlas_y >> 4) & 0x10) |
-                       0x20 | ((atlas_x & 0x3FF) >> 6) | ((atlas_y & 0x200) << 2);
+                page = ((uint32)depth & 3) << 7 | atlas_y >> 4 & 0x10 | 0x20 | ((uint32)((uint16)atlas->x) & 0x3FF) >> 6 | (atlas_y & 0x200) << 2;
             }
-            previous_page = (sint16)cached_page;
+            prev_page = (sint16)cached_page;
             if (!(uint16)cached_page)
             {
                 cached_page = page;
-                previous_page = (sint16)cached_page;
+                prev_page = (sint16)cached_page;
             }
-            if ((uint32)previous_page != page)
+            if ((uint32)prev_page != page)
             {
-                packet = r_u32(0x801132B8);
+                packet_offset = front_render.active->list.used;
                 cached_page = page;
-                SetDrawMode((DR_MODE *)psx_addr(packet, 12), 0, 1, (uint16)previous_page, NULL);
-                ordering_table = r_u32(0x801132BC);
-                AddPrim(psx_addr(ordering_table, 4), psx_addr(packet, 12));
-                w_u32(0x801132B8, packet + 12);
+                front_emit_font_mode(packet_offset, 0, (uint16)prev_page);
+                front_render.active->list.used = packet_offset + 12;
             }
-            packet = r_u32(0x801132B8);
-            w_u8(packet + 3, 4);
-            w_u8(packet + 7, 0x64);
-            w_u16(packet + 8, x);
-            w_u16(packet + 10, y + trim);
-            value = (uint16)atlas->x;
-            w_u8(packet + 12, (value & 63) << shift);
-            value = (uint16)atlas->y;
-            w_u8(packet + 13, value);
-            value = (uint16)atlas->advance;
-            w_u16(packet + 16, value);
-            value = (uint16)atlas->height;
-            w_u16(packet + 18, value - trim);
-            clut_x = atlas->clut_x;
-            clut_y = atlas->clut_y;
-            clut = GetClut(clut_x, clut_y);
-            w_u16(packet + 14, clut);
-            opcode = r_u8(packet + 7);
-            w_u8(packet + 4, color);
-            w_u8(packet + 5, color >> 8);
-            w_u8(packet + 7, opcode | 2);
-            w_u8(packet + 6, color >> 16);
-            ordering_table = r_u32(0x801132BC);
-            AddPrim(psx_addr(ordering_table, 4), psx_addr(packet, 20));
-            value = (uint32)atlas->advance;
-            w_u32(0x801132B8, packet + 20);
-            x += value;
+            packet_offset = front_render.active->list.used;
+            front_emit_glyph(packet_offset, 0, atlas, x, y + trim, 2 - (uint32)depth & 31, 0, (uint16)atlas->height - trim, color, 1);
+            glyph_advance = atlas->advance;
+            front_render.active->list.used = packet_offset + 20;
+            x += glyph_advance;
         }
-        character = (uint8)*++text;
+        character = (uint8) * ++text;
     }
-    packet = r_u32(0x801132B8);
-    SetDrawMode((DR_MODE *)psx_addr(packet, 12), 0, 1, (uint16)page, NULL);
-    ordering_table = r_u32(0x801132BC);
-    AddPrim(psx_addr(ordering_table, 4), psx_addr(packet, 12));
-    w_u32(0x801132B8, packet + 12);
+    packet_offset = front_render.active->list.used;
+    front_emit_font_mode(packet_offset, 0, (uint16)page);
+    front_render.active->list.used = packet_offset + 12;
+}
+
+enum
+{
+    SHIP_TEXT_PACKETS = 300,
+    SHIP_TEXT_LABELS = 30
+};
+
+// page changes occupy a full sprite slot in both banks
+typedef union SHIP_TEXT_PACKET
+{
+    SPRT spr;
+    DR_MODE mode;
+} SHIP_TEXT_PACKET;
+
+typedef struct SHIP_LABEL
+{
+    uint32 first_packet, count;
+} SHIP_LABEL;
+
+static struct
+{
+    SHIP_TEXT_PACKET packets[2][SHIP_TEXT_PACKETS];
+    SHIP_LABEL labels[SHIP_TEXT_LABELS];
+    uint32 bank, used, count;
+    uint32 reservations[2], label_reservation;
+} ship_text;
+
+static void ship_text_set_page(uint32 packet_idx, uint16 page)
+{
+    if (packet_idx >= SHIP_TEXT_PACKETS)
+        abort();
+    SetDrawMode(&ship_text.packets[0][packet_idx].mode, 0, 1, page, NULL);
+    SetDrawMode(&ship_text.packets[1][packet_idx].mode, 0, 1, page, NULL);
+}
+
+uint32 front_allocate_cached_text(uint32 packet_capacity, uint32 text_capacity)
+{
+    FUNCTION_MARKER(0x800B64EC, "FRONT.OVL");
+    if (packet_capacity != SHIP_TEXT_PACKETS || text_capacity != SHIP_TEXT_LABELS)
+        abort();
+    if (!gpu_register_packet_range(ship_text.packets, sizeof(ship_text.packets)))
+        abort();
+    ship_text.bank = 0;
+    ship_text.used = 0;
+    ship_text.count = 0;
+    ship_text.reservations[0] = heap_alloc_back(sizeof(ship_text.packets[0]));
+    ship_text.reservations[1] = heap_alloc_back(sizeof(ship_text.packets[1]));
+    ship_text.label_reservation = heap_alloc_back(sizeof(ship_text.labels));
+    return ship_text.label_reservation;
+}
+
+uint32 front_create_cached_text(const char *text, uint32 x, uint32 y, uint32 color)
+{
+    uint32 label_idx, packet_idx, character;
+    uint16 page = 0, prev_page = 0;
+    SHIP_LABEL *label;
+    FUNCTION_MARKER(0x800B65E8, "FRONT.OVL");
+    if ((uint8)*text & 128)
+        return ship_text.count;
+    if (ship_text.count >= SHIP_TEXT_LABELS)
+        abort();
+    label_idx = ship_text.count++;
+    label = &ship_text.labels[label_idx];
+    packet_idx = ship_text.used;
+    label->first_packet = packet_idx;
+    character = (uint8)*text;
+    while (character)
+    {
+        uint32 glyph = front_font.glyph[character];
+        if ((sint32)glyph < 0)
+            x += 4;
+        else
+        {
+            const ATLAS_ENTRY *atlas = &tex_atlas[glyph + front_font.bank];
+            uint32 texel_shift = 2 - atlas->depth & 31;
+            uint32 bank;
+            page = GetTPage(atlas->depth, 1, atlas->x, atlas->y);
+            if (!prev_page)
+                prev_page = page;
+            if (prev_page != page)
+            {
+                ship_text_set_page(packet_idx++, prev_page);
+                prev_page = page;
+            }
+            if (packet_idx >= SHIP_TEXT_PACKETS)
+                abort();
+            for (bank = 0; bank < 2; ++bank)
+            {
+                SPRT *spr = &ship_text.packets[bank][packet_idx].spr;
+                setSprt(spr);
+                spr->p[0].xy.x = (sint16)x;
+                spr->p[0].xy.y = (sint16)y;
+                spr->p[0].uv.u = (uint8)(((uint16)atlas->x & 63u) << texel_shift);
+                spr->p[0].uv.v = (uint8)atlas->y;
+                spr->w = atlas->advance;
+                spr->h = atlas->height;
+                spr->p[0].attr = GetClut(atlas->clut_x, atlas->clut_y);
+                spr->rgbc.r = (uint8)color;
+                spr->rgbc.g = (uint8)(color >> 8);
+                spr->rgbc.b = (uint8)(color >> 16);
+            }
+            ++packet_idx;
+            x += atlas->advance;
+        }
+        character = (uint8) * ++text;
+    }
+    ship_text_set_page(packet_idx++, page);
+    label->count = packet_idx - label->first_packet;
+    ship_text.used = packet_idx;
+    return label_idx;
+}
+
+uint32 front_draw_cached_text(uint32 label_idx)
+{
+    const SHIP_LABEL *label;
+    uint32 packet_idx;
+    FUNCTION_MARKER(0x800B69AC, "FRONT.OVL");
+    if (label_idx >= ship_text.count)
+        abort();
+    label = &ship_text.labels[label_idx];
+    for (packet_idx = label->first_packet; packet_idx < label->first_packet + label->count; ++packet_idx)
+    {
+        AddPrim(front_render.active->ot, &ship_text.packets[ship_text.bank][packet_idx]);
+    }
+    ship_text.bank ^= 1;
+    return ship_text.bank;
+}
+
+void front_free_cached_text(void)
+{
+    FUNCTION_MARKER(0x800B6588, "FRONT.OVL");
+    ship_text.used = 0;
+    ship_text.count = 0;
+    heap_free(ship_text.reservations[0]);
+    heap_free(ship_text.reservations[1]);
+    heap_free(ship_text.label_reservation);
+}
+
+void front_free_text_panel(FRONT_TEXT_PANEL *panel)
+{
+    uint32 line_idx;
+    char *line;
+    FUNCTION_MARKER(0x80097FF8, "FRONT.OVL");
+    if (!panel)
+        return;
+    if (panel->lines)
+    {
+        line_idx = 0;
+        if ((sint32)panel->line_count > 0)
+        {
+            do
+            {
+                line = panel->lines[line_idx];
+                if (line)
+                    free(line);
+                ++line_idx;
+            } while ((sint32)line_idx < (sint32)panel->line_count);
+        }
+        free(panel->lines);
+    }
+    free(panel);
+}
+
+FRONT_TEXT_PANEL *front_create_text_panel(const PSX_RECT *rect, uint32 font_bank, uint32 color)
+{
+    FRONT_TEXT_PANEL *panel;
+    char **lines, **slot;
+    char *line;
+    uint32 line_idx;
+    sint32 height, line_height, visible_lines;
+    uint32 failed = 0;
+    FUNCTION_MARKER(0x80098094, "FRONT.OVL");
+    panel = malloc(sizeof(*panel));
+    if (!panel)
+        return 0;
+    panel->x = rect->x;
+    panel->y = rect->y;
+    panel->width = rect->w;
+    panel->height = rect->h;
+    panel->color = color;
+    panel->scroll = 0;
+    panel->line_idx = 0;
+    panel->font = font_bank;
+    line_height = tex_atlas[font_bank].height;
+    height = panel->height;
+    ++line_height;
+    if (!line_height)
+        abort();
+    visible_lines = height / line_height;
+    panel->line_height = line_height;
+    panel->visible_lines = visible_lines;
+    panel->line_count = (uint32)visible_lines << 1;
+    lines = malloc((size_t)panel->line_count * sizeof(*lines));
+    panel->lines = (char **)lines;
+    if (!lines)
+        failed = 1;
+    else if ((sint32)panel->line_count > 0)
+    {
+        line_idx = 0;
+        do
+        {
+            line = malloc(52);
+            lines = panel->lines;
+            slot = &lines[line_idx];
+            *slot = (char *)line;
+            line = panel->lines[line_idx];
+            if (!line)
+                failed = 1;
+            else
+                line[0] = 0;
+            ++line_idx;
+        } while ((sint32)line_idx < (sint32)panel->line_count);
+    }
+    if (failed == 1)
+    {
+        front_free_text_panel(panel);
+        return 0;
+    }
+    return panel;
+}
+
+void front_push_text_line(FRONT_TEXT_PANEL *panel, char *text)
+{
+    uint32 next_line, line_count, next_offset, write_offset, write_idx;
+    size_t len;
+    FUNCTION_MARKER(0x8009822C, "FRONT.OVL");
+    if (!panel)
+        return;
+    next_offset = panel->line_idx + 1;
+    line_count = panel->line_count;
+    if (!line_count || line_count == 0xFFFFFFFF && next_offset == 0x80000000)
+        abort();
+    next_line = (sint32)next_offset % (sint32)line_count;
+    line_count = panel->line_count;
+    write_offset = panel->visible_lines + next_line;
+    if (!line_count || line_count == 0xFFFFFFFF && write_offset == 0x80000000)
+        abort();
+    write_idx = (sint32)write_offset % (sint32)line_count;
+    panel->line_idx = next_line;
+    len = strlen(text);
+    if (len >= 51)
+    {
+        text[49] = 0;
+        len = 49;
+    }
+    strcpy(panel->lines[write_idx], text);
+}
+
+uint32 front_replace_text_byte(char *text, uint32 from, uint32 to)
+{
+    uint32 character;
+    FUNCTION_MARKER(0x8008F4DC, "FRONT.OVL");
+    character = (uint8)*text;
+    from &= 255;
+    while (character)
+    {
+        if (character == from)
+            *text = (char)to;
+        character = (uint8) * ++text;
+    }
+    return 0;
+}
+
+void front_uppercase_text(char *text)
+{
+    uint32 character;
+    FUNCTION_MARKER(0x8008F518, "FRONT.OVL");
+    character = (uint8)*text;
+    while (character)
+    {
+        character = toupper((int)character);
+        *(uint8 *)text = (uint8)character;
+        character = (uint8) * ++text;
+    }
 }

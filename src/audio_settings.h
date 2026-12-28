@@ -3,12 +3,14 @@
 
 #include "xport.h"
 
-typedef struct AUDIO_SETTINGS {
+typedef struct AUDIO_SETTINGS
+{
     uint16 music, effects, voice, output;
     uint32 effects_quarter_level;
 } AUDIO_SETTINGS;
 
-typedef struct AUDIO_PAUSE_OPTION {
+typedef struct AUDIO_PAUSE_OPTION
+{
     uint16 *const level;
     uint16 saved;
     const sint16 limit;

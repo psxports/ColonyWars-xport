@@ -5,817 +5,765 @@
 
 typedef char sky_packet_size_check[sizeof(POLY_G4) * SKY_QUADS == 0x1200 ? 1 : -1];
 
-MESH_EFFECT_TEXTURE mesh_effect_textures[32];
+MESH_EFFECT_TEXTURE mesh_effect_tex[32];
 DRAW_COLOR draw_color;
 MESH_DRAW_STATE mesh_draw_state;
 static uint32 face_depth;
-static const uint32 texture_uv_offset = 0;
+static const uint32 tex_uv_offset = 0;
 static const uint32 mesh_diagnostic = 0;
 
-void primitives_reset(void)
+void render_init_depth_mode(void)
 {
-    memset(mesh_effect_textures, 0, sizeof(mesh_effect_textures));
-    memset(&draw_color, 0, sizeof(draw_color));
-    memset(&mesh_draw_state, 0, sizeof(mesh_draw_state));
     mesh_draw_state.depth_mode = 4;
-    face_depth = 0;
 }
 
-static sint32 render_test_textured_triangle(const uint16 *depths, const sint32 *screen, uint32 vertex_count,
-    uint32 face, uint32 short_layout)
+static sint32 render_triangle_visible(const uint16 *depths, const sint32 *scr, uint32 vertex_count, uint32 v0, uint32 v1, uint32 v2)
 {
-    uint32 first_index;
-    uint32 second_index;
-    uint32 third_index;
-    uint32 backface;
-    uint32 result;
+    uint32 cull_backfaces;
+    uint32 avg_depth;
     sint32 near_plane;
-    sint32 first_depth;
-    sint32 second_depth;
-    sint32 third_depth;
-    sint32 visible;
-    sint32 limit;
+    sint32 depth0;
+    sint32 depth1;
+    sint32 depth2;
+    sint32 visible_count;
+    sint32 far_depth;
     sint32 winding;
-    if (short_layout)
+
+    if (v0 >= vertex_count || v1 >= vertex_count || v2 >= vertex_count)
+        abort();
+    near_plane = video_view.near_depth;
+    depth0 = (sint16)depths[v0];
+    near_plane >>= 1;
+    depth1 = (sint16)depths[v1];
+    depth2 = (sint16)depths[v2];
+    visible_count = (near_plane < depth0) + (near_plane < depth1) + (near_plane < depth2);
+    if (!visible_count)
+        return 0;
+    xport_gte_write_data(12, scr[v0]);
+    xport_gte_write_data(13, scr[v1]);
+    xport_gte_write_data(14, scr[v2]);
+    cull_backfaces = mesh_draw_state.cull_backfaces;
+    xport_gte_execute(0x1400006);
+    if (cull_backfaces)
+    {
+        xport_gte_read_data(24);
+        winding = xport_gte_read_data(24);
+        if (winding <= 0 || visible_count != 3)
+            return 0;
+    }
+    xport_gte_write_data(17, depth0);
+    xport_gte_write_data(18, depth1);
+    xport_gte_write_data(19, depth2);
+    xport_gte_execute(0x158002D);
+    xport_gte_read_data(7);
+    avg_depth = xport_gte_read_data(7);
+    far_depth = video_view.far_depth;
+    avg_depth <<= 2;
+    face_depth = avg_depth;
+    return (sint32)avg_depth < far_depth;
+}
+
+static sint32 render_test_gouraud_triangle(const uint16 *depths, const sint32 *scr, uint32 vertex_count, const TMD_PRIMITIVE *face, uint32 untextured)
+{
+    if (untextured)
     {
         FUNCTION_MARKER(0x80030120, "SLUS_005.43");
-        first_index = r_u16(face + 10);
-        second_index = r_u16(face + 14);
-        third_index = r_u16(face + 18);
     }
     else
     {
         FUNCTION_MARKER(0x80030110, "SLUS_005.43");
-        first_index = r_u16(face + 18);
-        second_index = r_u16(face + 22);
-        third_index = r_u16(face + 26);
     }
-    if (first_index >= vertex_count || second_index >= vertex_count || third_index >= vertex_count)
-        abort();
-    near_plane = video_view.near_depth;
-    first_depth = (sint16)depths[first_index];
-    near_plane >>= 1;
-    second_depth = (sint16)depths[second_index];
-    third_depth = (sint16)depths[third_index];
-    visible = (near_plane < first_depth) + (near_plane < second_depth) + (near_plane < third_depth);
-    if (!visible)
-        return 0;
-    xport_gte_write_data(12, (uint32)screen[first_index]);
-    xport_gte_write_data(13, (uint32)screen[second_index]);
-    xport_gte_write_data(14, (uint32)screen[third_index]);
-    backface = mesh_draw_state.cull_backfaces;
-    xport_gte_execute(0x1400006);
-    if (backface)
-    {
-        xport_gte_read_data(24);
-        winding = (sint32)xport_gte_read_data(24);
-        if (winding <= 0 || visible != 3)
-            return 0;
-    }
-    xport_gte_write_data(17, (uint32)first_depth);
-    xport_gte_write_data(18, (uint32)second_depth);
-    xport_gte_write_data(19, (uint32)third_depth);
-    xport_gte_execute(0x158002D);
-    xport_gte_read_data(7);
-    result = xport_gte_read_data(7);
-    limit = video_view.far_depth;
-    result <<= 2;
-    face_depth = result;
-    return (sint32)result < limit;
+    return render_triangle_visible(depths, scr, vertex_count, face->vertex[0], face->vertex[1], face->vertex[2]);
 }
 
-uint32 render_emit_gouraud_triangle(uint32 face, uint32 normals, uint32 ordering_table, uint32 arena)
+static uint32 render_emit_gouraud_triangle(const TMD_PRIMITIVE *face, const SVECTOR *n_vectors, uint32 *ot_entry)
 {
-    uint32 index;
-    uint32 normal;
-    uint32 packet;
+    uint32 corner;
+    uint32 n_words[2];
+    uint32 packet_offset;
+    POLY_G3 *poly;
     uint32 tag;
-    uint32 next;
+    uint32 next_offset;
     uint32 flags;
     uint32 color;
     FUNCTION_MARKER(0x80030244, "SLUS_005.43");
-    xport_gte_write_data(6, r_u32(face + 4));
-    for (index = 0; index < 3; ++index)
+    xport_gte_write_data(6, face->color);
+    for (corner = 0; corner < 3; ++corner)
     {
-        normal = normals + r_u16(face + 8 + index * 4) * 8;
-        xport_gte_write_data(index * 2, r_u32(normal));
-        xport_gte_write_data(index * 2 + 1, r_u32(normal + 4));
+        memcpy(n_words, n_vectors + face->n_idx[corner], sizeof(n_words));
+        xport_gte_write_data(corner * 2, n_words[0]);
+        xport_gte_write_data(corner * 2 + 1, n_words[1]);
     }
-    packet = r_u32(arena);
-    tag = r_u32(ordering_table);
+    packet_offset = render_state.list->used;
+    tag = *ot_entry;
     xport_gte_execute(0x118043F);
-    w_u32(packet, (tag & 0xFFFFFF) | 0x06000000);
-    w_u32(ordering_table, packet & 0xFFFFFF);
-    next = packet + 28;
-    w_u32(arena, next);
-    w_u32(packet + 8, xport_gte_read_data(12));
-    w_u32(packet + 16, xport_gte_read_data(13));
-    w_u32(packet + 24, xport_gte_read_data(14));
-    flags = mesh_draw_state.primitive_flags;
+    poly = render_packet_at(render_state.list, packet_offset, sizeof(*poly));
+    poly->tag = tag;
+    setlen(poly, 6);
+    *ot_entry = gpu_packet_link((uintptr)poly);
+    next_offset = packet_offset + (uint32)sizeof(*poly);
+    render_state.list->used = next_offset;
+    poly->p[0].xy.xy = xport_gte_read_data(12);
+    poly->p[1].xy.xy = xport_gte_read_data(13);
+    poly->p[2].xy.xy = xport_gte_read_data(14);
+    flags = mesh_draw_state.prim_flags;
     color = xport_gte_read_data(20);
-    w_u32(packet + 4, color | flags);
-    w_u32(packet + 12, xport_gte_read_data(21));
-    w_u32(packet + 20, xport_gte_read_data(22));
-    return next;
+    poly->p[0].rgbc.rgbc = color | flags;
+    poly->p[1].rgbc.rgbc = xport_gte_read_data(21);
+    poly->p[2].rgbc.rgbc = xport_gte_read_data(22);
+    return next_offset;
 }
 
-uint32 render_emit_textured_gouraud_triangle(uint32 face, uint32 normals, uint32 ordering_table, uint32 arena, uint32 shade_flags, uint32 primitive_code)
+static uint32 render_emit_textured_gouraud_triangle(const TMD_PRIMITIVE *face, const SVECTOR *n_vectors, uint32 *ot_entry, uint32 shade_flags, uint32 prim_code)
 {
-    uint32 first_index;
-    uint32 second_index;
-    uint32 third_index;
-    uint32 normal;
-    uint32 packet;
+    uint32 n_idx0;
+    uint32 n_idx1;
+    uint32 n_idx2;
+    uint32 n_words[2];
+    uint32 packet_offset;
+    POLY_GT3 *poly;
     uint32 tag;
     uint32 uv_offset;
-    uint32 first_uv;
-    uint32 second_uv;
-    uint32 third_uv;
+    uint32 uv0;
+    uint32 uv1;
+    uint32 uv2;
     FUNCTION_MARKER(0x8002FE10, "SLUS_005.43");
-    xport_gte_write_data(6, shade_flags | primitive_code);
-    first_index = r_u16(face + 16);
-    second_index = r_u16(face + 20);
-    third_index = r_u16(face + 24);
-    normal = normals + first_index * 8;
-    xport_gte_write_data(0, r_u32(normal));
-    xport_gte_write_data(1, r_u32(normal + 4));
-    normal = normals + second_index * 8;
-    xport_gte_write_data(2, r_u32(normal));
-    xport_gte_write_data(3, r_u32(normal + 4));
-    normal = normals + third_index * 8;
-    xport_gte_write_data(4, r_u32(normal));
-    xport_gte_write_data(5, r_u32(normal + 4));
-    packet = r_u32(arena);
-    tag = r_u32(ordering_table);
+    xport_gte_write_data(6, shade_flags | prim_code);
+    n_idx0 = face->n_idx[0];
+    n_idx1 = face->n_idx[1];
+    n_idx2 = face->n_idx[2];
+    memcpy(n_words, n_vectors + n_idx0, sizeof(n_words));
+    xport_gte_write_data(0, n_words[0]);
+    xport_gte_write_data(1, n_words[1]);
+    memcpy(n_words, n_vectors + n_idx1, sizeof(n_words));
+    xport_gte_write_data(2, n_words[0]);
+    xport_gte_write_data(3, n_words[1]);
+    memcpy(n_words, n_vectors + n_idx2, sizeof(n_words));
+    xport_gte_write_data(4, n_words[0]);
+    xport_gte_write_data(5, n_words[1]);
+    packet_offset = render_state.list->used;
+    tag = *ot_entry;
     xport_gte_execute(0x118043F);
-    w_u32(packet, (tag & 0xFFFFFF) | 0x09000000);
-    w_u32(ordering_table, packet & 0xFFFFFF);
-    w_u32(arena, packet + 40);
-    uv_offset = texture_uv_offset;
-    first_uv = r_u32(face + 4);
-    second_uv = r_u32(face + 8);
-    third_uv = r_u32(face + 12);
-    w_u32(packet + 12, first_uv + uv_offset);
-    w_u32(packet + 24, second_uv);
-    w_u32(packet + 36, third_uv);
-    w_u32(packet + 8, xport_gte_read_data(12));
-    w_u32(packet + 20, xport_gte_read_data(13));
-    w_u32(packet + 32, xport_gte_read_data(14));
-    w_u32(packet + 4, xport_gte_read_data(20));
-    w_u32(packet + 16, xport_gte_read_data(21));
-    w_u32(packet + 28, xport_gte_read_data(22));
+    poly = render_packet_at(render_state.list, packet_offset, sizeof(*poly));
+    poly->tag = tag;
+    setlen(poly, 9);
+    *ot_entry = gpu_packet_link((uintptr)poly);
+    render_state.list->used = packet_offset + (uint32)sizeof(*poly);
+    uv_offset = tex_uv_offset;
+    uv0 = face->tex[0].word;
+    uv1 = face->tex[1].word;
+    uv2 = face->tex[2].word;
+    poly->p[0].uv_attr = uv0 + uv_offset;
+    poly->p[1].uv_attr = uv1;
+    poly->p[2].uv_attr = uv2;
+    poly->p[0].xy.xy = xport_gte_read_data(12);
+    poly->p[1].xy.xy = xport_gte_read_data(13);
+    poly->p[2].xy.xy = xport_gte_read_data(14);
+    poly->p[0].rgbc.rgbc = xport_gte_read_data(20);
+    poly->p[1].rgbc.rgbc = xport_gte_read_data(21);
+    poly->p[2].rgbc.rgbc = xport_gte_read_data(22);
     return uv_offset;
 }
 
-static sint32 render_test_textured_quad(const uint16 *depths, const sint32 *screen, uint32 vertex_count,
-    uint32 face, uint32 *fourth_xy, uint32 short_layout)
+static sint32 render_quad_visible(const uint16 *depths, const sint32 *scr, uint32 vertex_count, uint32 v0, uint32 v1, uint32 v2, uint32 v3, uint32 *xy3)
 {
-    uint32 first_index;
-    uint32 second_index;
-    uint32 third_index;
-    uint32 fourth_index;
-    uint32 backface;
-    uint32 average;
+    uint32 cull_backfaces;
+    uint32 avg_depth;
     sint32 near_plane;
-    sint32 first_depth;
-    sint32 second_depth;
-    sint32 third_depth;
-    sint32 fourth_depth;
-    sint32 visible;
-    sint32 limit;
+    sint32 depth0;
+    sint32 depth1;
+    sint32 depth2;
+    sint32 depth3;
+    sint32 visible_count;
+    sint32 far_depth;
     sint32 winding;
-    if (short_layout)
+
+    if (v0 >= vertex_count || v1 >= vertex_count || v2 >= vertex_count || v3 >= vertex_count)
+        abort();
+    near_plane = video_view.near_depth;
+    depth0 = (sint16)depths[v0];
+    near_plane >>= 1;
+    depth1 = (sint16)depths[v1];
+    depth2 = (sint16)depths[v2];
+    depth3 = (sint16)depths[v3];
+    near_plane = (uint32)near_plane >> 1;
+    visible_count = (near_plane < depth0) + (near_plane < depth1) + (near_plane < depth2) + (near_plane < depth3);
+    if (!visible_count)
+        return 0;
+    xport_gte_write_data(12, scr[v0]);
+    xport_gte_write_data(13, scr[v1]);
+    xport_gte_write_data(14, scr[v2]);
+    cull_backfaces = mesh_draw_state.cull_backfaces;
+    xport_gte_execute(0x1400006);
+    if (cull_backfaces)
+    {
+        xport_gte_read_data(24);
+        winding = xport_gte_read_data(24);
+        if (winding <= 0 || visible_count != 4)
+            return 0;
+    }
+    *xy3 = scr[v3];
+    avg_depth = (depth0 + (uint32)depth1 + depth2 + depth3) >> 2;
+    far_depth = video_view.far_depth;
+    face_depth = avg_depth;
+    return (sint32)avg_depth < far_depth;
+}
+
+static sint32 render_test_gouraud_quad(const uint16 *depths, const sint32 *scr, uint32 vertex_count, const TMD_PRIMITIVE *face, uint32 *xy3, uint32 untextured)
+{
+    if (untextured)
     {
         FUNCTION_MARKER(0x8002FFE0, "SLUS_005.43");
-        first_index = r_u16(face + 10);
-        second_index = r_u16(face + 14);
-        third_index = r_u16(face + 18);
-        fourth_index = r_u16(face + 22);
     }
     else
     {
         FUNCTION_MARKER(0x8002FFCC, "SLUS_005.43");
-        first_index = r_u16(face + 22);
-        second_index = r_u16(face + 26);
-        third_index = r_u16(face + 30);
-        fourth_index = r_u16(face + 34);
     }
-    if (first_index >= vertex_count || second_index >= vertex_count || third_index >= vertex_count ||
-        fourth_index >= vertex_count)
-        abort();
-    near_plane = video_view.near_depth;
-    first_depth = (sint16)depths[first_index];
-    near_plane >>= 1;
-    second_depth = (sint16)depths[second_index];
-    third_depth = (sint16)depths[third_index];
-    fourth_depth = (sint16)depths[fourth_index];
-    near_plane = (sint32)((uint32)near_plane >> 1);
-    visible = (near_plane < first_depth) + (near_plane < second_depth) + (near_plane < third_depth) + (near_plane < fourth_depth);
-    if (!visible)
-        return 0;
-    xport_gte_write_data(12, (uint32)screen[first_index]);
-    xport_gte_write_data(13, (uint32)screen[second_index]);
-    xport_gte_write_data(14, (uint32)screen[third_index]);
-    backface = mesh_draw_state.cull_backfaces;
-    xport_gte_execute(0x1400006);
-    if (backface)
-    {
-        xport_gte_read_data(24);
-        winding = (sint32)xport_gte_read_data(24);
-        if (winding <= 0 || visible != 4)
-            return 0;
-    }
-    *fourth_xy = (uint32)screen[fourth_index];
-    average = ((uint32)first_depth + (uint32)second_depth + (uint32)third_depth + (uint32)fourth_depth) >> 2;
-    limit = video_view.far_depth;
-    face_depth = average;
-    return (sint32)average < limit;
+    return render_quad_visible(depths, scr, vertex_count, face->vertex[0], face->vertex[1], face->vertex[2], face->vertex[3], xy3);
 }
 
-uint32 render_emit_textured_gouraud_quad(uint32 face, uint32 normals, uint32 ordering_table, uint32 arena, uint32 shade_flags, uint32 primitive_code, uint32 fourth_xy)
+static uint32 render_emit_textured_gouraud_quad(const TMD_PRIMITIVE *face, const SVECTOR *n_vectors, uint32 *ot_entry, uint32 shade_flags, uint32 prim_code, uint32 xy3)
 {
-    uint32 first_index;
-    uint32 second_index;
-    uint32 third_index;
-    uint32 normal;
-    uint32 packet;
+    uint32 n_idx0;
+    uint32 n_idx1;
+    uint32 n_idx2;
+    uint32 n_words[2];
+    uint32 packet_offset;
+    POLY_GT4 *poly;
     uint32 tag;
     uint32 uv_offset;
-    uint32 first_uv;
-    uint32 second_uv;
-    uint32 third_uv;
-    uint32 fourth_uv;
+    uint32 uv0;
+    uint32 uv1;
+    uint32 uv2;
+    uint32 uv3;
     FUNCTION_MARKER(0x8002FED4, "SLUS_005.43");
-    xport_gte_write_data(6, shade_flags | primitive_code);
-    first_index = r_u16(face + 20);
-    second_index = r_u16(face + 24);
-    third_index = r_u16(face + 28);
-    normal = normals + first_index * 8;
-    xport_gte_write_data(0, r_u32(normal));
-    xport_gte_write_data(1, r_u32(normal + 4));
-    normal = normals + second_index * 8;
-    xport_gte_write_data(2, r_u32(normal));
-    xport_gte_write_data(3, r_u32(normal + 4));
-    normal = normals + third_index * 8;
-    xport_gte_write_data(4, r_u32(normal));
-    xport_gte_write_data(5, r_u32(normal + 4));
-    packet = r_u32(arena);
-    tag = r_u32(ordering_table);
+    xport_gte_write_data(6, shade_flags | prim_code);
+    n_idx0 = face->n_idx[0];
+    n_idx1 = face->n_idx[1];
+    n_idx2 = face->n_idx[2];
+    memcpy(n_words, n_vectors + n_idx0, sizeof(n_words));
+    xport_gte_write_data(0, n_words[0]);
+    xport_gte_write_data(1, n_words[1]);
+    memcpy(n_words, n_vectors + n_idx1, sizeof(n_words));
+    xport_gte_write_data(2, n_words[0]);
+    xport_gte_write_data(3, n_words[1]);
+    memcpy(n_words, n_vectors + n_idx2, sizeof(n_words));
+    xport_gte_write_data(4, n_words[0]);
+    xport_gte_write_data(5, n_words[1]);
+    packet_offset = render_state.list->used;
+    tag = *ot_entry;
     xport_gte_execute(0x118043F);
-    w_u32(packet, (tag & 0xFFFFFF) | 0x0C000000);
-    w_u32(ordering_table, packet & 0xFFFFFF);
-    w_u32(arena, packet + 52);
-    w_u32(packet + 4, xport_gte_read_data(20));
-    w_u32(packet + 16, xport_gte_read_data(21));
-    w_u32(packet + 28, xport_gte_read_data(22));
-    normal = normals + r_u16(face + 32) * 8;
-    xport_gte_write_data(0, r_u32(normal));
-    xport_gte_write_data(1, r_u32(normal + 4));
+    poly = render_packet_at(render_state.list, packet_offset, sizeof(*poly));
+    poly->tag = tag;
+    setlen(poly, 12);
+    *ot_entry = gpu_packet_link((uintptr)poly);
+    render_state.list->used = packet_offset + (uint32)sizeof(*poly);
+    poly->p[0].rgbc.rgbc = xport_gte_read_data(20);
+    poly->p[1].rgbc.rgbc = xport_gte_read_data(21);
+    poly->p[2].rgbc.rgbc = xport_gte_read_data(22);
+    memcpy(n_words, n_vectors + face->n_idx[3], sizeof(n_words));
+    xport_gte_write_data(0, n_words[0]);
+    xport_gte_write_data(1, n_words[1]);
     xport_gte_execute(0x108041B);
-    w_u32(packet + 8, xport_gte_read_data(12));
-    w_u32(packet + 20, xport_gte_read_data(13));
-    w_u32(packet + 32, xport_gte_read_data(14));
-    w_u32(packet + 44, fourth_xy);
-    uv_offset = texture_uv_offset;
-    first_uv = r_u32(face + 4);
-    second_uv = r_u32(face + 8);
-    third_uv = r_u32(face + 12);
-    fourth_uv = r_u32(face + 16);
-    w_u32(packet + 12, first_uv + uv_offset);
-    w_u32(packet + 24, second_uv);
-    w_u32(packet + 36, third_uv);
-    w_u32(packet + 48, fourth_uv);
-    w_u32(packet + 40, xport_gte_read_data(22));
+    poly->p[0].xy.xy = xport_gte_read_data(12);
+    poly->p[1].xy.xy = xport_gte_read_data(13);
+    poly->p[2].xy.xy = xport_gte_read_data(14);
+    poly->p[3].xy.xy = xy3;
+    uv_offset = tex_uv_offset;
+    uv0 = face->tex[0].word;
+    uv1 = face->tex[1].word;
+    uv2 = face->tex[2].word;
+    uv3 = face->tex[3].word;
+    poly->p[0].uv_attr = uv0 + uv_offset;
+    poly->p[1].uv_attr = uv1;
+    poly->p[2].uv_attr = uv2;
+    poly->p[3].uv_attr = uv3;
+    poly->p[3].rgbc.rgbc = xport_gte_read_data(22);
     return uv_offset;
 }
 
-uint32 render_emit_gouraud_quad(uint32 face, uint32 normals, uint32 ordering_table, uint32 arena, uint32 fourth_xy)
+static uint32 render_emit_gouraud_quad(const TMD_PRIMITIVE *face, const SVECTOR *n_vectors, uint32 *ot_entry, uint32 xy3)
 {
-    uint32 packet;
+    uint32 packet_offset;
+    POLY_G4 *poly;
     uint32 tag;
-    uint32 next;
+    uint32 next_offset;
     uint32 flags;
-    uint32 index;
-    uint32 normal;
+    uint32 corner;
+    uint32 n_words[2];
     uint32 color;
     FUNCTION_MARKER(0x80030300, "SLUS_005.43");
-    packet = r_u32(arena);
-    tag = r_u32(ordering_table);
-    w_u32(packet, (tag & 0xFFFFFF) | 0x08000000);
-    w_u32(ordering_table, packet & 0xFFFFFF);
-    next = packet + 36;
-    w_u32(arena, next);
-    flags = mesh_draw_state.primitive_flags;
-    for (index = 0; index < 4; ++index)
+    packet_offset = render_state.list->used;
+    tag = *ot_entry;
+    poly = render_packet_at(render_state.list, packet_offset, sizeof(*poly));
+    poly->tag = tag;
+    setlen(poly, 8);
+    *ot_entry = gpu_packet_link((uintptr)poly);
+    next_offset = packet_offset + (uint32)sizeof(*poly);
+    render_state.list->used = next_offset;
+    flags = mesh_draw_state.prim_flags;
+    for (corner = 0; corner < 4; ++corner)
     {
-        normal = normals + r_u16(face + 8 + index * 4) * 8;
-        xport_gte_write_data(6, r_u32(face + 4));
-        xport_gte_write_data(0, r_u32(normal));
-        xport_gte_write_data(1, r_u32(normal + 4));
+        memcpy(n_words, n_vectors + face->n_idx[corner], sizeof(n_words));
+        xport_gte_write_data(6, face->color);
+        xport_gte_write_data(0, n_words[0]);
+        xport_gte_write_data(1, n_words[1]);
         xport_gte_execute(0x108041B);
         xport_gte_read_data(22);
         color = xport_gte_read_data(22);
-        if (!index)
+        if (!corner)
             color |= flags;
-        w_u32(packet + 4 + index * 8, color);
+        poly->p[corner].rgbc.rgbc = color;
     }
-    w_u32(packet + 8, xport_gte_read_data(12));
-    w_u32(packet + 16, xport_gte_read_data(13));
-    w_u32(packet + 24, xport_gte_read_data(14));
-    w_u32(packet + 32, fourth_xy);
-    return next;
+    poly->p[0].xy.xy = xport_gte_read_data(12);
+    poly->p[1].xy.xy = xport_gte_read_data(13);
+    poly->p[2].xy.xy = xport_gte_read_data(14);
+    poly->p[3].xy.xy = xy3;
+    return next_offset;
 }
 
-static sint32 render_test_flat_quad(const uint16 *depths, const sint32 *screen, uint32 vertex_count,
-    uint32 face, uint32 *fourth_xy, uint32 short_layout)
+static sint32 render_test_flat_quad(const uint16 *depths, const sint32 *scr, uint32 vertex_count, const TMD_PRIMITIVE *face, uint32 *xy3, uint32 untextured)
 {
-    uint32 packed_first;
-    uint32 packed_second;
-    uint32 fourth_index;
-    uint32 first_index;
-    uint32 second_index;
-    uint32 third_index;
-    uint32 backface;
-    uint32 average;
-    sint32 first_depth;
-    sint32 second_depth;
-    sint32 third_depth;
-    sint32 fourth_depth;
-    sint32 near_plane;
-    sint32 visible;
-    sint32 winding;
-    sint32 limit;
-    if (short_layout)
+    if (untextured)
     {
         FUNCTION_MARKER(0x8002F43C, "SLUS_005.43");
-        packed_first = r_u32(face + 8);
-        packed_second = r_u32(face + 12);
-        fourth_index = (uint32)r_s16(face + 16);
     }
     else
     {
         FUNCTION_MARKER(0x8002F42C, "SLUS_005.43");
-        packed_first = r_u32(face + 20);
-        packed_second = r_u32(face + 24);
-        fourth_index = (uint32)r_s16(face + 28);
     }
-    first_index = packed_first >> 16;
-    second_index = packed_second & 0xFFFF;
-    third_index = packed_second >> 16;
-    if (first_index >= vertex_count || second_index >= vertex_count || third_index >= vertex_count ||
-        fourth_index >= vertex_count)
-        abort();
-    near_plane = video_view.near_depth;
-    first_depth = (sint16)depths[first_index];
-    near_plane >>= 1;
-    second_depth = (sint16)depths[second_index];
-    third_depth = (sint16)depths[third_index];
-    fourth_depth = (sint16)depths[fourth_index];
-    near_plane = (sint32)((uint32)near_plane >> 1);
-    visible = (near_plane < first_depth) + (near_plane < second_depth) + (near_plane < third_depth) + (near_plane < fourth_depth);
-    if (!visible)
-        return 0;
-    xport_gte_write_data(12, (uint32)screen[first_index]);
-    xport_gte_write_data(13, (uint32)screen[second_index]);
-    xport_gte_write_data(14, (uint32)screen[third_index]);
-    backface = mesh_draw_state.cull_backfaces;
-    xport_gte_execute(0x1400006);
-    if (backface)
-    {
-        xport_gte_read_data(24);
-        winding = (sint32)xport_gte_read_data(24);
-        if (winding <= 0 || visible != 4)
-            return 0;
-    }
-    *fourth_xy = (uint32)screen[fourth_index];
-    average = ((uint32)first_depth + (uint32)second_depth + (uint32)third_depth + (uint32)fourth_depth) >> 2;
-    limit = video_view.far_depth;
-    face_depth = average;
-    return (sint32)average < limit;
+    return render_quad_visible(depths, scr, vertex_count, face->vertex[0], face->vertex[1], face->vertex[2], ((uint32)(sint16)face->vertex[3]), xy3);
 }
 
-static sint32 render_test_flat_triangle(const uint16 *depths, const sint32 *screen, uint32 vertex_count,
-    uint32 face, uint32 short_layout)
+static sint32 render_test_flat_triangle(const uint16 *depths, const sint32 *scr, uint32 vertex_count, const TMD_PRIMITIVE *face, uint32 untextured)
 {
-    uint32 packed_first;
-    uint32 packed_second;
-    uint32 first_index;
-    uint32 second_index;
-    uint32 third_index;
-    uint32 backface;
-    uint32 result;
-    sint32 near_plane;
-    sint32 first_depth;
-    sint32 second_depth;
-    sint32 third_depth;
-    sint32 visible;
-    sint32 winding;
-    sint32 limit;
-    if (short_layout)
+    if (untextured)
     {
         FUNCTION_MARKER(0x8002F580, "SLUS_005.43");
-        packed_first = r_u32(face + 8);
-        packed_second = r_u32(face + 12);
     }
     else
     {
         FUNCTION_MARKER(0x8002F574, "SLUS_005.43");
-        packed_first = r_u32(face + 16);
-        packed_second = r_u32(face + 20);
     }
-    first_index = packed_first >> 16;
-    second_index = packed_second & 0xFFFF;
-    third_index = packed_second >> 16;
-    if (first_index >= vertex_count || second_index >= vertex_count || third_index >= vertex_count)
-        abort();
-    near_plane = video_view.near_depth;
-    first_depth = (sint16)depths[first_index];
-    near_plane >>= 1;
-    second_depth = (sint16)depths[second_index];
-    third_depth = (sint16)depths[third_index];
-    visible = (near_plane < first_depth) + (near_plane < second_depth) + (near_plane < third_depth);
-    if (!visible)
-        return 0;
-    xport_gte_write_data(12, (uint32)screen[first_index]);
-    xport_gte_write_data(13, (uint32)screen[second_index]);
-    xport_gte_write_data(14, (uint32)screen[third_index]);
-    backface = mesh_draw_state.cull_backfaces;
-    xport_gte_execute(0x1400006);
-    if (backface)
-    {
-        xport_gte_read_data(24);
-        winding = (sint32)xport_gte_read_data(24);
-        if (winding <= 0 || visible != 3)
-            return 0;
-    }
-    xport_gte_write_data(17, (uint32)first_depth);
-    xport_gte_write_data(18, (uint32)second_depth);
-    xport_gte_write_data(19, (uint32)third_depth);
-    xport_gte_execute(0x158002D);
-    xport_gte_read_data(7);
-    result = xport_gte_read_data(7);
-    limit = video_view.far_depth;
-    result <<= 2;
-    face_depth = result;
-    return (sint32)result < limit;
+    return render_triangle_visible(depths, scr, vertex_count, face->vertex[0], face->vertex[1], face->vertex[2]);
 }
 
-uint32 render_emit_textured_flat_triangle(uint32 face, uint32 normals, uint32 ordering_table, uint32 arena, uint32 shade_flags, uint32 primitive_code)
+static uint32 render_emit_textured_flat_triangle(const TMD_PRIMITIVE *face, const SVECTOR *n_vectors, uint32 *ot_entry, uint32 shade_flags, uint32 prim_code)
 {
-    uint32 normal;
-    uint32 packet;
+    uint32 n_words[2];
+    uint32 packet_offset;
+    POLY_FT3 *poly;
     uint32 tag;
     uint32 uv_offset;
-    uint32 first_uv;
-    uint32 second_uv;
-    uint32 third_uv;
+    uint32 uv0;
+    uint32 uv1;
+    uint32 uv2;
     FUNCTION_MARKER(0x8002F2F0, "SLUS_005.43");
-    xport_gte_write_data(6, shade_flags | primitive_code);
-    normal = normals + r_u16(face + 16) * 8;
-    xport_gte_write_data(0, r_u32(normal));
-    xport_gte_write_data(1, r_u32(normal + 4));
-    packet = r_u32(arena);
-    tag = r_u32(ordering_table);
+    xport_gte_write_data(6, shade_flags | prim_code);
+    memcpy(n_words, n_vectors + face->n_idx[0], sizeof(n_words));
+    xport_gte_write_data(0, n_words[0]);
+    xport_gte_write_data(1, n_words[1]);
+    packet_offset = render_state.list->used;
+    tag = *ot_entry;
     xport_gte_execute(0x108041B);
-    w_u32(packet, (tag & 0xFFFFFF) | 0x07000000);
-    w_u32(ordering_table, packet & 0xFFFFFF);
-    w_u32(arena, packet + 32);
-    uv_offset = texture_uv_offset;
-    first_uv = r_u32(face + 4);
-    second_uv = r_u32(face + 8);
-    third_uv = r_u32(face + 12);
-    w_u32(packet + 12, first_uv + uv_offset);
-    w_u32(packet + 20, second_uv);
-    w_u32(packet + 28, third_uv);
-    w_u32(packet + 8, xport_gte_read_data(12));
-    w_u32(packet + 16, xport_gte_read_data(13));
-    w_u32(packet + 24, xport_gte_read_data(14));
-    w_u32(packet + 4, xport_gte_read_data(22));
+    poly = render_packet_at(render_state.list, packet_offset, sizeof(*poly));
+    poly->tag = tag;
+    setlen(poly, 7);
+    *ot_entry = gpu_packet_link((uintptr)poly);
+    render_state.list->used = packet_offset + (uint32)sizeof(*poly);
+    uv_offset = tex_uv_offset;
+    uv0 = face->tex[0].word;
+    uv1 = face->tex[1].word;
+    uv2 = face->tex[2].word;
+    poly->p[0].uv_attr = uv0 + uv_offset;
+    poly->p[1].uv_attr = uv1;
+    poly->p[2].uv_attr = uv2;
+    poly->p[0].xy.xy = xport_gte_read_data(12);
+    poly->p[1].xy.xy = xport_gte_read_data(13);
+    poly->p[2].xy.xy = xport_gte_read_data(14);
+    poly->rgbc.rgbc = xport_gte_read_data(22);
     return uv_offset;
 }
 
-uint32 render_emit_textured_flat_quad(uint32 face, uint32 normals, uint32 ordering_table, uint32 arena, uint32 shade_flags, uint32 primitive_code, uint32 fourth_xy)
+static uint32 render_emit_textured_flat_quad(const TMD_PRIMITIVE *face, const SVECTOR *n_vectors, uint32 *ot_entry, uint32 shade_flags, uint32 prim_code, uint32 xy3)
 {
-    uint32 normal;
-    uint32 packet;
+    uint32 n_words[2];
+    uint32 packet_offset;
+    POLY_FT4 *poly;
     uint32 tag;
     uint32 uv_offset;
-    uint32 first_uv;
-    uint32 second_uv;
-    uint32 third_uv;
-    uint32 fourth_uv;
+    uint32 uv0;
+    uint32 uv1;
+    uint32 uv2;
+    uint32 uv3;
     FUNCTION_MARKER(0x8002F388, "SLUS_005.43");
-    xport_gte_write_data(6, shade_flags | primitive_code);
-    normal = normals + r_u16(face + 20) * 8;
-    xport_gte_write_data(0, r_u32(normal));
-    xport_gte_write_data(1, r_u32(normal + 4));
-    packet = r_u32(arena);
-    tag = r_u32(ordering_table);
+    xport_gte_write_data(6, shade_flags | prim_code);
+    memcpy(n_words, n_vectors + face->n_idx[0], sizeof(n_words));
+    xport_gte_write_data(0, n_words[0]);
+    xport_gte_write_data(1, n_words[1]);
+    packet_offset = render_state.list->used;
+    tag = *ot_entry;
     xport_gte_execute(0x108041B);
-    w_u32(packet, (tag & 0xFFFFFF) | 0x09000000);
-    w_u32(ordering_table, packet & 0xFFFFFF);
-    w_u32(arena, packet + 40);
-    uv_offset = texture_uv_offset;
-    first_uv = r_u32(face + 4);
-    second_uv = r_u32(face + 8);
-    third_uv = r_u32(face + 12);
-    fourth_uv = r_u32(face + 16);
-    w_u32(packet + 12, first_uv + uv_offset);
-    w_u32(packet + 20, second_uv);
-    w_u32(packet + 28, third_uv);
-    w_u32(packet + 36, fourth_uv);
-    w_u32(packet + 8, xport_gte_read_data(12));
-    w_u32(packet + 16, xport_gte_read_data(13));
-    w_u32(packet + 24, xport_gte_read_data(14));
-    w_u32(packet + 32, fourth_xy);
-    w_u32(packet + 4, xport_gte_read_data(22));
+    poly = render_packet_at(render_state.list, packet_offset, sizeof(*poly));
+    poly->tag = tag;
+    setlen(poly, 9);
+    *ot_entry = gpu_packet_link((uintptr)poly);
+    render_state.list->used = packet_offset + (uint32)sizeof(*poly);
+    uv_offset = tex_uv_offset;
+    uv0 = face->tex[0].word;
+    uv1 = face->tex[1].word;
+    uv2 = face->tex[2].word;
+    uv3 = face->tex[3].word;
+    poly->p[0].uv_attr = uv0 + uv_offset;
+    poly->p[1].uv_attr = uv1;
+    poly->p[2].uv_attr = uv2;
+    poly->p[3].uv_attr = uv3;
+    poly->p[0].xy.xy = xport_gte_read_data(12);
+    poly->p[1].xy.xy = xport_gte_read_data(13);
+    poly->p[2].xy.xy = xport_gte_read_data(14);
+    poly->p[3].xy.xy = xy3;
+    poly->rgbc.rgbc = xport_gte_read_data(22);
     return uv_offset;
 }
 
-uint32 render_emit_flat_triangle(uint32 face, uint32 normals, uint32 ordering_table, uint32 arena)
+static uint32 render_emit_flat_triangle(const TMD_PRIMITIVE *face, const SVECTOR *n_vectors, uint32 *ot_entry)
 {
-    uint32 normal;
-    uint32 packet;
+    uint32 n_words[2];
+    uint32 packet_offset;
+    POLY_F3 *poly;
     uint32 tag;
-    uint32 next;
+    uint32 next_offset;
     uint32 flags;
     uint32 color;
     FUNCTION_MARKER(0x8002F6AC, "SLUS_005.43");
-    normal = normals + (r_u32(face + 8) & 0xFFFF) * 8;
-    xport_gte_write_data(6, r_u32(face + 4));
-    xport_gte_write_data(0, r_u32(normal));
-    xport_gte_write_data(1, r_u32(normal + 4));
-    packet = r_u32(arena);
-    tag = r_u32(ordering_table);
+    memcpy(n_words, n_vectors + face->n_idx[0], sizeof(n_words));
+    xport_gte_write_data(6, face->color);
+    xport_gte_write_data(0, n_words[0]);
+    xport_gte_write_data(1, n_words[1]);
+    packet_offset = render_state.list->used;
+    tag = *ot_entry;
     xport_gte_execute(0x108041B);
-    w_u32(packet, (tag & 0xFFFFFF) | 0x04000000);
-    w_u32(ordering_table, packet & 0xFFFFFF);
-    next = packet + 20;
-    flags = mesh_draw_state.primitive_flags;
+    poly = render_packet_at(render_state.list, packet_offset, sizeof(*poly));
+    poly->tag = tag;
+    setlen(poly, 4);
+    *ot_entry = gpu_packet_link((uintptr)poly);
+    next_offset = packet_offset + (uint32)sizeof(*poly);
+    flags = mesh_draw_state.prim_flags;
     xport_gte_read_data(22);
     color = xport_gte_read_data(22);
-    w_u32(packet + 8, xport_gte_read_data(12));
-    w_u32(packet + 12, xport_gte_read_data(13));
-    w_u32(packet + 16, xport_gte_read_data(14));
-    w_u32(packet + 4, color | flags);
-    w_u32(arena, next);
-    return next;
+    poly->p[0].xy = xport_gte_read_data(12);
+    poly->p[1].xy = xport_gte_read_data(13);
+    poly->p[2].xy = xport_gte_read_data(14);
+    poly->rgbc.rgbc = color | flags;
+    render_state.list->used = next_offset;
+    return next_offset;
 }
 
-uint32 render_emit_flat_quad(uint32 face, uint32 normals, uint32 ordering_table, uint32 arena, uint32 fourth_xy)
+static uint32 render_emit_flat_quad(const TMD_PRIMITIVE *face, const SVECTOR *n_vectors, uint32 *ot_entry, uint32 xy3)
 {
-    uint32 normal;
-    uint32 packet;
+    uint32 n_words[2];
+    uint32 packet_offset;
+    POLY_F4 *poly;
     uint32 tag;
-    uint32 next;
+    uint32 next_offset;
     uint32 color;
     FUNCTION_MARKER(0x8002F738, "SLUS_005.43");
-    normal = normals + (r_u32(face + 8) & 0xFFFF) * 8;
-    xport_gte_write_data(6, r_u32(face + 4));
-    xport_gte_write_data(0, r_u32(normal));
-    xport_gte_write_data(1, r_u32(normal + 4));
-    packet = r_u32(arena);
-    tag = r_u32(ordering_table);
+    memcpy(n_words, n_vectors + face->n_idx[0], sizeof(n_words));
+    xport_gte_write_data(6, face->color);
+    xport_gte_write_data(0, n_words[0]);
+    xport_gte_write_data(1, n_words[1]);
+    packet_offset = render_state.list->used;
+    tag = *ot_entry;
     xport_gte_execute(0x108041B);
-    w_u32(packet, (tag & 0xFFFFFF) | 0x05000000);
-    w_u32(ordering_table, packet & 0xFFFFFF);
-    next = packet + 24;
-    (void)mesh_draw_state.primitive_flags;
+    poly = render_packet_at(render_state.list, packet_offset, sizeof(*poly));
+    poly->tag = tag;
+    setlen(poly, 5);
+    *ot_entry = gpu_packet_link((uintptr)poly);
+    next_offset = packet_offset + (uint32)sizeof(*poly);
+    (void)mesh_draw_state.prim_flags;
     xport_gte_read_data(22);
     color = xport_gte_read_data(22);
-    w_u32(packet + 8, xport_gte_read_data(12));
-    w_u32(packet + 12, xport_gte_read_data(13));
-    w_u32(packet + 16, xport_gte_read_data(14));
-    w_u32(packet + 20, fourth_xy);
-    w_u32(packet + 4, color);
-    w_u32(arena, next);
-    return next;
+    poly->p[0].xy = xport_gte_read_data(12);
+    poly->p[1].xy = xport_gte_read_data(13);
+    poly->p[2].xy = xport_gte_read_data(14);
+    poly->p[3].xy = xy3;
+    poly->rgbc.rgbc = color;
+    render_state.list->used = next_offset;
+    return next_offset;
 }
 
-void draw_set_color_rgb(uint32 red, uint32 green, uint32 blue)
+void draw_set_color_rgb(uint32 r, uint32 g, uint32 b)
 {
     FUNCTION_MARKER(0x80021EC8, "SLUS_005.43");
-    draw_color.red = red;
-    draw_color.green = green;
-    draw_color.blue = blue;
+    draw_color.r = r;
+    draw_color.g = g;
+    draw_color.b = b;
 }
 
 sint32 draw_set_color_packed(sint32 color)
 {
-    sint32 result;
+    sint32 shifted_gb;
     FUNCTION_MARKER(0x80021EE8, "SLUS_005.43");
-    result = color >> 8;
-    draw_color.red = color;
+    shifted_gb = color >> 8;
+    draw_color.r = color;
     color >>= 16;
-    draw_color.green = result;
-    draw_color.blue = color;
-    return result;
+    draw_color.g = shifted_gb;
+    draw_color.b = color;
+    return shifted_gb;
 }
 
-void render_emit_mesh_primitives(uint32 mesh)
+void render_emit_mesh_prims(const MODEL_GEOMETRY *mesh)
 {
-    sint32 *screen;
+    sint32 *scr;
     uint16 *depths;
-    uint32 vertices;
+    const SVECTOR *vertices;
     sint32 vertex_count;
-    uint32 face;
-    uint32 count;
-    uint32 normals;
-    uint32 ordering_table;
+    const TMD_PRIMITIVE *face;
+    uint32 remaining_prims;
+    const SVECTOR *n_vectors;
     uint32 shade_flags;
     uint32 depth_mode;
-    uint32 diagnostic;
-    uint32 primitive_code;
-    uint32 code;
-    uint32 depth;
+    uint32 prim_code;
+    uint32 opcode;
     uint32 bucket;
-    uint32 scaled;
-    uint32 slot;
-    uint32 fourth_xy;
+    uint32 scaled_depth;
+    uint32 *ot_entry;
+    uint32 xy3;
     sint32 visible;
     FUNCTION_MARKER(0x8002F1E4, "SLUS_005.43");
-    screen = geometry_workspace.scratch.compact.screen;
+    scr = geometry_workspace.scratch.compact.scr;
     depths = geometry_workspace.scratch.compact.depth;
-    vertices = r_u32(mesh);
-    vertex_count = r_s32(mesh + 4);
-    if (vertex_count < 0 || vertex_count > 510)
+    vertices = mesh->vertices;
+    vertex_count = mesh->vertex_count;
+    if (!mesh->prims || vertex_count <= 0 || vertex_count > 510)
         abort();
     if (vertex_count >= 169)
     {
-        screen = geometry_workspace.scratch.screen;
+        scr = geometry_workspace.scratch.scr;
         depths = geometry_workspace.raw_depth;
         if (vertex_count >= 257)
         {
-            screen = geometry_workspace.raw_screen;
+            scr = geometry_workspace.raw_scr;
             depths = geometry_workspace.scratch.depth;
         }
     }
-    mesh_project_vertices(vertices, screen, depths, vertex_count);
-    face = r_u32(mesh + 16);
-    count = r_u32(mesh + 20);
-    normals = r_u32(mesh + 8);
-    ordering_table = r_u32(0x800421AC);
+    mesh_project_vertices(vertices, scr, depths, vertex_count);
+    face = mesh->prims;
+    remaining_prims = mesh->prim_count;
+    n_vectors = mesh->n_vectors;
     shade_flags = mesh_draw_state.shade_flags;
     depth_mode = mesh_draw_state.depth_mode;
-    diagnostic = mesh_diagnostic;
-    if (!count)
+    if (!remaining_prims)
         return;
-    if (diagnostic)
+    if (mesh_diagnostic)
     {
         trap(0x407);
         return;
     }
     do
     {
-        code = r_u8(face + 3);
-        primitive_code = code << 24;
-        code &= 0xFC;
-        if (code < 0x20)
+        opcode = face->code;
+        prim_code = opcode << 24;
+        opcode &= 0xFC;
+        if (opcode < 0x20)
             goto next_face;
-        switch (code)
+        switch (opcode)
         {
-        case 0x20:
-            visible = render_test_flat_triangle(depths, screen, (uint32)vertex_count, face, 1);
-            break;
-        case 0x24:
-            visible = render_test_flat_triangle(depths, screen, (uint32)vertex_count, face, 0);
-            break;
-        case 0x28:
-            visible = render_test_flat_quad(depths, screen, (uint32)vertex_count, face, &fourth_xy, 1);
-            break;
-        case 0x2C:
-            visible = render_test_flat_quad(depths, screen, (uint32)vertex_count, face, &fourth_xy, 0);
-            break;
-        case 0x30:
-            FUNCTION_MARKER(0x8002FCA0, "SLUS_005.43");
-            visible = render_test_textured_triangle(depths, screen, (uint32)vertex_count, face, 1);
-            break;
-        case 0x34:
-            FUNCTION_MARKER(0x8002FB30, "SLUS_005.43");
-            visible = render_test_textured_triangle(depths, screen, (uint32)vertex_count, face, 0);
-            break;
-        case 0x38:
-            FUNCTION_MARKER(0x8002FD58, "SLUS_005.43");
-            visible = render_test_textured_quad(depths, screen, (uint32)vertex_count, face, &fourth_xy, 1);
-            break;
-        case 0x3C:
-            FUNCTION_MARKER(0x8002FBE8, "SLUS_005.43");
-            visible = render_test_textured_quad(depths, screen, (uint32)vertex_count, face, &fourth_xy, 0);
-            break;
-        default:
-            abort();
+            case 0x20:
+                visible = render_test_flat_triangle(depths, scr, vertex_count, face, 1);
+                break;
+            case 0x24:
+                visible = render_test_flat_triangle(depths, scr, vertex_count, face, 0);
+                break;
+            case 0x28:
+                visible = render_test_flat_quad(depths, scr, vertex_count, face, &xy3, 1);
+                break;
+            case 0x2C:
+                visible = render_test_flat_quad(depths, scr, vertex_count, face, &xy3, 0);
+                break;
+            case 0x30:
+                FUNCTION_MARKER(0x8002FCA0, "SLUS_005.43");
+                visible = render_test_gouraud_triangle(depths, scr, vertex_count, face, 1);
+                break;
+            case 0x34:
+                FUNCTION_MARKER(0x8002FB30, "SLUS_005.43");
+                visible = render_test_gouraud_triangle(depths, scr, vertex_count, face, 0);
+                break;
+            case 0x38:
+                FUNCTION_MARKER(0x8002FD58, "SLUS_005.43");
+                visible = render_test_gouraud_quad(depths, scr, vertex_count, face, &xy3, 1);
+                break;
+            case 0x3C:
+                FUNCTION_MARKER(0x8002FBE8, "SLUS_005.43");
+                visible = render_test_gouraud_quad(depths, scr, vertex_count, face, &xy3, 0);
+                break;
+            default:
+                abort();
         }
-        depth = face_depth;
         if (visible == 1)
         {
             if (depth_mode == 0xFFFFFFFF)
-                bucket = depth >> 8;
+                bucket = face_depth >> 8;
             else if ((sint32)depth_mode < 0x1140)
             {
-                scaled = depth << (mesh_draw_state.depth_shift & 31);
-                if ((sint32)scaled < 0x3FFF)
-                    bucket = 64 + (scaled >> 6);
+                scaled_depth = face_depth << (mesh_draw_state.depth_shift & 31);
+                if ((sint32)scaled_depth < 0x3FFF)
+                    bucket = 64 + (scaled_depth >> 6);
                 else
-                    bucket = 320 + (scaled >> 11);
+                    bucket = 320 + (scaled_depth >> 11);
             }
             else
                 bucket = depth_mode;
             if ((sint32)bucket >= 0x114F)
                 bucket = 0x114F;
-            slot = ordering_table + (bucket << 2);
-            switch (code)
+            ot_entry = render_bucket(bucket);
+            switch (opcode)
             {
-            case 0x20:
-                render_emit_flat_triangle(face, normals, slot, 0x80040690);
-                break;
-            case 0x24:
-                render_emit_textured_flat_triangle(face, normals, slot, 0x80040690, shade_flags, primitive_code);
-                break;
-            case 0x28:
-                render_emit_flat_quad(face, normals, slot, 0x80040690, fourth_xy);
-                break;
-            case 0x2C:
-                render_emit_textured_flat_quad(face, normals, slot, 0x80040690, shade_flags, primitive_code, fourth_xy);
-                break;
-            case 0x30:
-                render_emit_gouraud_triangle(face, normals, slot, 0x80040690);
-                break;
-            case 0x34:
-                render_emit_textured_gouraud_triangle(face, normals, slot, 0x80040690, shade_flags, primitive_code);
-                break;
-            case 0x38:
-                render_emit_gouraud_quad(face, normals, slot, 0x80040690, fourth_xy);
-                break;
-            case 0x3C:
-                render_emit_textured_gouraud_quad(face, normals, slot, 0x80040690, shade_flags, primitive_code, fourth_xy);
-                break;
+                case 0x20:
+                    render_emit_flat_triangle(face, n_vectors, ot_entry);
+                    break;
+                case 0x24:
+                    render_emit_textured_flat_triangle(face, n_vectors, ot_entry, shade_flags, prim_code);
+                    break;
+                case 0x28:
+                    render_emit_flat_quad(face, n_vectors, ot_entry, xy3);
+                    break;
+                case 0x2C:
+                    render_emit_textured_flat_quad(face, n_vectors, ot_entry, shade_flags, prim_code, xy3);
+                    break;
+                case 0x30:
+                    render_emit_gouraud_triangle(face, n_vectors, ot_entry);
+                    break;
+                case 0x34:
+                    render_emit_textured_gouraud_triangle(face, n_vectors, ot_entry, shade_flags, prim_code);
+                    break;
+                case 0x38:
+                    render_emit_gouraud_quad(face, n_vectors, ot_entry, xy3);
+                    break;
+                case 0x3C:
+                    render_emit_textured_gouraud_quad(face, n_vectors, ot_entry, shade_flags, prim_code, xy3);
+                    break;
             }
         }
-next_face:
-        code = ((uint32)r_u8(face + 1) + 1) << 2;
-        --count;
-        face += code;
-    } while (count);
+    next_face:
+        --remaining_prims;
+        ++face;
+    } while (remaining_prims);
 }
 
-sint32 game_bind_mesh_effect_texture(uint32 texture, uint32 slot)
+sint32 mesh_effect_bind_tex(uint32 atlas_idx, uint32 slot)
 {
     MESH_EFFECT_TEXTURE *binding;
-    const ATLAS_ENTRY *source;
+    const ATLAS_ENTRY *atlas;
     FUNCTION_MARKER(0x800BB828, "GAME.OVL");
-    binding = &mesh_effect_textures[slot];
-    source = &texture_atlas[texture];
-    binding->page_x = source->x;
-    binding->page_y = source->y;
-    binding->width = (uint32)source->width << 2;
-    binding->height = (uint32)source->height;
-    binding->u = ((uint32)binding->page_x & 63u) << 2;
+    binding = &mesh_effect_tex[slot];
+    atlas = &tex_atlas[atlas_idx];
+    binding->page_x = atlas->x;
+    binding->page_y = atlas->y;
+    binding->width = (uint32)atlas->width << 2;
+    binding->height = atlas->height;
+    binding->u = (binding->page_x & 63u) << 2;
     binding->v = (uint8)binding->page_y;
-    binding->clut_x = source->clut_x;
-    binding->clut_y = source->clut_y;
+    binding->clut_x = atlas->clut_x;
+    binding->clut_y = atlas->clut_y;
     return binding->clut_y;
 }
 
-void mesh_effect_set_uv(POLY_FT4 *quad, const MESH_EFFECT_TEXTURE *texture)
+void mesh_effect_set_uv(POLY_FT4 *poly, const MESH_EFFECT_TEXTURE *tex)
 {
-    uint8 right = (uint8)(texture->u + texture->width - 1u);
-    uint8 bottom = (uint8)(texture->v + texture->height - 1u);
+    uint8 right = (uint8)(tex->u + tex->width - 1);
+    uint8 bottom = (uint8)(tex->v + tex->height - 1);
 
-    quad->p[0].uv.u = (uint8)texture->u;
-    quad->p[0].uv.v = (uint8)texture->v;
-    quad->p[1].uv.u = right;
-    quad->p[1].uv.v = (uint8)texture->v;
-    quad->p[2].uv.u = (uint8)texture->u;
-    quad->p[2].uv.v = bottom;
-    quad->p[3].uv.u = right;
-    quad->p[3].uv.v = bottom;
+    poly->p[0].uv.u = (uint8)tex->u;
+    poly->p[0].uv.v = (uint8)tex->v;
+    poly->p[1].uv.u = right;
+    poly->p[1].uv.v = (uint8)tex->v;
+    poly->p[2].uv.u = (uint8)tex->u;
+    poly->p[2].uv.v = bottom;
+    poly->p[3].uv.u = right;
+    poly->p[3].uv.v = bottom;
 }
 
-void game_draw_mesh_effect_quad(SVECTOR *first, SVECTOR *second, SVECTOR *third, SVECTOR *fourth, uint32 texture, uint32 color, uint32 transparent)
+void mesh_effect_draw_quad(SVECTOR *v0, SVECTOR *v1, SVECTOR *v2, SVECTOR *v3, uint32 tex_slot, uint32 color, uint32 transparent)
 {
     const MESH_EFFECT_TEXTURE *binding;
-    uint32 packet, ordering;
-    sint32 projection, flags, screen;
-    POLY_FT4 *primitive;
+    uint32 packet_offset;
+    uint32 *ot;
+    sint32 proj, flags, scr;
+    POLY_FT4 *poly;
     FUNCTION_MARKER(0x800BB600, "GAME.OVL");
-    packet = r_u32(0x80040690u);
-    w_u32(0x80040690u, packet + 40u);
-    primitive = (POLY_FT4 *)psx_addr(packet, sizeof(POLY_FT4));
-    primitive->rgbc.rgbc = color;
-    RotTransPers(first, &screen, &projection, &flags);
-    primitive->p[0].xy.xy = (uint32)screen;
-    RotTransPers(second, &screen, &projection, &flags);
-    primitive->p[1].xy.xy = (uint32)screen;
-    RotTransPers(third, &screen, &projection, &flags);
-    primitive->p[2].xy.xy = (uint32)screen;
-    RotTransPers(fourth, &screen, &projection, &flags);
-    primitive->p[3].xy.xy = (uint32)screen;
-    SetPolyFT4(primitive);
-    binding = &mesh_effect_textures[texture];
-    mesh_effect_set_uv(primitive, binding);
-    primitive->p[1].attr = GetTPage(0, 1, binding->page_x, binding->page_y);
-    primitive->p[0].attr = GetClut(binding->clut_x, binding->clut_y);
-    SetSemiTrans(primitive, transparent);
-    ordering = r_u32(0x8004608Cu);
-    AddPrim(psx_addr(ordering + 112u, 4u), primitive);
+    packet_offset = render_state.list->used;
+    render_state.list->used = packet_offset + 40;
+    poly = (POLY_FT4 *)render_packet_at(render_state.list, packet_offset, sizeof(POLY_FT4));
+    poly->rgbc.rgbc = color;
+    RotTransPers(v0, &scr, &proj, &flags);
+    poly->p[0].xy.xy = scr;
+    RotTransPers(v1, &scr, &proj, &flags);
+    poly->p[1].xy.xy = scr;
+    RotTransPers(v2, &scr, &proj, &flags);
+    poly->p[2].xy.xy = scr;
+    RotTransPers(v3, &scr, &proj, &flags);
+    poly->p[3].xy.xy = scr;
+    SetPolyFT4(poly);
+    binding = &mesh_effect_tex[tex_slot];
+    mesh_effect_set_uv(poly, binding);
+    poly->p[1].attr = GetTPage(0, 1, binding->page_x, binding->page_y);
+    poly->p[0].attr = GetClut(binding->clut_x, binding->clut_y);
+    SetSemiTrans(poly, transparent);
+    ot = render_state.active->ot;
+    AddPrim(ot, poly);
+}
+
+uint32 render_ellipse_fan(uint32 x, uint32 y, uint32 radius, uint32 color, uint32 depth)
+{
+    POLY_G3 *poly;
+    uint32 angle = 0;
+    uint32 cur_x;
+    uint32 cur_y;
+    uint32 next_x;
+    uint32 next_y;
+    uint32 packet_offset;
+    uint32 *ot_entry;
+    uint32 bucket_depth;
+    uint32 packet_link;
+    FUNCTION_MARKER(0x8001EAAC, "SLUS_005.43");
+    FUNCTION_MARKER(0x8001EAB0, "SLUS_005.43");
+    do
+    {
+        cur_x = x + ((sint32)(render_s_table[angle & 0xFFF] * radius) >> 12);
+        cur_y = y + ((sint32)(render_s_table[angle + 1024 & 0xFFF] * radius) >> 13);
+        angle += 256;
+        next_x = x + ((sint32)(render_s_table[angle & 0xFFF] * radius) >> 12);
+        next_y = y + ((sint32)(render_s_table[angle + 1024 & 0xFFF] * radius) >> 13);
+        packet_offset = render_state.list->used;
+        poly = render_packet_at(render_state.list, packet_offset, sizeof(*poly));
+        poly->p[0].rgbc.rgbc = color;
+        poly->p[1].rgbc.rgbc = 0;
+        poly->p[2].rgbc.rgbc = 0;
+        setPolyG3(poly);
+        poly->p[0].rgbc.code |= 2;
+        poly->p[0].xy.x = (sint16)(uint16)x;
+        poly->p[0].xy.y = (sint16)(uint16)y;
+        poly->p[1].xy.x = (sint16)(uint16)cur_x;
+        poly->p[1].xy.y = (sint16)(uint16)cur_y;
+        poly->p[2].xy.x = (sint16)(uint16)next_x;
+        poly->p[2].xy.y = (sint16)(uint16)next_y;
+        bucket_depth = depth;
+        if ((sint32)bucket_depth < 0x4000)
+        {
+            if ((sint32)bucket_depth < 0)
+                bucket_depth = 0;
+            ot_entry = render_bucket((bucket_depth >> 6) + 64);
+        }
+        else
+        {
+            if ((sint32)(bucket_depth - 0x3FFFFE) > 0)
+                bucket_depth = 0x3FFFFE;
+            ot_entry = render_bucket((bucket_depth >> 11) + 320);
+        }
+        AddPrim(ot_entry, poly);
+        packet_link = *ot_entry;
+        render_state.list->used += 28;
+    } while ((sint32)(angle - 4096) < 0);
+    return packet_link;
 }

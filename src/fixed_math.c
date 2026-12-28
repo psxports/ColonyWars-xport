@@ -1,49 +1,49 @@
-#include "game_functions.h"
 #include <stdlib.h>
 
-sint32 vector_length_approx(sint32 x, sint32 y, sint32 z)
+#include "game_functions.h"
+
+static sint32 integer_sign(sint32 val);
+
+sint32 vector_len_approx(sint32 x, sint32 y, sint32 z)
 {
-    uint32 ax;
-    uint32 ay;
-    uint32 az;
+    uint32 abs_x, xz_len;
+    uint32 abs_y;
+    uint32 abs_z;
     uint32 larger;
     uint32 smaller;
-    uint32 value;
     FUNCTION_MARKER(0x8002E310, "SLUS_005.43");
-    ax = x < 0 ? 0 - (uint32)x : (uint32)x;
-    ay = y < 0 ? 0 - (uint32)y : (uint32)y;
-    az = z < 0 ? 0 - (uint32)z : (uint32)z;
-    if ((sint32)ax < (sint32)az)
+    abs_x = x < 0 ? 0 - (uint32)x : (uint32)x;
+    abs_y = y < 0 ? 0 - (uint32)y : (uint32)y;
+    abs_z = z < 0 ? 0 - (uint32)z : (uint32)z;
+    if ((sint32)abs_x < (sint32)abs_z)
     {
-        larger = az;
-        smaller = ax;
+        larger = abs_z;
+        smaller = abs_x;
     }
     else
     {
-        larger = ax;
-        smaller = az;
+        larger = abs_x;
+        smaller = abs_z;
     }
-    value = (larger << 4) + (smaller << 2) + smaller;
-    ax = (uint32)((sint32)value >> 4);
-    if ((sint32)ax < (sint32)ay)
+    xz_len = (sint32)((larger << 4) + (smaller << 2) + smaller) >> 4;
+    if ((sint32)xz_len < (sint32)abs_y)
     {
-        larger = ay;
-        smaller = ax;
+        larger = abs_y;
+        smaller = xz_len;
     }
     else
     {
-        larger = ax;
-        smaller = ay;
+        larger = xz_len;
+        smaller = abs_y;
     }
-    value = (larger << 4) + (smaller << 2) + smaller;
-    return (sint32)value >> 4;
+    return (sint32)((larger << 4) + (smaller << 2) + smaller) >> 4;
 }
 
 sint32 math_scale_cos(uint32 scale, uint32 angle)
 {
     uint32 product;
     FUNCTION_MARKER(0x8002E188, "SLUS_005.43");
-    product = (uint32)rcos((sint32)(angle & 0xFFF)) * scale;
+    product = rcos(angle & 0xFFF) * scale;
     return (sint32)product >> 12;
 }
 
@@ -51,108 +51,201 @@ sint32 math_scale_sin(uint32 scale, uint32 angle)
 {
     uint32 product;
     FUNCTION_MARKER(0x8002E1C0, "SLUS_005.43");
-    product = (uint32)rsin((sint32)(angle & 0xFFF)) * scale;
+    product = rsin(angle & 0xFFF) * scale;
     return (sint32)product >> 12;
 }
 
-sint32 angle_cosine(uint32 angle)
+sint32 angle_c(uint32 angle)
 {
     FUNCTION_MARKER(0x8002E1F8, "SLUS_005.43");
-    return rcos((sint32)(angle & 0xFFF));
+    return rcos(angle & 0xFFF);
 }
 
-sint32 angle_sine(uint32 angle)
+sint32 angle_s(uint32 angle)
 {
     FUNCTION_MARKER(0x8002E218, "SLUS_005.43");
-    return rsin((sint32)(angle & 0xFFF));
+    return rsin(angle & 0xFFF);
 }
 
-sint32 angle_atan2(sint32 y, sint32 x)
+sint32 vector_subtract(VECTOR *lhs, VECTOR *rhs, VECTOR *output)
 {
-    FUNCTION_MARKER(0x8002E238, "SLUS_005.43");
-    return ratan2(y, x);
-}
-
-sint32 vector_subtract_native(VECTOR *first, VECTOR *second, VECTOR *output)
-{
-    sint32 result;
+    sint32 delta_z;
     FUNCTION_MARKER(0x8002C910, "SLUS_005.43");
-    output->vx = (sint32)((uint32)first->vx - (uint32)second->vx);
-    output->vy = (sint32)((uint32)first->vy - (uint32)second->vy);
-    result = (sint32)((uint32)first->vz - (uint32)second->vz);
-    output->vz = result;
-    return result;
+    output->vx = (uint32)lhs->vx - (uint32)rhs->vx;
+    output->vy = (uint32)lhs->vy - (uint32)rhs->vy;
+    delta_z = (uint32)lhs->vz - (uint32)rhs->vz;
+    output->vz = delta_z;
+    return delta_z;
 }
 
-sint32 vector_dot_native(VECTOR *first, VECTOR *second)
+static sint32 vector_dot(VECTOR *lhs, VECTOR *rhs)
 {
-    uint32 x;
-    uint32 y;
-    uint32 z;
     FUNCTION_MARKER(0x8002C9A4, "SLUS_005.43");
-    x = (uint32)first->vx * (uint32)second->vx;
-    y = (uint32)first->vy * (uint32)second->vy;
-    z = (uint32)first->vz * (uint32)second->vz;
-    return (sint32)(x + y + z);
+    return (sint32)((uint32)lhs->vx * (uint32)rhs->vx + (uint32)lhs->vy * (uint32)rhs->vy + (uint32)lhs->vz * (uint32)rhs->vz);
 }
 
-sint32 vector_project_native(VECTOR *first, VECTOR *axis, VECTOR *output)
+sint32 vector_project(VECTOR *input, VECTOR *axis, VECTOR *output)
 {
     uint32 factor;
-    sint32 result;
+    sint32 proj_z;
     FUNCTION_MARKER(0x8002CB8C, "SLUS_005.43");
-    factor = (uint32)(vector_dot_native(first, axis) >> 12);
-    output->vx = (sint32)((uint32)axis->vx * factor) >> 12;
-    output->vy = (sint32)((uint32)axis->vy * factor) >> 12;
-    result = (sint32)((uint32)axis->vz * factor) >> 12;
-    output->vz = result;
-    return result;
+    factor = vector_dot(input, axis) >> 12;
+    output->vx = (sint32)(axis->vx * factor) >> 12;
+    output->vy = (sint32)(axis->vy * factor) >> 12;
+    proj_z = (sint32)(axis->vz * factor) >> 12;
+    output->vz = proj_z;
+    return proj_z;
 }
 
-sint32 vector_length_approx2(sint32 first, sint32 second)
+uint32 math_divide_mips(uint32 numerator, uint32 denominator)
 {
-    uint32 maximum;
-    uint32 minimum;
-    uint32 result;
-    FUNCTION_MARKER(0x8002E2C4, "SLUS_005.43");
-    if (first < 0)
-        first = (sint32)(0 - (uint32)first);
-    if (second < 0)
-        second = (sint32)(0 - (uint32)second);
-    if (first < second)
-    {
-        maximum = (uint32)second;
-        minimum = (uint32)first;
-    }
-    else
-    {
-        maximum = (uint32)first;
-        minimum = (uint32)second;
-    }
-    result = (maximum << 4) + (minimum << 2) + minimum;
-    return (sint32)result >> 4;
-}
-
-uint32 divide_signed_words(uint32 numerator, uint32 denominator)
-{
-    if (denominator == 0u)
-        xport_mips_break(7u);
-    if (denominator == 0xFFFFFFFFu && numerator == 0x80000000u)
-        xport_mips_break(0x5Du);
+    if (denominator == 0)
+        xport_mips_break(7);
+    if (denominator == 0xFFFFFFFF && numerator == 0x80000000)
+        xport_mips_break(0x5D);
     return (uint32)((sint64)(sint32)numerator / (sint32)denominator);
 }
 
-uint32 checked_signed_subtract(uint32 first, uint32 second, uint32 pc)
+uint32 math_add_checked(uint32 lhs, uint32 rhs, uint32 pc)
 {
-    sint64 result = (sint64)(sint32)first - (sint32)second;
+    sint64 result = (sint64)(sint32)lhs + (sint32)rhs;
     if (result < -2147483647LL - 1 || result > 2147483647LL)
         xport_mips_overflow_exception(pc);
     return (uint32)result;
 }
 
-sint32 checked_signed_quotient(uint32 numerator, uint32 denominator)
+uint32 math_subtract_checked(uint32 lhs, uint32 rhs, uint32 pc)
 {
-    if (denominator == 0 || (numerator == 0x80000000u && denominator == 0xFFFFFFFFu))
+    sint64 result = (sint64)(sint32)lhs - (sint32)rhs;
+    if (result < -2147483647LL - 1 || result > 2147483647LL)
+        xport_mips_overflow_exception(pc);
+    return (uint32)result;
+}
+
+sint32 math_divide_checked(uint32 numerator, uint32 denominator)
+{
+    if (denominator == 0 || numerator == 0x80000000 && denominator == 0xFFFFFFFF)
         abort();
     return (sint32)numerator / (sint32)denominator;
+}
+
+VECTOR *matrix_apply_transposed_short(const MATRIX *matrix, SVECTOR *input, VECTOR *output)
+{
+    MATRIX transposed;
+    FUNCTION_MARKER(0x80097BE8, "GAME.OVL");
+    transposed.m[0][0] = matrix->m[0][0];
+    transposed.m[0][1] = matrix->m[1][0];
+    transposed.m[0][2] = matrix->m[2][0];
+    transposed.m[1][0] = matrix->m[0][1];
+    transposed.m[1][1] = matrix->m[1][1];
+    transposed.m[1][2] = matrix->m[2][1];
+    transposed.m[2][0] = matrix->m[0][2];
+    transposed.m[2][1] = matrix->m[1][2];
+    transposed.m[2][2] = matrix->m[2][2];
+    return ApplyMatrix(&transposed, input, output);
+}
+
+sint32 vector_reflect(const VECTOR *input, const VECTOR *n, VECTOR *output)
+{
+    VECTOR reflected;
+    uint32 twice_dot;
+    FUNCTION_MARKER(0x80097C70, "GAME.OVL");
+    twice_dot = ((uint32)((sint32)((uint32)n->vx * (uint32)input->vx) >> 12) + (uint32)((sint32)(((uint32)n->vy) * ((uint32)input->vy)) >> 12) + (uint32)((sint32)(((uint32)n->vz) * ((uint32)input->vz)) >> 12)) << 1;
+    reflected.vx = (uint32)input->vx - (uint32)((sint32)(twice_dot * n->vx) >> 12);
+    reflected.vy = ((uint32)input->vy) - (uint32)((sint32)(twice_dot * n->vy) >> 12);
+    reflected.vz = ((uint32)input->vz) - (uint32)((sint32)(twice_dot * n->vz) >> 12);
+    return vector_normalize(&reflected, output);
+}
+
+sint32 game_limit_signed_step(sint32 step, sint32 limit)
+{
+    FUNCTION_MARKER(0x80081CD8, "GAME.OVL");
+    if (limit < (sint32)(step < 0 ? 0u - step : (uint32)step))
+        return step > 0 ? limit : (sint32)(0u - limit);
+    return step;
+}
+
+MATRIX *matrix_multiply_transposed_right(MATRIX *left, const MATRIX *right, MATRIX *output)
+{
+    MATRIX transposed;
+    FUNCTION_MARKER(0x80081614, "GAME.OVL");
+    transposed.m[0][0] = right->m[0][0];
+    transposed.m[1][0] = right->m[0][1];
+    transposed.m[2][0] = right->m[0][2];
+    transposed.m[0][1] = right->m[1][0];
+    transposed.m[1][1] = right->m[1][1];
+    transposed.m[2][1] = right->m[1][2];
+    transposed.m[0][2] = right->m[2][0];
+    transposed.m[1][2] = right->m[2][1];
+    transposed.m[2][2] = right->m[2][2];
+    return MulMatrix0(left, &transposed, output);
+}
+
+sint32 game_reduce_without_sign_change(sint32 val, uint32 step)
+{
+    sint32 sign;
+    uint32 result;
+    FUNCTION_MARKER(0x8008197C, "GAME.OVL");
+    sign = integer_sign(val);
+    result = val + integer_sign(val) * (0 - step);
+    return integer_sign((sint32)result) == sign ? (sint32)result : 0;
+}
+
+void vector_normalize_dir(VECTOR *output, VECTOR *input)
+{
+    uint32 x, y, z;
+    sint32 len;
+    FUNCTION_MARKER(0x800AE92C, "GAME.OVL");
+    for (;;)
+    {
+        if ((sint32)((sint32)(uint32)input->vx < 0 ? 0u - input->vx : (uint32)input->vx) <= 32768 && (sint32)((sint32)(uint32)input->vy < 0 ? 0u - input->vy : (uint32)input->vy) <= 32768 && (sint32)((sint32)(uint32)input->vz < 0 ? 0u - input->vz : (uint32)input->vz) <= 32768)
+            break;
+        input->vy >>= 1;
+        input->vx >>= 1;
+        input->vz >>= 1;
+    }
+    x = input->vx;
+    y = input->vy;
+    z = input->vz;
+    len = SquareRoot0((sint32)(x * x + y * y + z * z));
+    if (len <= 0)
+        len = 1;
+    output->vx = (sint32)((uint32)input->vx << 12) / len;
+    output->vy = (sint32)((uint32)input->vy << 12) / len;
+    output->vz = (sint32)((uint32)input->vz << 12) / len;
+}
+
+uint32 math_shift_right_signed(uint32 val, uint32 shift)
+{
+    return (uint32)((sint32)val >> (shift & 31));
+}
+
+VECTOR *matrix_apply_transposed(const MATRIX *matrix, VECTOR *input, VECTOR *output)
+{
+    MATRIX transposed;
+    FUNCTION_MARKER(0x80097B60, "GAME.OVL");
+    transposed.m[0][0] = matrix->m[0][0];
+    transposed.m[0][1] = matrix->m[1][0];
+    transposed.m[0][2] = matrix->m[2][0];
+    transposed.m[1][0] = matrix->m[0][1];
+    transposed.m[1][1] = matrix->m[1][1];
+    transposed.m[1][2] = matrix->m[2][1];
+    transposed.m[2][0] = matrix->m[0][2];
+    transposed.m[2][1] = matrix->m[1][2];
+    transposed.m[2][2] = matrix->m[2][2];
+    return ApplyMatrixLV(&transposed, input, output);
+}
+
+static sint32 integer_sign(sint32 val)
+{
+    FUNCTION_MARKER(0x8002E09C, "SLUS_005.43");
+    return val > 0 ? 1 : val >> 31;
+}
+
+sint32 integer_shift_away(sint32 val, uint32 shift)
+{
+    sint32 sign;
+    FUNCTION_MARKER(0x8002E048, "SLUS_005.43");
+    sign = integer_sign(val);
+    return (sint32)((0u - sign) * ((sint32)(0 - (val < 0 ? 0u - val : (uint32)val)) >> (shift & 31)));
 }
