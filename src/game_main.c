@@ -14,6 +14,8 @@ static uint32 quit_requested;
 
 void xport_main(void)
 {
+    psx_native_set_vblank_present(0);
+    frame_set_service(FIELD_NONE);
     overlay_mode = 2;
     camera_state.basis_selector = 1;
     render_init_depth_mode();

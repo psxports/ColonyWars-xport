@@ -35,7 +35,8 @@ extern const SCENE_LOADING scene_loading_defaults;
 
 sint32 level_load_callback(sint32 mode);
 void scene_suspend_loading(void);
-PsxInterruptCallback scene_resume_loading(void);
+void scene_resume_loading(void);
+void scene_tick_loading(void);
 sint32 scene_stop_loading(void);
 
 #endif

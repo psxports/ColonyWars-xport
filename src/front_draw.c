@@ -3,13 +3,14 @@
 #include <string.h>
 
 #include "game_functions.h"
+#include "hd.h"
 
 static void front_rect_mode(uint32 bucket, sint16 blend)
 {
     uint16 page = GetTPage(0, blend, 0, 0);
     DR_MODE *mode = render_packet_at(&front_render.active->list, front_render.active->list.used, sizeof(*mode));
     SetDrawMode(mode, 0, 0, page, NULL);
-    AddPrim(front_bucket(bucket), mode);
+    front_enqueue(bucket, mode);
     front_render.active->list.used += (uint32)sizeof(*mode);
 }
 
@@ -36,7 +37,7 @@ void front_draw_blended_rect(const PSX_RECT *rect, uint32 color, uint32 blend, u
         tile->rgbc.code |= 2;
     else
         blend = 0;
-    AddPrim(front_bucket(bucket), tile);
+    front_enqueue(bucket, tile);
     front_render.active->list.used += (uint32)sizeof(*tile);
     front_rect_mode(bucket, (sint16)blend);
 }
@@ -46,7 +47,7 @@ void front_draw_diagnostic_footer(void)
     TILE *tile;
     FUNCTION_MARKER(0x800A9AC4, "FRONT.OVL");
     tile = front_make_tile(0, 400, 640, 80, 100);
-    AddPrim(front_render.active->ot + front_render.last_bucket, tile);
+    front_enqueue(front_render.last_bucket, tile);
     front_render.active->list.used += (uint32)sizeof(*tile);
     front_rect_mode(front_render.last_bucket, 0);
 }
@@ -153,11 +154,11 @@ void front_draw_volume_bar(uint32 tex, const PSX_RECT *rect, uint32 color, sint3
                 spr->rgbc.b = (uint8)(color >> 16);
                 if (section != 2 || fill_variant == 0)
                     x += spr->w;
-                AddPrim(front_render.active->ot, spr);
+                front_enqueue(0, spr);
                 page = GetTPage(depth, 1, atlas->x, atlas->y);
                 mode = render_packet_at(&front_render.active->list, front_render.active->list.used + (uint32)sizeof(*spr), sizeof(*mode));
                 SetDrawMode(mode, 0, 1, page, NULL);
-                AddPrim(front_render.active->ot, mode);
+                front_enqueue(0, mode);
                 front_render.active->list.used += (uint32)(sizeof(*spr) + sizeof(*mode));
             }
             else
@@ -170,7 +171,7 @@ void front_draw_volume_bar(uint32 tex, const PSX_RECT *rect, uint32 color, sint3
                     draw_width = (sint32)filled > 0 ? section_width - filled : section_width;
                 front_fill_frame_strip(poly, atlas, depth, (sint16)x, (sint16)(x + draw_width), (sint16)y, color);
                 x += poly->p[1].xy.x - poly->p[0].xy.x;
-                AddPrim(front_render.active->ot, poly);
+                front_enqueue(0, poly);
                 front_render.active->list.used += (uint32)sizeof(*poly);
             }
         }
@@ -207,13 +208,13 @@ static void front_draw_frame_end(uint32 tex, const PSX_RECT *rect, uint32 color,
     spr->rgbc.g = (uint8)(color >> 8);
     spr->rgbc.b = (uint8)(color >> 16);
     front_render.active->list.used = packet_offset + (uint32)(sizeof(SPRT) + sizeof(POLY_FT4));
-    AddPrim(front_render.active->ot, spr);
+    front_enqueue(0, spr);
     mode = render_packet_at(&front_render.active->list, front_render.active->list.used, sizeof(*mode));
     page = GetTPage(edge->depth, 1, edge->x, edge->y);
     SetDrawMode(mode, 0, 1, page, NULL);
-    AddPrim(front_render.active->ot, mode);
+    front_enqueue(0, mode);
     front_render.active->list.used += (uint32)sizeof(*mode);
-    AddPrim(front_render.active->ot, poly);
+    front_enqueue(0, poly);
 }
 
 void front_draw_left_frame(uint32 tex, const PSX_RECT *rect, uint32 color)
@@ -238,7 +239,7 @@ void front_draw_middle_frame(uint32 tex, const PSX_RECT *rect, uint32 color)
     atlas = &tex_atlas[tex + 1];
     front_fill_frame_strip(poly, atlas, atlas->depth, rect->x, (sint16)(rect->x + rect->w), rect->y, color);
     front_render.active->list.used += (uint32)sizeof(*poly);
-    AddPrim(front_render.active->ot, poly);
+    front_enqueue(0, poly);
 }
 
 void front_draw_embossed_line(const sint16 *points, uint32 color, uint32 bucket)
@@ -263,7 +264,7 @@ void front_draw_embossed_line(const sint16 *points, uint32 color, uint32 bucket)
             line->p[vertex].x = (sint16)(points[vertex * 2] + dx * offset);
             line->p[vertex].y = (sint16)(points[vertex * 2 + 1] + dy * offset);
         }
-        AddPrim(front_bucket(bucket), line);
+        front_enqueue(bucket, line);
         packet_offset += (uint32)sizeof(*line);
     }
     front_render.active->list.used = packet_offset;
@@ -293,7 +294,7 @@ void front_draw_gradient_embossed_line(const sint16 *points, uint32 start_color,
             line->p[vertex].xy.y = (sint16)(points[vertex * 2 + 1] + dy * offset);
         }
         line->p[0].rgbc.code |= 2;
-        AddPrim(front_bucket(bucket), line);
+        front_enqueue(bucket, line);
         packet_offset += (uint32)sizeof(*line);
     }
     front_render.active->list.used = packet_offset;
@@ -398,7 +399,7 @@ void front_draw_briefing_view(void)
         if (show_cursor != 0)
         {
             tile = front_make_tile((sint16)layout.x, (sint16)layout.y, 10, 20, 0xFFFFFF);
-            AddPrim(front_render.active->ot + 1, tile);
+            front_enqueue(1, tile);
             front_render.active->list.used += (uint32)sizeof(*tile);
         }
         ++row;
@@ -424,7 +425,7 @@ void front_draw_briefing_view(void)
     video_view.geom_y = 240;
     SetGeomOffset(320, 240);
     SetGeomScreen((sint32)front_proj_distance);
-    captured_ot = front_render.active->ot;
+    captured_ot = hd_active() ? NULL : front_render.active->ot;
     preview_model = front_preview.slots[0].object;
     yaw = preview_model->motion.angles[OBJECT_YAW];
     preview_model->motion.angles[OBJECT_YAW] = yaw + 2;
@@ -471,7 +472,7 @@ void front_draw_briefing_view(void)
     }
     tile->rgbc.code |= 2;
     next_packet = front_render.active->list.used + (uint32)sizeof(*tile);
-    AddPrim(front_render.active->ot + 1, tile);
+    front_enqueue(1, tile);
     points[0] = 96;
     points[1] = 365;
     points[2] = 504;
@@ -582,7 +583,7 @@ void front_draw_distance_scales(void)
             line->p[0].y = (sint16)y;
             line->p[1].x = (sint16)x;
             line->p[1].y = (sint16)(y + tick_height);
-            AddPrim(front_render.active->ot, line);
+            front_enqueue(0, line);
             front_render.active->list.used += (uint32)sizeof(*line);
             if (!((sint32)tick_idx % 5))
             {
@@ -601,7 +602,7 @@ static void front_draw_viewer_tile(uint32 x, uint32 y, uint32 width, uint32 heig
 {
     TILE *tile = front_make_tile((sint16)x, (sint16)y, (sint16)width, (sint16)height, color);
     tile->rgbc.code |= 2;
-    AddPrim(front_render.active->ot + (front_render.last_bucket - 1), tile);
+    front_enqueue((front_render.last_bucket - 1), tile);
     front_render.active->list.used += (uint32)sizeof(*tile);
 }
 
@@ -649,7 +650,7 @@ void front_draw_viewer_backgrounds(void)
     page = GetTPage(0, 0, 0, 0);
     mode = render_packet_at(&front_render.active->list, front_render.active->list.used, sizeof(*mode));
     SetDrawMode(mode, 0, 0, page, NULL);
-    AddPrim(front_render.active->ot + (front_render.last_bucket - 1), mode);
+    front_enqueue((front_render.last_bucket - 1), mode);
     front_render.active->list.used += (uint32)sizeof(*mode);
 }
 
@@ -713,7 +714,7 @@ static void front_set_spr_mode(uint32 bucket, const ATLAS_ENTRY *atlas, sint32 d
     uint16 page = GetTPage(depth, 1, atlas->x, atlas->y);
     DR_MODE *mode = render_packet_at(&front_render.active->list, front_render.active->list.used, sizeof(*mode));
     SetDrawMode(mode, 0, 1, page, NULL);
-    AddPrim(front_bucket(bucket), mode);
+    front_enqueue(bucket, mode);
     front_render.active->list.used += (uint32)sizeof(*mode);
 }
 
@@ -725,7 +726,7 @@ void front_draw_centered_spr(uint32 tex, uint32 x, uint32 y, uint32 color)
     front_fill_menu_spr(spr, atlas, atlas->depth, color, 0);
     spr->p[0].xy.x = (sint16)(x - (sint16)spr->w / 2);
     spr->p[0].xy.y = (sint16)(y - (sint16)spr->h / 2);
-    AddPrim(front_bucket(0), spr);
+    front_enqueue(0, spr);
     front_render.active->list.used += (uint32)sizeof(*spr);
     front_set_spr_mode(0, atlas, atlas->depth);
 }
@@ -740,7 +741,7 @@ void front_draw_rect_node(FRONT_LINK *node)
     tile = front_make_tile((sint16)(node->owner_pane->x + node->x), (sint16)(node->owner_pane->y + node->y), (sint16)node->content.rect.width, (sint16)node->content.rect.height, style.color);
     if (style.semi)
         tile->rgbc.code |= 2;
-    AddPrim(front_bucket(1), tile);
+    front_enqueue(1, tile);
     front_render.active->list.used += (uint32)sizeof(*tile);
 }
 
@@ -757,7 +758,7 @@ void front_draw_spr_node(FRONT_LINK *node)
     front_fill_menu_spr(spr, atlas, atlas->depth, style.color, style.semi);
     spr->p[0].xy.x = (sint16)(node->owner_pane->x + node->x);
     spr->p[0].xy.y = (sint16)(node->owner_pane->y + node->y);
-    AddPrim(front_bucket(1), spr);
+    front_enqueue(1, spr);
     front_render.active->list.used += (uint32)sizeof(*spr);
     front_set_spr_mode(1, atlas, atlas->depth);
 }
@@ -782,11 +783,11 @@ static void front_draw_menu_frame(const ATLAS_ENTRY *atlas, sint16 x, sint16 y, 
         poly->rgbc.code |= 2;
     front_fill_frame_strip(poly, atlas + 1, atlas->depth, (sint16)(left->p[0].xy.x + left->w), right->p[0].xy.x, left->p[0].xy.y, color);
     front_render.active->list.used = packet_offset + (uint32)(2 * sizeof(SPRT) + sizeof(*poly));
-    AddPrim(front_bucket(bucket), left);
+    front_enqueue(bucket, left);
     front_set_spr_mode(bucket, atlas, atlas->depth);
-    AddPrim(front_bucket(bucket), right);
+    front_enqueue(bucket, right);
     front_set_spr_mode(bucket, atlas + 2, atlas->depth);
-    AddPrim(front_bucket(bucket), poly);
+    front_enqueue(bucket, poly);
 }
 
 void front_draw_button_node(FRONT_LINK *node)
@@ -850,7 +851,7 @@ void front_draw_control_seg(uint32 x, uint32 y, uint32 angle, uint32 trail)
     poly->p[2].uv.v = (uint8)(poly->p[0].uv.v + (uint8)atlas->height - 1);
     poly->p[3].uv.u = poly->p[1].uv.u;
     poly->p[3].uv.v = poly->p[2].uv.v;
-    AddPrim(front_bucket(1), poly);
+    front_enqueue(1, poly);
     front_render.active->list.used += (uint32)sizeof(*poly);
 }
 
@@ -910,7 +911,7 @@ static void front_draw_ship_arrow(uint32 x, uint32 y, uint32 active, uint32 *arr
             poly->p[0].rgbc.code |= 2;
             poly->p[0].attr = clut;
             poly->p[1].attr = page;
-            AddPrim(front_bucket(0), poly);
+            front_enqueue(0, poly);
             front_render.active->list.used += (uint32)sizeof(*poly);
         }
         else
@@ -928,7 +929,7 @@ static void front_draw_ship_arrow(uint32 x, uint32 y, uint32 active, uint32 *arr
             }
             poly->p[0].attr = clut;
             poly->p[1].attr = page;
-            AddPrim(front_bucket(0), poly);
+            front_enqueue(0, poly);
             front_render.active->list.used += (uint32)sizeof(*poly);
         }
     }
@@ -1118,7 +1119,7 @@ void front_draw_background(void)
             POLY_GT4 *poly = &background->quads[background->bank][(row * BACKGROUND_COLUMNS + column)];
             uint16 page = GetTPage(atlas->depth, 1, atlas->x, atlas->y);
             front_background_quad(poly, background, row * (BACKGROUND_COLUMNS + 1) + column, y_offset, atlas, page);
-            AddPrim(front_render.active->ot + front_render.last_bucket, poly);
+            front_enqueue(front_render.last_bucket, poly);
         }
     }
     background->bank ^= 1;

@@ -6,6 +6,7 @@
 
 #include "psx_gpu.h"
 #include "game_functions.h"
+#include "hd.h"
 
 static sint32 game_measure_mesh_radius(const MODEL_GEOMETRY *mesh);
 
@@ -138,6 +139,7 @@ static void model_check_mesh(const uint8 *data, uint32 size, TMD_DESCRIPTOR desc
 
 void model_discard_arrays(MODEL_GEOMETRY *mesh)
 {
+    hd_forget_mesh(mesh);
     free(mesh->faces);
     free(mesh->vertices);
     if (!mesh->prims)

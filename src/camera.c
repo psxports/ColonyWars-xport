@@ -1,6 +1,7 @@
 #include <stdlib.h>
 
 #include "game_functions.h"
+#include "hd.h"
 
 CAMERA_STATE camera_state;
 
@@ -806,6 +807,8 @@ static void camera_draw_cockpit(GAME_OBJECT *object)
     MulMatrix0(&lighting.dir_matrix, &light_matrix, &light_matrix);
     SetLightMatrix(&light_matrix);
     SetRotMatrix(&cockpit);
+    if (hd_active())
+        hd_cockpit_view(&object->rot, &camera_state.render);
     hud_draw_flight(&cockpit, &camera_state.render, &instruments);
     r = lighting.background[0];
     g = lighting.background[1];

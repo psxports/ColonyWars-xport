@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "game_functions.h"
+#include "hd.h"
 
 enum
 {
@@ -293,6 +294,7 @@ static void particles_draw_lines(PARTICLE *particle, OBJECT_MOTION *camera, uint
     LINE_G2 *line;
     FUNCTION_MARKER(0x800CB68C, "GAME.OVL");
     packet_offset = render_state.list->used;
+    static HD_POINT previous[PARTICLE_CAPACITY];
     /* the original draw pass skips the last slot */
     for (particle_idx = 0; particle_idx < 449; ++particle_idx)
     {
@@ -399,6 +401,11 @@ static void particles_draw_lines(PARTICLE *particle, OBJECT_MOTION *camera, uint
         line->p[1].xy.xy = prev_scr_xy;
         line->p[0].xy.xy = scr_xy;
         particle->prev_scr_xy = scr_xy;
+        HD_POINT old = previous[particle_idx];
+        if (hd_active())
+            previous[particle_idx] = hd_project_xyz((float)(sint32)(pos[0] - camera->coords[0]), (float)(sint32)(pos[1] - camera->coords[1]), (float)(sint32)(pos[2] - camera->coords[2]));
+        else
+            previous[particle_idx] = (HD_POINT){0};
         if ((flags & 0x80460000) != 0)
             goto clear_particle;
         has_prev_scr = particle->has_prev_scr;
@@ -414,7 +421,12 @@ static void particles_draw_lines(PARTICLE *particle, OBJECT_MOTION *camera, uint
         {
             bucket = (depth >> 11) + 320;
         }
-        AddPrim(render_bucket(bucket), line);
+        render_effect(hd_active() ? NULL : render_bucket(bucket), line, (sint32)depth);
+        if (hd_active())
+        {
+            HD_POINT p = previous[particle_idx];
+            hd_polygon(LAYER_EFFECT, p, old.z > 0 ? old : p, p, p);
+        }
         packet_end = (sint64)(sint32)packet_offset + 20;
         if (packet_end < -2147483647LL - 1 || packet_end > 2147483647LL)
             xport_mips_overflow_exception(0x800CB998);
@@ -793,6 +805,14 @@ void game_emit_radial_effect(uint32 x, uint32 y, uint32 z, uint32 size, uint32 c
     poly->p[1].attr = GetTPage(0, 1, blob_tex.page_x, blob_tex.page_y);
     poly->p[0].attr = GetClut(blob_tex.pal_x, blob_tex.pal_y);
     render_insert_prim((sint32)depth, poly);
+    if (hd_active())
+    {
+        HD_POINT p = hd_project_xyz((float)(sint32)(x - camera_coords[0]), (float)(sint32)(y - camera_coords[1]), (float)(sint32)(z - camera_coords[2]));
+        float r = 250.0f * size / p.z;
+        if (r > 64)
+            r = 64;
+        hd_sprite(p, r, r * 0.5f);
+    }
     render_state.list->used += 40;
 }
 
@@ -914,16 +934,24 @@ static void game_process_camera_particle_field(const uint32 camera_coords[3])
             if ((sint32)game_particle_sub_checked(depth, 0x3FFFFE, 0x800CBCA8) > 0)
                 depth = 0x3FFFFE;
             bucket = game_particle_add_checked(depth >> 11, 320, 0x800CBCC0);
-            ot_entry = render_bucket(bucket);
+            ot_entry = hd_active() ? NULL : render_bucket(bucket);
         }
         else
         {
             if ((sint32)depth < 0)
                 depth = 0;
             bucket = game_particle_add_checked(depth >> 6, 64, 0x800CBCE4);
-            ot_entry = render_bucket(bucket);
+            ot_entry = hd_active() ? NULL : render_bucket(bucket);
         }
-        AddPrim(ot_entry, poly);
+        render_effect(ot_entry, poly, (sint32)depth);
+        if (hd_active())
+        {
+            HD_POINT p = hd_project_xyz((float)(sint32)(x - camera_coords[0]), (float)(sint32)(y - camera_coords[1]), (float)(sint32)(z - camera_coords[2]));
+            float r = 250.0f * world_size / p.z;
+            if (r > 64)
+                r = 64;
+            hd_sprite(p, r, r * 0.5f);
+        }
         list_used = render_state.list->used;
         list_used = game_particle_add_checked(list_used, 40, 0x800CBD34);
         render_state.list->used = list_used;
@@ -957,6 +985,7 @@ void game_attach_object_trail(GAME_OBJECT *object, uint32 type)
         OBJECT_TRAIL *trail = &trails[slot];
         if (trail->type != 0)
             continue;
+        hd_trail_reset(slot);
         trail->type = type;
         trail->owner = object;
         trail->write_idx = 0;
@@ -1009,6 +1038,16 @@ static uint32 game_draw_twisted_particle_trail(OBJECT_TRAIL *trail, uint32 color
     game_emit_radial_effect(owner->motion.coords[0], owner->motion.coords[1], owner->motion.coords[2], 1200, 255u << (color_shift & 31));
     owner = trail->owner;
     game_emit_radial_effect(owner->motion.coords[0], owner->motion.coords[1], owner->motion.coords[2], 600, 0xFFFFFF);
+    if (hd_active())
+    {
+        for (point_idx = 0; point_idx < 10; ++point_idx)
+        {
+            point = &trail->points[point_idx];
+            hd_trail_point((uint32)(trail - trails), trail->write_idx, color_shift / 8, point_idx, point->x, point->y, point->z, point->brightness, prev_phase + point_idx * 204, point->active != 0);
+            point->brightness = point->brightness > 28 ? point->brightness - 28 : 0;
+        }
+        return 0;
+    }
     for (point_idx = 0; point_idx < 10; ++point_idx)
     {
         point = &trail->points[point_idx];

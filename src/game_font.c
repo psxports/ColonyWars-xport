@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "game_functions.h"
+#include "hd.h"
 
 enum
 {
@@ -125,7 +126,7 @@ static void font_emit_packets(uint32 *ot_entry, const char *text, uint32 xy, uin
             spr->h = height;
             spr->p[0].attr = clut;
             spr->rgbc.rgbc = color;
-            AddPrim(ot_entry, spr);
+            render_enqueue(ot_entry, spr, LAYER_TEXT);
             ++spr_idx;
             if (spr_idx == FONT_SPRITE_COUNT)
             {
@@ -156,7 +157,7 @@ static uint32 font_draw(const char *text, uint32 x, uint32 y)
     xy = (y << 16) + x;
     spr = &font_sprs[start_idx][frame_number & 1];
     clut = GetClut(font_entry->clut_x, font_entry->clut_y);
-    ot_entry = render_state.active->ot;
+    ot_entry = hd_active() ? NULL : render_state.active->ot;
     spr->p[0].attr = clut;
     font_emit_packets(ot_entry, text, xy, clut);
     draw_result = font_spr_idx;
@@ -167,9 +168,9 @@ static uint32 font_draw(const char *text, uint32 x, uint32 y)
         packet_offset = render_state.list->used;
         mode = (DR_MODE *)render_packet_at(render_state.list, packet_offset, sizeof(DR_MODE));
         SetDrawMode(mode, 0, 1, (sint16)tpage, NULL);
-        ot_entry = render_state.active->ot;
-        AddPrim(ot_entry, mode);
-        draw_result = *ot_entry;
+        ot_entry = hd_active() ? NULL : render_state.active->ot;
+        render_enqueue(ot_entry, mode, LAYER_TEXT);
+        draw_result = hd_active() ? 0 : *ot_entry;
         render_state.list->used = packet_offset + 12;
     }
     return draw_result;
@@ -263,8 +264,8 @@ static uint32 font_draw_outline(const char *text, uint32 x, uint32 y, uint32 rad
                 spr->p[0].xy.x = draw_x;
                 spr->p[0].xy.y = spr_y;
                 font_set_glyph_tex(spr, glyph, base_x, base_y, 2u - tex_depth & 31);
-                ot_entry = render_state.active->ot;
-                AddPrim(ot_entry, spr);
+                ot_entry = hd_active() ? NULL : render_state.active->ot;
+                render_enqueue(ot_entry, spr, LAYER_TEXT);
                 render_state.list->used = packet_offset + 20;
             }
             if (game_font.bank == 84)
@@ -287,9 +288,9 @@ static uint32 font_draw_outline(const char *text, uint32 x, uint32 y, uint32 rad
         packet_offset = render_state.list->used;
         mode = (DR_MODE *)render_packet_at(render_state.list, packet_offset, sizeof(DR_MODE));
         SetDrawMode(mode, 0, 1, (sint16)tpage, NULL);
-        ot_entry = render_state.active->ot;
-        AddPrim(ot_entry, mode);
-        draw_result = *ot_entry;
+        ot_entry = hd_active() ? NULL : render_state.active->ot;
+        render_enqueue(ot_entry, mode, LAYER_TEXT);
+        draw_result = hd_active() ? 0 : *ot_entry;
         render_state.list->used = packet_offset + 12;
     }
     return draw_result;
@@ -359,8 +360,8 @@ sint32 font_draw_justified(const char *text, GAME_TEXT_LAYOUT *layout)
                 spr->p[0].xy.y = y;
                 font_set_glyph_tex(spr, glyph, base_x, base_y, 2u - tex_depth & 31);
                 setSemiTrans(spr, 0);
-                ot_entry = render_state.active->ot;
-                AddPrim(ot_entry, spr);
+                ot_entry = hd_active() ? NULL : render_state.active->ot;
+                render_enqueue(ot_entry, spr, LAYER_TEXT);
                 x += glyph->advance;
                 render_state.list->used += 20;
             }
@@ -391,8 +392,8 @@ sint32 font_draw_justified(const char *text, GAME_TEXT_LAYOUT *layout)
     packet_offset = render_state.list->used;
     mode = (DR_MODE *)render_packet_at(render_state.list, packet_offset, sizeof(DR_MODE));
     SetDrawMode(mode, 0, 1, (sint16)tpage, NULL);
-    ot_entry = render_state.active->ot;
-    AddPrim(ot_entry, mode);
+    ot_entry = hd_active() ? NULL : render_state.active->ot;
+    render_enqueue(ot_entry, mode, LAYER_TEXT);
     render_state.list->used = packet_offset + 12;
     return (sint32)chars_left;
 }

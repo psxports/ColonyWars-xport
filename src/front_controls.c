@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "game_functions.h"
+#include "hd.h"
 
 typedef struct CONTROL_AXIS_MARKER
 {
@@ -185,7 +186,6 @@ static void front_draw_control_axis_marker(const CONTROL_AXIS_MARKER *marker, ui
     uint32 top_v;
     uint32 right_u;
     uint32 bottom_v;
-    uint32 *ot;
     sint32 depth;
     uint16 clut;
     uint16 page;
@@ -259,9 +259,8 @@ static void front_draw_control_axis_marker(const CONTROL_AXIS_MARKER *marker, ui
     poly->rgbc.r = (uint8)r;
     poly->rgbc.g = (uint8)g;
     poly->rgbc.b = (uint8)b;
-    ot = front_render.active->ot;
     front_render.active->list.used = packet_offset + 40;
-    AddPrim(ot, poly);
+    front_enqueue(0, poly);
 }
 
 static uint32 front_prepare_control_axis_marker(CONTROL_AXIS_MARKER *marker, uint32 marker_idx)

@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "game_functions.h"
+#include "hd.h"
 
 static void render_subdiv_triangle_medium(const MODEL_GEOMETRY *mesh, const MOD_FACE *face);
 static void render_subdiv_triangle_large(const MODEL_GEOMETRY *mesh, const MOD_FACE *face);
@@ -156,6 +157,11 @@ void mesh_render_overlay(const MODEL_GEOMETRY *mesh)
 {
     MESH_PROJECTION proj;
     FUNCTION_MARKER(0x8001650C, "SLUS_005.43");
+    if (hd_active())
+    {
+        hd_local(mesh, 0, 0, NULL);
+        return;
+    }
     proj = mesh_project_faces(mesh, 0);
     render_emit_mesh_overlay(mesh, &proj);
 }
@@ -164,6 +170,11 @@ void mesh_render_wire(const MODEL_GEOMETRY *mesh, uint32 color)
 {
     MESH_PROJECTION proj;
     FUNCTION_MARKER(0x800165B0, "SLUS_005.43");
+    if (hd_active())
+    {
+        hd_local(mesh, 1, color, NULL);
+        return;
+    }
     proj = mesh_project_faces(mesh, 1);
     render_emit_mesh_wire(mesh, color, &proj);
 }
@@ -172,6 +183,11 @@ void mesh_render_wire_overlay(const MODEL_GEOMETRY *mesh, uint32 color)
 {
     MESH_PROJECTION proj;
     FUNCTION_MARKER(0x800166D4, "SLUS_005.43");
+    if (hd_active())
+    {
+        hd_local(mesh, 1, color, NULL);
+        return;
+    }
     proj = mesh_project_faces(mesh, 1);
     render_emit_mesh_wire_overlay(mesh, color, &proj);
 }
@@ -356,7 +372,7 @@ static void render_emit_mesh_lit(const MODEL_GEOMETRY *mesh, const MESH_PROJECTI
             if (pass)
                 depth_sum += z[3];
             depth = ((uint32)depth_sum >> 2) << (mesh_draw_state.depth_shift & 31);
-            AddPrim(mesh_ordering_slot(depth), packet);
+            render_enqueue(hd_active() ? NULL : mesh_ordering_slot(depth), packet, LAYER_EFFECT);
             render_state.list->used = render_state.list->used + (pass ? 40 : 32);
         }
     }
@@ -411,7 +427,7 @@ static void render_emit_mesh_wire(const MODEL_GEOMETRY *mesh, uint32 color, cons
                 line0->p[2].xy = xy[pass ? 3 : 2];
                 line0->p[3].xy = xy[pass ? 2 : 0];
                 line0->pad = 0x55555555;
-                AddPrim(mesh_ordering_slot(50u << (mesh_draw_state.depth_shift & 31)), line0);
+                render_enqueue(hd_active() ? NULL : mesh_ordering_slot(50u << (mesh_draw_state.depth_shift & 31)), line0, LAYER_COCKPIT);
                 render_state.list->used += 28;
                 if (pass)
                 {
@@ -487,7 +503,7 @@ static void render_emit_mesh_wire_overlay(const MODEL_GEOMETRY *mesh, uint32 col
             line0->p[2].xy = xy[pass ? 3 : 2];
             line0->p[3].xy = xy[pass ? 2 : 0];
             line0->pad = 0x55555555;
-            AddPrim(render_state.ot_base, line0);
+            render_enqueue(hd_active() ? NULL : render_state.ot_base, line0, LAYER_INTERFACE);
             render_state.list->used += 28;
             if (pass)
             {
@@ -497,7 +513,7 @@ static void render_emit_mesh_wire_overlay(const MODEL_GEOMETRY *mesh, uint32 col
                 setlen(line1, 3);
                 line1->p[0].xy = xy[2];
                 line1->p[1].xy = xy[0];
-                AddPrim(render_state.ot_base, line1);
+                render_enqueue(hd_active() ? NULL : render_state.ot_base, line1, LAYER_INTERFACE);
                 render_state.list->used += 16;
             }
         next_face:
@@ -626,7 +642,7 @@ static void render_subdiv_triangle_medium(const MODEL_GEOMETRY *mesh, const MOD_
         poly->p[0].attr = clut;
         poly->p[1].attr = page;
         depth <<= mesh_draw_state.depth_shift & 31;
-        AddPrim(mesh_ordering_slot(depth), poly);
+        render_enqueue(hd_active() ? NULL : mesh_ordering_slot(depth), poly, LAYER_EFFECT);
         render_state.list->used += 32;
     }
 }
@@ -735,7 +751,7 @@ static void render_subdiv_triangle_large(const MODEL_GEOMETRY *mesh, const MOD_F
         poly->p[0].attr = clut;
         poly->p[1].attr = page;
         depth <<= mesh_draw_state.depth_shift & 31;
-        AddPrim(mesh_ordering_slot(depth), poly);
+        render_enqueue(hd_active() ? NULL : mesh_ordering_slot(depth), poly, LAYER_EFFECT);
         render_state.list->used += 32;
     }
 }
@@ -799,7 +815,7 @@ static void mesh_emit_subdiv_quads(const MODEL_GEOMETRY *mesh, const MOD_FACE *f
         poly->p[0].attr = clut;
         poly->p[1].attr = page;
         depth <<= mesh_draw_state.depth_shift & 31;
-        AddPrim(mesh_ordering_slot(depth), poly);
+        render_enqueue(hd_active() ? NULL : mesh_ordering_slot(depth), poly, LAYER_EFFECT);
         render_state.list->used += 40;
     }
 }
@@ -880,7 +896,7 @@ static void render_emit_mesh_overlay(const MODEL_GEOMETRY *mesh, const MESH_PROJ
                 color = xport_gte_read_data(22);
             }
             packet = mesh_write_textured_face(face, corners, xy, color);
-            AddPrim(render_state.ot_base, packet);
+            render_enqueue(hd_active() ? NULL : render_state.ot_base, packet, LAYER_COCKPIT);
             render_state.list->used = render_state.list->used + (pass ? 40 : 32);
         }
     }
@@ -947,7 +963,7 @@ static void render_emit_mesh_depth(const MODEL_GEOMETRY *mesh, const MESH_PROJEC
             if (pass)
                 depth_sum += z[3];
             depth = ((uint32)depth_sum >> 2) << (mesh_draw_state.depth_shift & 31);
-            AddPrim(mesh_ordering_slot(depth), packet);
+            render_enqueue(hd_active() ? NULL : mesh_ordering_slot(depth), packet, LAYER_EFFECT);
             render_state.list->used = render_state.list->used + (pass ? 40 : 32);
         }
     }

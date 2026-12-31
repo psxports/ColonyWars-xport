@@ -3,15 +3,16 @@
 #include <string.h>
 
 #include "game_functions.h"
+#include "hd.h"
 
 static void scene_free_res(void);
 static void scene_hangar_frame(void);
-static PsxInterruptCallback scene_start_hangar(void);
-static PsxInterruptCallback scene_start_stars(void);
+static void scene_start_hangar(void);
+static void scene_start_stars(void);
 static void game_wait_hangar_departure(void);
 
 SCENE_LOADING scene_loading;
-static PsxInterruptCallback scene_loading_callback;
+static sint32 loading_hangar;
 
 const SCENE_LOADING scene_loading_defaults = {
     0,
@@ -296,7 +297,10 @@ reduced:;
     camera_state.render.t[1] = ty;
     camera_state.render.t[2] = tz;
     SetTransMatrix(&camera_state.render);
-    mesh_render_lit(&model->geometry);
+    if (hd_active())
+        hd_capture_loading(model);
+    else
+        mesh_render_lit(&model->geometry);
     return 0;
 }
 
@@ -324,6 +328,7 @@ sint32 level_load_callback(sint32 mode)
     render_set_clear_color(0, 0, 0);
     SetDispMask(0);
     scene_loading.fade = 0;
+    frame_select_renderer();
     render_begin_buffer(RENDER_BUCKETS);
     render_present_frame();
     render_swap_buffers();
@@ -406,7 +411,7 @@ void scene_suspend_loading(void)
     FUNCTION_MARKER(0x80014EC0, "SLUS_005.43");
     if (!scene_loading.active)
         return;
-    psx_bios_vsync_callback(NULL);
+    frame_set_service(FIELD_NONE);
     sound_set_voice_volume(sound_hangar.voice[1], 0);
     sound_set_voice_volume(sound_hangar.voice[0], 0);
     sound_set_voice_volume(sound_hangar.voice[2], 0);
@@ -416,12 +421,11 @@ void scene_suspend_loading(void)
     sound_tick();
 }
 
-PsxInterruptCallback scene_resume_loading(void)
+void scene_resume_loading(void)
 {
     FUNCTION_MARKER(0x80014F64, "SLUS_005.43");
-    if (!scene_loading.active)
-        return NULL;
-    return psx_bios_vsync_callback(scene_loading_callback);
+    if (scene_loading.active)
+        frame_set_service(FIELD_LOADING);
 }
 
 sint32 scene_stop_loading(void)
@@ -433,13 +437,14 @@ sint32 scene_stop_loading(void)
     scene_loading.fade = 1;
     while ((sint32)scene_loading.updates < 3000)
     {
-        VSync(0);
+        frame_advance(1);
     }
     SetDispMask(0);
     sound_stop_loops();
-    psx_bios_vsync_callback(NULL);
-    VSync(0);
+    frame_set_service(FIELD_NONE);
+    frame_advance(1);
     DrawSync(0);
+    frame_release_renderer();
     scene_loading.active = 0;
     scene_free_res();
 #ifndef NDEBUG
@@ -453,7 +458,7 @@ static void scene_free_res(void)
 {
     FUNCTION_MARKER(0x80012F0C, "SLUS_005.43");
     model_free_converted_mesh(&scene_loading.ship.geometry);
-    if (scene_loading_callback == scene_hangar_frame)
+    if (loading_hangar)
         model_free_converted_mesh(&scene_loading.hangar.geometry);
 }
 
@@ -520,6 +525,7 @@ static void scene_stars_update(void)
     SetTransMatrix(&camera_state.render);
     for (star_idx = 0; star_idx < LOADING_STAR_COUNT; ++star_idx)
     {
+        float points[8] = {0};
         band = star_idx >> 6;
         depth = 0;
         for (endpoint = 0; endpoint < 2; ++endpoint)
@@ -534,7 +540,15 @@ static void scene_stars_update(void)
             {
                 point.vz = (sint16)((uint32)(scene_loading.star_proj->stars[star_idx].z + (1024 >> band)) - (uint32)((sint32)(camera_state.active)->coords[2] >> 2));
             }
-            depth = RotTransPers(&point, &geometry_workspace.scr[endpoint], &proj, &flags);
+            if (hd_active())
+            {
+                float *xy = points + 2 * endpoint;
+                depth = (uint32)(hd_project_point(&point, xy) * 0.25f);
+                geometry_workspace.points[endpoint].x = (sint16)xy[0];
+                geometry_workspace.points[endpoint].y = (sint16)xy[1];
+            }
+            else
+                depth = RotTransPers(&point, &geometry_workspace.scr[endpoint], &proj, &flags);
             if (endpoint)
                 depth <<= band;
             if ((sint32)depth <= 0)
@@ -557,6 +571,8 @@ static void scene_stars_update(void)
             setLineG2(line);
             SetSemiTrans(line, 1);
             render_insert_prim((sint32)(depth << 4), line);
+            if (hd_active())
+                hd_screen_points(LAYER_EFFECT, points);
             render_state.list->used += (uint32)sizeof(*line);
         }
         scene_loading.star_proj->stars[star_idx].z = (uint16)(scene_loading.star_proj->stars[star_idx].z - (512 >> band));
@@ -701,17 +717,23 @@ static void scene_draw_hangar_stars(void)
         point.vy = (sint16)(((star_y << 1) + star_y) >> 1);
         scene_loading.star_seed = scene_loading.star_seed >> 1 ^ scene_loading.star_seed << 3;
         point.vz = (sint16)((scene_loading.star_seed & 0x3FF) + 512);
-        RotTransPers(&point, &scr, &proj, &flags);
         color = (star_idx >> 2) + 32;
-        color = (color << 8) + color + (color << 16);
+        color *= 0x010101;
+        if (hd_active())
+        {
+            hd_star(&point, color, 0);
+            continue;
+        }
+        RotTransPers(&point, &scr, &proj, &flags);
         tile = render_packet_at(render_state.list, render_state.list->used, sizeof(*tile));
         tile->rgbc.rgbc = color;
         tile->p[0].xy = scr;
         SetTile1(tile);
-        ot = render_state.active->ot;
-        AddPrim(ot + 4428, tile);
+        ot = hd_active() ? NULL : render_state.active->ot;
+        render_enqueue(hd_active() ? NULL : ot + 4428, tile, LAYER_BACKGROUND);
         render_state.list->used += (uint32)sizeof(*tile);
     }
+    hd_clear_origin();
 }
 
 static uint32 scene_draw_star_background(void)
@@ -753,14 +775,16 @@ static void scene_hangar_frame(void)
         return;
     scene_loading.dispatching = 1;
     gte_save_data(registers);
-    if (scene_loading.field_phase)
-        scene_draw_hangar_stars();
-    else
+    if (!scene_loading.field_phase)
     {
         scene_loading.updates += 1;
-        render_present_frame();
+        frame_select_renderer();
+        if (hd_selected())
+            hd_begin_step();
         render_swap_buffers();
         scene_hangar_update();
+        scene_draw_hangar_stars();
+        render_present_frame();
     }
     scene_status_disabled();
     gte_restore_data(registers);
@@ -776,60 +800,70 @@ static void scene_stars_frame(void)
         return;
     scene_loading.dispatching = 1;
     gte_save_data(registers);
-    if (scene_loading.field_phase)
-        scene_draw_star_background();
-    else
+    if (!scene_loading.field_phase)
     {
         scene_loading.updates += 1;
-        render_present_frame();
+        frame_select_renderer();
+        if (hd_selected())
+            hd_begin_step();
         render_swap_buffers();
         scene_stars_update();
+        scene_draw_star_background();
+        render_present_frame();
     }
     scene_status_disabled();
     gte_restore_data(registers);
     scene_loading.dispatching = 0;
 }
 
-static PsxInterruptCallback scene_start_hangar(void)
+void scene_tick_loading(void)
+{
+    if (loading_hangar)
+        scene_hangar_frame();
+    else
+        scene_stars_frame();
+}
+
+static void scene_start_hangar(void)
 {
     FUNCTION_MARKER(0x8001480C, "SLUS_005.43");
     scene_loading.dispatching = 0;
     scene_loading.updates = 0;
-    scene_loading_callback = scene_hangar_frame;
+    loading_hangar = 1;
     scene_loading.camera_pos.vz = 8000;
     sound_hangar.volume[0] = (sint16)audio_settings.effects >> 1;
     sound_hangar.volume[2] = (sint16)audio_settings.effects >> 1;
     sound_hangar.volume[1] = (sint16)audio_settings.effects >> 1;
     sound_hangar.pitch[0] = 64;
     sound_hangar.pitch[1] = 64;
-    return psx_bios_vsync_callback(scene_hangar_frame);
+    frame_set_service(FIELD_LOADING);
 }
 
-static PsxInterruptCallback scene_start_stars(void)
+static void scene_start_stars(void)
 {
     FUNCTION_MARKER(0x800148F0, "SLUS_005.43");
     scene_loading.dispatching = 0;
     scene_loading.updates = 0;
-    scene_loading_callback = scene_stars_frame;
+    loading_hangar = 0;
     scene_loading.camera_pos.vz = 8000;
     sound_hangar.volume[0] = (sint16)audio_settings.effects >> 1;
     sound_hangar.volume[2] = (sint16)audio_settings.effects >> 1;
     sound_hangar.volume[1] = 0;
     sound_hangar.pitch[0] = 64;
     sound_hangar.pitch[1] = 64;
-    return psx_bios_vsync_callback(scene_stars_frame);
+    frame_set_service(FIELD_LOADING);
 }
 
 static void game_wait_hangar_departure(void)
 {
     uint32 prev_buttons, cur_buttons;
     uint32 min_updates = video_standard ? 300 : 360;
-    if (scene_loading_callback != scene_hangar_frame)
+    if (!loading_hangar)
         return;
     prev_buttons = pad_update(0);
     while ((sint32)scene_loading.updates < (sint32)min_updates)
     {
-        VSync(0);
+        frame_advance(1);
         cur_buttons = pad_update(0);
         if ((cur_buttons & ~prev_buttons & (0x40 | 0x800)) != 0)
             break;

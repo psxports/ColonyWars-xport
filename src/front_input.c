@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "game_functions.h"
+#include "hd.h"
 #include "psx_gpu.h"
 
 typedef struct CHARACTER_PICKER
@@ -104,7 +105,6 @@ static uint32 front_update_character_picker(void)
     const ATLAS_ENTRY *atlas;
     uint32 texel_shift;
     uint32 packet_offset;
-    uint32 *ot;
     uint32 color;
     uint32 sel_color;
     uint32 ordinary_color;
@@ -218,8 +218,7 @@ static uint32 front_update_character_picker(void)
                 prev_page = page;
                 draw_mode = render_packet_at(&front_render.active->list, packet_offset, sizeof(*draw_mode));
                 SetDrawMode(draw_mode, 0, 1, (uint16)draw_page, NULL);
-                ot = front_render.active->ot;
-                AddPrim(ot, draw_mode);
+                front_enqueue(0, draw_mode);
                 front_render.active->list.used = packet_offset + 12;
             }
             packet_offset = front_render.active->list.used;
@@ -238,9 +237,8 @@ static uint32 front_update_character_picker(void)
             spr->rgbc.g = (uint8)(color >> 8);
             spr->rgbc.b = (uint8)(color >> 16);
             setSemiTrans(spr, 1);
-            ot = front_render.active->ot;
             x += step_x;
-            AddPrim(ot, spr);
+            front_enqueue(0, spr);
             if ((sint32)right < (sint32)x)
             {
                 x = start_x;
@@ -267,8 +265,7 @@ static uint32 front_update_character_picker(void)
     packet_offset = front_render.active->list.used;
     draw_mode = render_packet_at(&front_render.active->list, packet_offset, sizeof(*draw_mode));
     SetDrawMode(draw_mode, 0, 1, page, NULL);
-    ot = front_render.active->ot;
-    AddPrim(ot, draw_mode);
+    front_enqueue(0, draw_mode);
     uint32 cell_width = (uint32)(sint16)picker.width;
     front_render.active->list.used = packet_offset + 12;
     uint32 sel_cell = (uint32)(sint16)picker.selection;

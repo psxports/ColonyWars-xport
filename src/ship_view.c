@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "game_functions.h"
+#include "hd.h"
 
 void front_build_model_bounds(MODEL_RECORD *model, FRONT_MODEL_BOUNDS *bounds)
 {
@@ -898,7 +899,7 @@ uint32 front_draw_viewer_objects(void)
     uint32 roll;
     FUNCTION_MARKER(0x80092878, "FRONT.OVL");
     object = object_pool.active_head;
-    active_ot = front_render.active->ot;
+    active_ot = hd_active() ? NULL : front_render.active->ot;
     render_state.ot_base = active_ot;
     render_state.ot_count = FRONT_BUCKETS;
     render_state.list = &front_render.active->list;
@@ -937,7 +938,7 @@ static uint32 front_draw_sel_mesh(void)
     XASSERT(model_idx < FRONT_MODEL_CAPACITY);
     bounds = &front_preview.bounds[model_idx];
     matrix.t[0] = ((uint32)bounds->t_center.vx);
-    ot = front_render.active->ot;
+    ot = hd_active() ? NULL : front_render.active->ot;
     matrix.t[1] = ((uint32)bounds->t_center.vy);
     depth_offset = front_preview.mesh_depth_offset;
     center_z = bounds->t_center.vz;
@@ -1330,8 +1331,8 @@ static void front_select_ship_view(void)
                 front_preview.slots[0].model_idx = first_model;
                 front_init_model_preview();
                 disc_wait_stream();
-                VSync(0);
-                VSync(0);
+                frame_advance(1);
+                frame_advance(1);
                 ship_idx = front_preview.slots[0].ship_idx;
                 object = front_preview.slots[0].object;
                 model_idx = front_preview.slots[0].model_idx;
@@ -1505,8 +1506,8 @@ static void front_select_ship_comparison(void)
             {
                 front_init_model_preview();
                 disc_wait_stream();
-                VSync(0);
-                VSync(0);
+                frame_advance(1);
+                frame_advance(1);
                 for (slot = 0; slot < 2; ++slot)
                 {
                     FRONT_PREVIEW_SLOT *preview = &front_preview.slots[slot];

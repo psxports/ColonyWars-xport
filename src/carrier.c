@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "game_functions.h"
+#include "hd.h"
 
 void game_report_tractor_capture(GAME_OBJECT *object, GAME_OBJECT *target)
 {
@@ -561,25 +562,28 @@ static void game_apply_tractor_beam(GAME_OBJECT *target, GAME_OBJECT *object, TR
     amplitude = len >> 2;
     if (amplitude >= 16001)
         amplitude = 16000;
-    wave_offset = amplitude * (uint32)rsin((sint32)(frame_number << 6));
-    curve_step = (sint32)(difference.vx * 20u) >> 6;
-    points[1].vx = points[0].vx + curve_step + ((sint32)wave_offset >> 14);
-    wave_offset = amplitude * (uint32)rcos((sint32)(frame_number << 7));
-    curve_step = (sint32)(difference.vy * 20u) >> 6;
-    points[1].vy = points[0].vy + curve_step - ((sint32)wave_offset >> 14);
-    wave_offset = amplitude * (uint32)rsin((sint32)((0 - frame_number) << 8));
-    curve_step = (sint32)(difference.vz * 20u) >> 6;
-    points[1].vz = points[0].vz + curve_step + ((sint32)wave_offset >> 14);
-    wave_offset = amplitude * (uint32)rsin((sint32)(frame_number << 8));
-    curve_step = (sint32)(difference.vx * 40u) >> 6;
-    points[2].vx = points[0].vx + curve_step - ((sint32)wave_offset >> 14);
-    wave_offset = amplitude * (uint32)rcos((sint32)(frame_number << 7));
-    curve_step = (sint32)(difference.vy * 40u) >> 6;
-    points[2].vy = points[0].vy + curve_step + ((sint32)wave_offset >> 14);
-    wave_offset = amplitude * (uint32)rsin((sint32)((0 - frame_number) << 6));
-    curve_step = (sint32)(difference.vz * 40u) >> 6;
-    points[2].vz = points[0].vz + curve_step - ((sint32)wave_offset >> 14);
-    beam_draw_tractor(points);
+    if (!hd_active())
+    {
+        wave_offset = amplitude * (uint32)rsin((sint32)(frame_number << 6));
+        curve_step = (sint32)(difference.vx * 20u) >> 6;
+        points[1].vx = points[0].vx + curve_step + ((sint32)wave_offset >> 14);
+        wave_offset = amplitude * (uint32)rcos((sint32)(frame_number << 7));
+        curve_step = (sint32)(difference.vy * 20u) >> 6;
+        points[1].vy = points[0].vy + curve_step - ((sint32)wave_offset >> 14);
+        wave_offset = amplitude * (uint32)rsin((sint32)((0 - frame_number) << 8));
+        curve_step = (sint32)(difference.vz * 20u) >> 6;
+        points[1].vz = points[0].vz + curve_step + ((sint32)wave_offset >> 14);
+        wave_offset = amplitude * (uint32)rsin((sint32)(frame_number << 8));
+        curve_step = (sint32)(difference.vx * 40u) >> 6;
+        points[2].vx = points[0].vx + curve_step - ((sint32)wave_offset >> 14);
+        wave_offset = amplitude * (uint32)rcos((sint32)(frame_number << 7));
+        curve_step = (sint32)(difference.vy * 40u) >> 6;
+        points[2].vy = points[0].vy + curve_step + ((sint32)wave_offset >> 14);
+        wave_offset = amplitude * (uint32)rsin((sint32)((0 - frame_number) << 6));
+        curve_step = (sint32)(difference.vz * 40u) >> 6;
+        points[2].vz = points[0].vz + curve_step - ((sint32)wave_offset >> 14);
+    }
+    beam_draw_tractor(points, amplitude, object, target);
     if ((sint16)beam->pulling != 0)
         return;
     numerator = (uint32)difference.vx << 12;
@@ -621,7 +625,7 @@ void game_update_tractor_beam(GAME_OBJECT *object)
         game_apply_tractor_beam(target, object, tractor);
 }
 
-void beam_draw_tractor(VECTOR *points)
+void beam_draw_tractor(VECTOR *points, sint32 amplitude, const GAME_OBJECT *owner, const GAME_OBJECT *target)
 {
     const uint32 *camera_coords;
     uint32 dx, dy, dz;
@@ -640,7 +644,10 @@ void beam_draw_tractor(VECTOR *points)
     camera_state.render.t[2] = 0;
     SetRotMatrix(&camera_state.render);
     SetTransMatrix(&camera_state.render);
-    beam_draw_tractor_curve(points, camera_state.active);
+    if (hd_active())
+        hd_capture_tractor(points, amplitude, owner, target);
+    else
+        beam_draw_tractor_curve(points, camera_state.active);
 }
 
 static void carrier_draw_bay_edge(const VECTOR *n, const SVECTOR *v0, const SVECTOR *v1, sint32 depth, sint32 progress)
@@ -681,6 +688,8 @@ static void carrier_draw_bay_edge(const VECTOR *n, const SVECTOR *v0, const SVEC
     setPolyG4(poly);
     SetSemiTrans(poly, 1);
     render_insert_prim((sint16)depth, poly);
+    if (hd_active())
+        hd_polygon(LAYER_EFFECT, hd_project_vector((const SVECTOR *)v0), hd_project_vector((const SVECTOR *)v1), hd_project_vector(&offset_v0), hd_project_vector(&offset_v1));
 }
 
 void game_draw_carrier_launch_bay(GAME_OBJECT *carrier, CARRIER_BAY *bay)
@@ -835,6 +844,10 @@ void game_draw_carrier_launch_bay(GAME_OBJECT *carrier, CARRIER_BAY *bay)
     poly->rgbc.rgbc = 0x808080;
     setPolyFT4(poly);
     render_insert_prim((sint32)depth_sum, poly);
+    if (hd_active())
+        hd_polygon(LAYER_EFFECT, hd_project_vector(points), hd_project_vector(points + 1), hd_project_vector(points + 2), hd_project_vector(points + 3));
+    if (hd_active())
+        hd_polygon(LAYER_EFFECT, hd_project_vector(points), hd_project_vector(points + 1), hd_project_vector(points + 2), hd_project_vector(points + 3));
     edge_depth = (sint16)depth_sum;
     carrier_draw_bay_edge(&n, &points[0], &points[1], edge_depth, bay->progress);
     carrier_draw_bay_edge(&n, &points[1], &points[3], edge_depth, bay->progress);

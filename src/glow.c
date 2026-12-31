@@ -1,8 +1,10 @@
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "game_functions.h"
+#include "hd.h"
 
 void glow_draw_rays(uint32 x, uint32 y, uint32 size, uint32 depth, uint32 color)
 {
@@ -122,8 +124,39 @@ void glow_draw_radial(const VECTOR *pos, uint32 radius, uint32 color, uint32 per
     }
 }
 
+static void glow_hd_disc(sint32 x, sint32 y, float radius, uint32 center, uint32 edge, RENDER_LAYER layer)
+{
+    for (uint32 i = 0; i < 16; ++i)
+    {
+        POLY_G3 *poly = render_packet_at(render_state.list, render_state.list->used, sizeof(*poly));
+        float points[8] = {(float)x, (float)y};
+        for (uint32 j = 1; j <= 2; ++j)
+        {
+            float a = (float)(i + j - 1) * (256.0f * RAD12);
+            points[j * 2] = x + sinf(a) * radius;
+            points[j * 2 + 1] = y + cosf(a) * radius * 0.5f;
+        }
+        for (uint32 j = 0; j < 3; ++j)
+        {
+            poly->p[j].rgbc.rgbc = j ? edge : center;
+            poly->p[j].xy.x = (sint16)points[j * 2];
+            poly->p[j].xy.y = (sint16)points[j * 2 + 1];
+        }
+        setPolyG3(poly);
+        SetSemiTrans(poly, 1);
+        render_enqueue(NULL, poly, layer);
+        hd_screen_points(layer, points);
+        render_state.list->used += sizeof(*poly);
+    }
+}
+
 void glow_draw_proj_ring(sint32 x, sint32 y, sint32 radius, uint32 center_color, uint32 edge_color)
 {
+    if (hd_active())
+    {
+        glow_hd_disc(x, y, (float)radius, center_color, edge_color, LAYER_EFFECT);
+        return;
+    }
     POLY_G3 *poly;
     uint32 angle, outer_radius, s, c, cur_x, cur_y, next_x, next_y;
     uint32 packet_offset;
@@ -158,7 +191,7 @@ void glow_draw_proj_ring(sint32 x, sint32 y, sint32 radius, uint32 center_color,
         poly->p[1].xy.y = (sint16)cur_y;
         poly->p[2].xy.x = (sint16)next_x;
         poly->p[2].xy.y = (sint16)next_y;
-        AddPrim(render_state.ot_base, poly);
+        render_enqueue(hd_active() ? NULL : render_state.ot_base, poly, LAYER_EFFECT);
         packet_offset = render_state.list->used;
         packet_offset = math_add_checked(packet_offset, 0x1C, 0x800CE5BC);
         render_state.list->used = packet_offset;
@@ -257,6 +290,11 @@ void glow_draw_star(const uint32 pos[3], uint32 color, uint32 size)
 
 void glow_draw_proj(sint32 x, sint32 y, sint32 radius, uint32 center_color, uint32 edge_color)
 {
+    if (hd_active())
+    {
+        glow_hd_disc(x, y, (float)radius, center_color, edge_color, LAYER_BACKGROUND);
+        return;
+    }
     POLY_G3 *poly;
     uint32 angle, c, cur_x, cur_y, next_x, next_y, packet_offset;
     FUNCTION_MARKER(0x800CE604, "GAME.OVL");
@@ -284,7 +322,7 @@ void glow_draw_proj(sint32 x, sint32 y, sint32 radius, uint32 center_color, uint
         poly->p[1].xy.y = (sint16)cur_y;
         poly->p[2].xy.x = (sint16)next_x;
         poly->p[2].xy.y = (sint16)next_y;
-        AddPrim(render_state.ot_base + 4417, poly);
+        render_enqueue(hd_active() ? NULL : render_state.ot_base + 4417, poly, LAYER_BACKGROUND);
         packet_offset = render_state.list->used;
         packet_offset = math_add_checked(packet_offset, 28, 0x800CE7B0);
         render_state.list->used = packet_offset;

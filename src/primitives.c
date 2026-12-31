@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "game_functions.h"
+#include "hd.h"
 
 typedef char sky_packet_size_check[sizeof(POLY_G4) * SKY_QUADS == 0x1200 ? 1 : -1];
 
@@ -710,8 +711,8 @@ void mesh_effect_draw_quad(SVECTOR *v0, SVECTOR *v1, SVECTOR *v2, SVECTOR *v3, u
     poly->p[1].attr = GetTPage(0, 1, binding->page_x, binding->page_y);
     poly->p[0].attr = GetClut(binding->clut_x, binding->clut_y);
     SetSemiTrans(poly, transparent);
-    ot = render_state.active->ot;
-    AddPrim(ot, poly);
+    ot = hd_active() ? NULL : render_state.active->ot;
+    render_enqueue(ot, poly, LAYER_TEXT);
 }
 
 uint32 render_ellipse_fan(uint32 x, uint32 y, uint32 radius, uint32 color, uint32 depth)
@@ -753,16 +754,16 @@ uint32 render_ellipse_fan(uint32 x, uint32 y, uint32 radius, uint32 color, uint3
         {
             if ((sint32)bucket_depth < 0)
                 bucket_depth = 0;
-            ot_entry = render_bucket((bucket_depth >> 6) + 64);
+            ot_entry = hd_active() ? NULL : render_bucket((bucket_depth >> 6) + 64);
         }
         else
         {
             if ((sint32)(bucket_depth - 0x3FFFFE) > 0)
                 bucket_depth = 0x3FFFFE;
-            ot_entry = render_bucket((bucket_depth >> 11) + 320);
+            ot_entry = hd_active() ? NULL : render_bucket((bucket_depth >> 11) + 320);
         }
-        AddPrim(ot_entry, poly);
-        packet_link = *ot_entry;
+        render_effect(ot_entry, poly, (sint32)depth);
+        packet_link = hd_active() ? 0 : *ot_entry;
         render_state.list->used += 28;
     } while ((sint32)(angle - 4096) < 0);
     return packet_link;

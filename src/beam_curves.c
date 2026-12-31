@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "game_functions.h"
+#include "hd.h"
 
 static uint32 beam_sample_axis(const VECTOR *control_points, const VECTOR *camera_pos, uint32 axis, const uint32 weights[3])
 {
@@ -53,15 +54,15 @@ static void beam_emit_line(uint32 x0, uint32 y0, uint32 x1, uint32 y1, uint32 co
     {
         if ((sint32)math_subtract_checked(depth, 0x3FFFFE, link_pc + 0x1C) > 0)
             depth = 0x3FFFFE;
-        ot_entry = render_bucket((depth >> 11) + 0x140);
+        ot_entry = hd_active() ? NULL : render_bucket((depth >> 11) + 0x140);
     }
     else
     {
         if ((sint32)depth < 0)
             depth = 0;
-        ot_entry = render_bucket((depth >> 6) + 0x40);
+        ot_entry = hd_active() ? NULL : render_bucket((depth >> 6) + 0x40);
     }
-    AddPrim(ot_entry, line);
+    render_enqueue(ot_entry, line, LAYER_EFFECT);
     packet_offset = render_state.list->used;
     render_state.list->used = math_add_checked(packet_offset, 20, advance_pc);
 }

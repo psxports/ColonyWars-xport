@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "game_functions.h"
+#include "hd.h"
 
 typedef char celestial_record_layout_check[offsetof(FRONT_CELESTIAL_RECORD, orbit_size) == 44 && offsetof(FRONT_CELESTIAL_RECORD, period) == 48 && offsetof(FRONT_CELESTIAL_RECORD, scale) == 72 && offsetof(FRONT_CELESTIAL_RECORD, children) == 76 ? 1 : -1];
 typedef char celestial_packet_layout_check[sizeof(LINE_F2) == 16 && offsetof(LINE_F2, p) == 8 && sizeof(POLY_FT4) == 40 ? 1 : -1];
@@ -298,7 +299,7 @@ static void front_draw_celestial_marker(const sint16 *point, uint32 bucket, uint
     bottom_v = poly->p[2].uv.v;
     poly->p[3].uv.u = (uint8)right_u;
     poly->p[3].uv.v = (uint8)bottom_v;
-    AddPrim(front_bucket(bucket), poly);
+    front_enqueue(bucket, poly);
     front_render.active->list.used = packet_offset + 40;
 }
 
@@ -340,7 +341,7 @@ static void front_draw_celestial_ring(FRONT_CELESTIAL_RING *ring)
         object->motion.coords[1] = orbit_pos.vy;
         object = ring->model_object;
         object->motion.coords[2] = orbit_pos.vz;
-        ot = front_render.active->ot;
+        ot = hd_active() ? NULL : front_render.active->ot;
         radius = ring->radius;
         render_state.ot_base = ot;
         render_state.ot_count = FRONT_BUCKETS;
@@ -398,7 +399,7 @@ static void front_draw_celestial_ring(FRONT_CELESTIAL_RING *ring)
     {
         seg_bucket = (sint32)(ring->depth[seg_idx] + ring->depth[seg_idx + 1]) / 32;
         line = ring->packets[bank][seg_idx];
-        AddPrim(front_bucket(seg_bucket), line);
+        front_enqueue(seg_bucket, line);
         seg_count = ring->seg_count;
         ++seg_idx;
     }
@@ -795,7 +796,7 @@ void front_init_system_database(void)
         front_load_celestial_systems();
         front_reset_viewer_controls();
         disc_wait_stream();
-        VSync(0);
+        frame_advance(1);
         if (front_celestial_catalog.cur_system != 0)
         {
             front_init_celestial_overview();

@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "game_functions.h"
+#include "hd.h"
 
 typedef void (*PAUSE_CALLBACK)(void);
 typedef struct PAUSE_MENU PAUSE_MENU;
@@ -323,8 +324,10 @@ static void pause_draw_grid_background(void)
             line->p[1].y = (sint16)coord;
             setLineF2(line);
             SetSemiTrans(line, 1);
-            ot = render_state.active->ot;
-            AddPrim(ot + 3, line);
+            ot = hd_active() ? NULL : render_state.active->ot;
+            render_enqueue(hd_active() ? NULL : ot + 3, line, LAYER_INTERFACE);
+            if (hd_active())
+                hd_polygon(LAYER_INTERFACE, hd_project_vector(&pause_preview.vertices[vertex]), hd_project_vector(&pause_preview.vertices[neighbor]), (HD_POINT){0}, (HD_POINT){0});
             packet += 64;
             render_state.list->used = packet;
             if (row + 1 >= 16)
@@ -342,8 +345,10 @@ static void pause_draw_grid_background(void)
             line->p[1].y = (sint16)coord;
             setLineF2(line);
             SetSemiTrans(line, 1);
-            ot = render_state.active->ot;
-            AddPrim(ot + 3, line);
+            ot = hd_active() ? NULL : render_state.active->ot;
+            render_enqueue(hd_active() ? NULL : ot + 3, line, LAYER_INTERFACE);
+            if (hd_active())
+                hd_polygon(LAYER_INTERFACE, hd_project_vector(&pause_preview.vertices[vertex]), hd_project_vector(&pause_preview.vertices[neighbor]), (HD_POINT){0}, (HD_POINT){0});
             render_state.list->used = packet + 64;
         }
     }
@@ -351,8 +356,8 @@ static void pause_draw_grid_background(void)
     packet = render_state.list->used;
     draw_mode = render_packet_at(render_state.list, packet, sizeof(*draw_mode));
     SetDrawMode(draw_mode, 0, 1, page, NULL);
-    ot = render_state.active->ot;
-    AddPrim(ot + 3, draw_mode);
+    ot = hd_active() ? NULL : render_state.active->ot;
+    render_enqueue(hd_active() ? NULL : ot + 3, draw_mode, LAYER_INTERFACE);
     render_state.list->used = packet + 12;
     pause_draw_ship_preview();
 }
@@ -450,7 +455,10 @@ static void pause_draw_ship_preview(void)
     mesh = &model_table.recs[(uint32)model_idx].mesh;
     mesh_draw_state.next_semitransparency = prev_flags >> 12 & 2;
     preview->mesh = mesh;
-    object_draw_prims(preview);
+    if (hd_active())
+        hd_preview(mesh, &pause_preview.rot, &pos, scale >> shift, preview->render.color);
+    else
+        object_draw_prims(preview);
 }
 
 static void pause_init_grid(void)
@@ -559,8 +567,8 @@ static void pause_render_warp_grid(uint32 fade, uint32 base_r, uint32 tex_depth)
                     point->rgbc.g = corner->g;
                     point->rgbc.b = corner->b;
                 }
-                ot = render_state.active->ot;
-                AddPrim(ot + 4000, poly);
+                ot = hd_active() ? NULL : render_state.active->ot;
+                render_enqueue(hd_active() ? NULL : ot + 4000, poly, LAYER_SKY);
             }
             packet_offset = render_state.list->used;
             render_state.list->used = packet_offset + 52;
@@ -593,7 +601,7 @@ static void pause_draw_spr(uint32 packet, uint32 bucket, const ATLAS_ENTRY *tex,
     spr->rgbc.r = shade;
     spr->rgbc.g = shade;
     spr->rgbc.b = shade;
-    AddPrim(render_state.active->ot + bucket, spr);
+    render_enqueue(hd_active() ? NULL : render_state.active->ot + bucket, spr, LAYER_TEXT);
 }
 
 static void pause_draw_tile(uint32 packet, uint32 x, uint32 y, uint32 width, uint32 height, const uint8 color[3])
@@ -607,7 +615,7 @@ static void pause_draw_tile(uint32 packet, uint32 x, uint32 y, uint32 width, uin
     tile->p[0].y = (sint16)y;
     tile->w = (sint16)width;
     tile->h = (sint16)height;
-    AddPrim(render_state.active->ot + 5, tile);
+    render_enqueue(hd_active() ? NULL : render_state.active->ot + 5, tile, LAYER_INTERFACE);
 }
 
 static void pause_set_tex_mode(uint32 packet, uint32 bucket, const ATLAS_ENTRY *tex)
@@ -615,7 +623,7 @@ static void pause_set_tex_mode(uint32 packet, uint32 bucket, const ATLAS_ENTRY *
     DR_MODE *mode = render_packet_at(render_state.list, packet, sizeof(*mode));
     uint16 page = GetTPage(tex->depth, 1, tex->x, tex->y);
     SetDrawMode(mode, 0, 1, page, NULL);
-    AddPrim(render_state.active->ot + bucket, mode);
+    render_enqueue(hd_active() ? NULL : render_state.active->ot + bucket, mode, LAYER_TEXT);
 }
 
 static void pause_draw_strip(uint32 packet, const ATLAS_ENTRY *tex, sint16 spr_depth, uint32 x, uint32 y, uint32 width, uint8 r, uint8 g, uint8 b)
@@ -648,7 +656,7 @@ static void pause_draw_strip(uint32 packet, const ATLAS_ENTRY *tex, sint16 spr_d
     poly->rgbc.r = r;
     poly->rgbc.g = g;
     poly->rgbc.b = b;
-    AddPrim(render_state.active->ot, poly);
+    render_enqueue(hd_active() ? NULL : render_state.active->ot, poly, LAYER_TEXT);
 }
 
 static void pause_draw_button(uint32 packet, uint32 x, uint32 y, const ATLAS_ENTRY *left, const ATLAS_ENTRY *middle, const ATLAS_ENTRY *right, uint8 shade, uint32 set_pages)
@@ -1002,13 +1010,15 @@ void pause_process_request(void)
     player_view = object_pool.player_view;
     saved_scale_shift = player_view->render.scale_shift;
     pause_state.frame = 0;
+    frame_set_service(FIELD_STREAM);
+    hd_reseed();
     mission_state.paused = 1;
     frame_buttons.pressed = 0;
     player_view->render.scale_shift = 0xFFFFFFFE;
     stream_control.paused = 1;
     while (stream_control.state != STREAM_PAUSED)
     {
-        VSync(0);
+        frame_advance(1);
     }
     saved_stream_control = stream_control;
     saved_slots = stream_slots;
@@ -1019,7 +1029,7 @@ void pause_process_request(void)
     stream_control.paused = 0;
     while (stream_control.state == STREAM_PAUSED)
     {
-        VSync(0);
+        frame_advance(1);
     }
     voice0 = sound_reserve_voice(sound_sample_handles[6], 50, 15, 15, 256, sound_control.default_flags);
     sample = sound_sample_handles[6];
@@ -1042,6 +1052,8 @@ void pause_process_request(void)
     sound_stop_voice(pause_state.voices[1]);
     sound_init_scene_voices();
     exit_code = scene_state.exit_code;
+    frame_set_service(FIELD_STREAM);
+    hd_reseed();
     mission_state.paused = 0;
     if (exit_code == 0)
     {
@@ -1059,7 +1071,7 @@ void pause_process_request(void)
     stream_control.paused = 1;
     while (stream_control.state != STREAM_PAUSED)
     {
-        VSync(0);
+        frame_advance(1);
     }
     memcpy(stream_requests, saved_requests, sizeof(saved_requests));
     memcpy(stream_queue, saved_queue, sizeof(saved_queue));
@@ -1147,6 +1159,9 @@ static void pause_run_menu(void)
             buttons = pad_update(0);
             frame_buttons.held = buttons;
             frame_buttons.pressed = (frame_buttons.prev ^ buttons) & buttons;
+            frame_select_renderer();
+            if (hd_selected())
+                hd_begin_step();
             render_select_buffer(0x1160);
             if (pads.cur[0].status != 0)
             {
@@ -1167,7 +1182,6 @@ static void pause_run_menu(void)
             callback = pause_state.cur->draw;
             callback();
             pause_draw_frame(pause_state.cur->mode);
-            system_read_counter_one();
             if (pause_state.input_enabled != 0)
             {
                 callback = pause_state.cur->input;
@@ -1239,7 +1253,7 @@ static void pause_run_menu(void)
 
 static void pause_draw_frame(uint32 mode)
 {
-    uint32 volume, voice, wave, packet, last_bucket, submit_tick;
+    uint32 volume, voice, wave, packet, last_bucket;
     uint32 *ot;
     DR_MODE *draw_mode;
     uint16 page;
@@ -1264,24 +1278,27 @@ static void pause_draw_frame(uint32 mode)
     sound_set_voice_depth(pause_state.voices[1], ((sint32)(wave * 15) >> 12) + 15u & 255u);
     wave = rsin((sint32)(pause_state.frame << 6));
     sound_set_voice_pan(pause_state.voices[1], ((sint32)(wave * 15) >> 12) + 15u & 255u);
-    frame_vsync_sample = VSync(1);
     DrawSync(0);
-    VSync(mode == 30 ? 2 : 0);
+
     PutDrawEnv(&render_state.active->draw);
     PutDispEnv(&render_state.active->disp);
     packet = render_state.list->used;
     page = GetTPage(0, 1, 0, 0);
     draw_mode = render_packet_at(render_state.list, packet, sizeof(*draw_mode));
     SetDrawMode(draw_mode, 1, 1, page, NULL);
-    ot = render_state.active->ot;
-    AddPrim(ot + 4430, draw_mode);
+    ot = hd_active() ? NULL : render_state.active->ot;
+    render_enqueue(hd_active() ? NULL : ot + 4430, draw_mode, LAYER_SKY);
     last_bucket = render_state.last_bucket;
-    ot = render_state.active->ot;
+    ot = hd_active() ? NULL : render_state.active->ot;
     render_state.list->used = packet + 12;
-    DrawOTag(ot + last_bucket);
-    submit_tick = VSync(1);
-    render_state.submit_tick = submit_tick;
-    DrawSyncCallback(render_draw_complete);
+    if (hd_active())
+    {
+        hd_submit_screen(&render_state.active->draw);
+        hd_end_step();
+    }
+    else
+        DrawOTag(ot + last_bucket);
+    frame_advance(mode == 30 ? 2 : 1);
 }
 
 static void pause_leave_main(void)
@@ -1665,7 +1682,7 @@ static void pause_draw_briefing_cursor(uint32 x, uint32 y)
     tile->p[0].y = (sint16)y;
     tile->w = 6;
     tile->h = 12;
-    AddPrim(render_state.active->ot, tile);
+    render_enqueue(hd_active() ? NULL : render_state.active->ot, tile, LAYER_TEXT);
     render_state.list->used += (uint32)sizeof(*tile);
 }
 

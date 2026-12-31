@@ -205,7 +205,7 @@ uint32 res_load_into(const char *name, void *dst, size_t capacity)
         goto read_error;
     cursor += bytes_copied;
     sector_bytes = (total_bytes - bytes_copied) / 2048 * 2048;
-    VSync(0);
+    frame_advance(1);
     if (sector_bytes)
     {
         bytes_read = (uint32)xport_fread(cursor, 1, sector_bytes, file);
@@ -214,7 +214,7 @@ uint32 res_load_into(const char *name, void *dst, size_t capacity)
         if (bytes_read != sector_bytes)
             goto read_error;
     }
-    VSync(0);
+    frame_advance(1);
     if (total_bytes != bytes_copied)
     {
         bytes_read = (uint32)xport_fread(cursor, 1, total_bytes - bytes_copied, file);
@@ -436,8 +436,8 @@ uint32 overlay_prepare_scene(sint32 game_scene)
         stream_control.state = STREAM_SEEK;
     }
     // keep the two field waits and callback release of the archive transfer
-    VSync(0);
-    VSync(0);
+    frame_advance(1);
+    frame_advance(1);
     CdDataCallback(0);
     CdReadyCallback(0);
     game_reset_overlay_state(game_scene ? "GAME" : "FRONT");

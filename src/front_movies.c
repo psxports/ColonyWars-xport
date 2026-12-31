@@ -216,7 +216,7 @@ static sint32 front_movie_on_frame(void *context, uint32 src_number)
         return 0;
     if (state->src_started == 0)
     {
-        front_movie.first_frame_tick = VSync(-1);
+        front_movie.first_frame_tick = (uint32)xport_frame();
         state->src_started = 1;
     }
     front_movie.src_frame = (uint16)src_number;
@@ -306,7 +306,7 @@ sint32 front_play_movie_with_sound_reset(const char *path, uint32 frame_rate)
     front_movie.prev_frame = -1;
     front_movie.status = 0;
     front_movie.timeouts = 0;
-    front_movie.start_tick = VSync(-1);
+    front_movie.start_tick = (uint32)xport_frame();
     front_movie.clear_disp = 1;
     front_movie.delay = 0;
     front_play_movie(path);
@@ -317,7 +317,7 @@ void front_intro(void)
 {
     FUNCTION_MARKER(0x8008E05C, "FRONT.OVL");
     SetDispMask(0);
-    psx_bios_vsync_callback(NULL);
+    frame_set_service(FIELD_NONE);
     front_flow.vsync_active = 0;
     sound_tick();
     sound_tick();
@@ -328,7 +328,7 @@ void front_intro(void)
         front_movie.intro_active = 1;
         front_movie.intro_finished = 0;
         front_play_movie_with_sound_reset("\\INTRO.STR;1", 30);
-        VSync(0);
+        frame_advance(1);
         SetDispMask(0);
         front_movie.intro_active = 0;
         front_movie.intro_finished = 1;
@@ -344,7 +344,7 @@ static void front_play_menu_movie(const char *path, uint32 frame_rate)
     uint32 wait_frame, ox, oy, sample_handle, flags;
     sint32 voice_handle;
     FUNCTION_MARKER(0x800A93B8, "FRONT.OVL");
-    VSync(0);
+    frame_advance(1);
     ResetGraph(1);
     PutDrawEnv(&front_render.draw);
     front_swap_render_buffers();
@@ -353,10 +353,10 @@ static void front_play_menu_movie(const char *path, uint32 frame_rate)
     stream_cancel_background();
     for (wait_frame = 0; wait_frame < 20; ++wait_frame)
     {
-        VSync(0);
+        frame_advance(1);
         front_update_scr();
     }
-    psx_bios_vsync_callback(NULL);
+    frame_set_service(FIELD_NONE);
     sound_stop_voice(sound_frontend.voice[0]);
     sound_tick();
     sound_stop_voice(sound_frontend.voice[1]);
@@ -376,14 +376,14 @@ static void front_play_menu_movie(const char *path, uint32 frame_rate)
     disp.screen.y = (sint16)oy;
     PutDrawEnv(&draw);
     PutDispEnv(&disp);
-    VSync(0);
+    frame_advance(1);
     rect.x = 0;
     rect.y = 0;
     rect.w = 640;
     rect.h = 256;
     ClearImage(&rect, 0, 0, 0);
     DrawSync(0);
-    VSync(0);
+    frame_advance(1);
     rect.x = 0;
     rect.y = 256;
     rect.w = 640;
@@ -391,7 +391,7 @@ static void front_play_menu_movie(const char *path, uint32 frame_rate)
     ClearImage(&rect, 0, 0, 0);
     DrawSync(0);
     PutDispEnv(&front_render.disp);
-    VSync(0);
+    frame_advance(1);
     SetDispMask(1);
     voice_handle = sound_reserve_voice((sint32)((uint32)sound_sample_handles[6]), 50, 15, 15, 256, sound_control.default_flags);
     sample_handle = sound_sample_handles[6];
@@ -399,8 +399,8 @@ static void front_play_menu_movie(const char *path, uint32 frame_rate)
     sound_frontend.voice[0] = voice_handle;
     voice_handle = sound_reserve_voice((sint32)sample_handle, 50, 15, 15, 137, flags);
     sound_frontend.voice[1] = voice_handle;
-    VSync(0);
-    psx_bios_vsync_callback(front_vsync);
+    frame_advance(1);
+    frame_set_service(FIELD_FRONT);
 }
 
 void front_play_intro_from_menu(void)

@@ -927,7 +927,7 @@ sint32 sound_reset_voices(void)
     for (i = 0; i < 4; ++i)
     {
         sound_tick();
-        VSync(0);
+        frame_advance(1);
     }
     return 0;
 }

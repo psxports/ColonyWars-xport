@@ -42,11 +42,7 @@ void disc_set_cd_volume(sint16 volume)
 
 sint32 disc_draw_notice(void)
 {
-    static struct
-    {
-        uint32 ot_entry;
-        POLY_FT4 polygon;
-    } dma;
+    POLY_FT4 polygon = {0};
 
     PSX_RECT clear_rect;
     TEX_INFO notice_tex;
@@ -58,7 +54,7 @@ sint32 disc_draw_notice(void)
     uint16 tex_page;
     uint16 clut;
     FUNCTION_MARKER(0x8002848C, "SLUS_005.43");
-    VSync(0);
+    frame_advance(1);
     clear_rect.x = 128;
     clear_rect.y = 96;
     clear_rect.w = 64;
@@ -69,40 +65,37 @@ sint32 disc_draw_notice(void)
         abort();
     tim_format = notice_tex.mode & 3;
     tex_upload_at(transition_notice_tim, sizeof(transition_notice_tim), 0, 256, 0, 320);
-    gpu_register_packet_range(&dma, sizeof(dma));
-    ClearOTag(&dma.ot_entry, 1);
-    SetPolyFT4(&dma.polygon);
+    SetPolyFT4(&polygon);
     width = (uint32)(uint16)notice_tex.img_rect.w << (2 - tim_format & 31);
     height = (uint16)notice_tex.img_rect.h;
     left = 160u - (sint32)width / 2;
     right = left + width;
-    dma.polygon.rgbc.r = 128;
-    dma.polygon.rgbc.g = 128;
-    dma.polygon.rgbc.b = 128;
-    dma.polygon.p[0].xy.y = 96;
-    dma.polygon.p[1].xy.y = 96;
-    dma.polygon.p[0].uv.u = 0;
-    dma.polygon.p[0].uv.v = 0;
-    dma.polygon.p[1].uv.v = 0;
-    dma.polygon.p[2].uv.u = 0;
-    dma.polygon.p[0].xy.x = (sint16)left;
-    dma.polygon.p[1].xy.x = (sint16)right;
-    dma.polygon.p[2].xy.x = (sint16)left;
-    dma.polygon.p[2].xy.y = (sint16)(height + 96);
-    dma.polygon.p[3].xy.x = (sint16)right;
-    dma.polygon.p[3].xy.y = (sint16)(height + 96);
-    dma.polygon.p[1].uv.u = (uint8)width;
-    dma.polygon.p[2].uv.v = (uint8)height;
-    dma.polygon.p[3].uv.u = (uint8)width;
-    dma.polygon.p[3].uv.v = (uint8)height;
+    polygon.rgbc.r = 128;
+    polygon.rgbc.g = 128;
+    polygon.rgbc.b = 128;
+    polygon.p[0].xy.y = 96;
+    polygon.p[1].xy.y = 96;
+    polygon.p[0].uv.u = 0;
+    polygon.p[0].uv.v = 0;
+    polygon.p[1].uv.v = 0;
+    polygon.p[2].uv.u = 0;
+    polygon.p[0].xy.x = (sint16)left;
+    polygon.p[1].xy.x = (sint16)right;
+    polygon.p[2].xy.x = (sint16)left;
+    polygon.p[2].xy.y = (sint16)(height + 96);
+    polygon.p[3].xy.x = (sint16)right;
+    polygon.p[3].xy.y = (sint16)(height + 96);
+    polygon.p[1].uv.u = (uint8)width;
+    polygon.p[2].uv.v = (uint8)height;
+    polygon.p[3].uv.u = (uint8)width;
+    polygon.p[3].uv.v = (uint8)height;
     tex_page = GetTPage((sint32)tim_format, 1, 0, 256);
-    dma.polygon.p[1].attr = tex_page;
+    polygon.p[1].attr = tex_page;
     clut = GetClut(0, 320);
-    dma.polygon.p[0].attr = clut;
-    AddPrim(&dma.ot_entry, &dma.polygon);
-    DrawOTag(&dma.ot_entry);
+    polygon.p[0].attr = clut;
+    DrawPrimNative(&polygon, sizeof(polygon));
     DrawSync(0);
-    return VSync(0);
+    return frame_advance(1);
 }
 
 sint32 disc_prompt(void)

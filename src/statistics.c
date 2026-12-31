@@ -1,4 +1,5 @@
 #include "game_functions.h"
+#include "hd.h"
 
 CAMPAIGN_STATS campaign_stats;
 MISSION_STATS mission_stats;
@@ -131,8 +132,8 @@ void front_draw_rank_models(void)
     system_set_proj_offset(320, 240);
     system_set_proj_distance((sint32)front_proj_distance);
     render_set_semi_trans(1);
-    active_ot = front_render.active->ot;
-    render_state.ot_base = active_ot + 100;
+    active_ot = hd_active() ? NULL : front_render.active->ot;
+    render_state.ot_base = hd_active() ? NULL : active_ot + 100;
     render_state.ot_count = FRONT_BUCKETS - 100;
     model_count = front_statistics.rank_model_count;
     render_state.list = &front_render.active->list;

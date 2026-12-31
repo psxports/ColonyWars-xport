@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "game_functions.h"
+#include "hd.h"
 
 static void scene_update_formation_ship(GAME_OBJECT *object);
 static void hud_draw_messages(void);
@@ -10,8 +11,6 @@ static void mission_begin_warp_exit(void);
 static void mission_begin_radial_exit(void);
 static void mission_begin_docking(uint32 carrier_id);
 static void mission_tick_training_exit(GAME_OBJECT *object);
-
-static sint32 system_reset_counter_one(void);
 
 static void scene_shutdown(void);
 static uint32 scene_update_objects(void);
@@ -125,6 +124,117 @@ void scene_update_exit_request(void)
         scene_state.exit_code = 3;
 }
 
+enum
+{
+    MISSION_FIELDS = 2,
+    MAX_FIELD_DEBT = 8,
+    MAX_STEPS = 4
+};
+
+static uint64 field_cursor;
+static FIELD_SERVICE field_service;
+static sint32 frame_hd;
+
+void frame_release_renderer(void)
+{
+    if (frame_hd)
+    {
+        hd_stop();
+        xport_set_cleanup(NULL);
+        frame_hd = 0;
+    }
+}
+
+void frame_select_renderer(void)
+{
+    sint32 selected = xport_hd && !xport_is_headless();
+    if (selected == frame_hd)
+        return;
+    if (selected)
+    {
+        hd_start();
+        xport_set_cleanup(hd_stop);
+    }
+    else
+        frame_release_renderer();
+    frame_hd = selected;
+    field_cursor = xport_frame();
+}
+
+void frame_set_service(FIELD_SERVICE service)
+{
+    field_service = service;
+    field_cursor = xport_frame();
+}
+
+static void frame_tick_field(void)
+{
+    ++field_cursor;
+    switch (field_service)
+    {
+        case FIELD_FRONT:
+            front_tick_field();
+            break;
+        case FIELD_STREAM:
+            stream_tick_field();
+            break;
+        case FIELD_LOADING:
+            scene_tick_loading();
+            break;
+        case FIELD_NONE:
+            break;
+    }
+}
+
+static uint64 frame_sample(void)
+{
+    uint64 now;
+    xport_poll();
+    psx_native_poll_events();
+    now = xport_frame();
+    // discard suspended time instead of replaying an entire pause
+    if (now < field_cursor || now - field_cursor > MAX_FIELD_DEBT)
+    {
+        field_cursor = now;
+        hd_reseed();
+    }
+    return now;
+}
+
+static void frame_present(uint32 ratio)
+{
+    if (frame_hd)
+    {
+        uint64 now;
+        float fraction = xport_frame_fract(&now);
+        // the intermediate loading field belongs to the same camera snapshot
+        uint32 half_step = field_service == FIELD_LOADING && scene_loading.field_phase;
+        float phase = now < field_cursor ? 0.0f : ((float)(now - field_cursor) + half_step + fraction) / (float)ratio;
+        if (phase > 1.0f)
+            phase = 1.0f;
+        hd_present(phase);
+        return;
+    }
+    gpu_present();
+    xport_present_complete();
+}
+
+sint32 frame_advance(uint32 fields)
+{
+    uint32 remaining = fields;
+    do
+    {
+        uint64 now = frame_sample();
+        while (remaining && field_cursor < now)
+        {
+            frame_tick_field();
+            --remaining;
+        }
+        frame_present(field_service == FIELD_LOADING ? 2 : fields);
+    } while (remaining);
+    return (sint32)fields;
+}
+
 static void scene_update_and_draw(void)
 {
     uint32 warphole_ticks, sun_idx;
@@ -134,6 +244,8 @@ static void scene_update_and_draw(void)
         pause_process_request();
     if (scene_state.exit_code != 0)
         return;
+    if (frame_hd)
+        hd_begin_step();
     mission_stats.ticks += scene_state.tick_step;
     render_select_buffer(0x1160);
     col_reset_contacts();
@@ -181,7 +293,8 @@ static void scene_update_and_draw(void)
     scene_draw_objects();
     effects_finish_updates();
     render_submit_frame();
-    system_read_counter_one();
+    if (hd_active())
+        hd_end_step();
 }
 
 typedef struct MISSION_AUDIO
@@ -350,9 +463,6 @@ sint32 scene_run(void)
     render_set_fog_far(10, video_view.proj);
     render_set_near_depth(100);
     render_set_far_depth(0x40000000);
-    SetRCnt(0xF2000001, 0xFFFF, 0x2000);
-    StartRCnt(0xF2000001);
-    system_reset_counter_one();
     buttons = pad_update(0);
     frame_buttons.held = buttons;
     memset(pads.output, 0, sizeof(pads.output));
@@ -361,16 +471,31 @@ sint32 scene_run(void)
     scene_state.exit_code = 0;
     scene_init_level();
     disc_wait_stream();
-    VSync(0);
+    frame_advance(1);
     music_idx = mission_get_cur_audio()->background;
     stream_request_music(stream_clip(&scene_state.mission_sector_idx, music_idx));
     if (scene_state.exit_code == 0)
     {
+        field_cursor = xport_frame();
         do
         {
-            scene_update_and_draw();
+            uint64 now = frame_sample();
+            frame_select_renderer();
+            for (uint32 step = 0; step < MAX_STEPS && now >= field_cursor && now - field_cursor >= MISSION_FIELDS; ++step)
+            {
+                uint64 end = field_cursor + MISSION_FIELDS;
+                scene_update_and_draw();
+                if (field_cursor >= end || scene_state.exit_code)
+                    break;
+                while (field_cursor < end)
+                {
+                    frame_tick_field();
+                }
+            }
+            frame_present(MISSION_FIELDS);
         } while (scene_state.exit_code == 0);
     }
+    frame_release_renderer();
     scene_shutdown();
     return (sint16)(uint16)scene_state.exit_code;
 }
@@ -1838,14 +1963,14 @@ static uint32 scene_init_level(void)
     scene_stop_loading();
     sound_set_level((uint32)(sint16)audio_settings.effects);
     sound_init_scene_voices();
-    VSync(0);
+    frame_advance(1);
     SetDispMask(0);
     ClearImage(&clear_rect, 0, 0, 0);
     DrawSync(0);
     SetDispMask(1);
     scene_state.mission_sector_idx = stream_load_sector_idx("MISSIONS.INF", "MISSIONS.PAK");
     stream_init();
-    psx_bios_vsync_callback(stream_vsync_callback);
+    frame_set_service(FIELD_STREAM);
     formations.pending = (OBJECT_REFERENCE){0};
     formations.pending_grp = 0;
     for (grp_idx = FORMATION_GROUPS - 1; grp_idx >= 0; --grp_idx)
@@ -2134,16 +2259,4 @@ static sint32 scene_reset_draw_color(void)
     draw_color.b = 0;
     game_font.bank = 242;
     return draw_set_color_packed(255);
-}
-
-sint32 system_read_counter_one(void)
-{
-    FUNCTION_MARKER(0x80062C30, "SLUS_005.43");
-    return GetRCnt(0xF2000001);
-}
-
-static sint32 system_reset_counter_one(void)
-{
-    FUNCTION_MARKER(0x80062C54, "SLUS_005.43");
-    return ResetRCnt(0xF2000001);
 }

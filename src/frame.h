@@ -164,6 +164,18 @@ extern FRONT_TIMING front_timing;
 extern uint32 frame_number;
 extern uint32 frame_reset_origin;
 
+typedef enum FIELD_SERVICE
+{
+    FIELD_NONE,
+    FIELD_FRONT,
+    FIELD_STREAM,
+    FIELD_LOADING
+} FIELD_SERVICE;
+
+void frame_select_renderer(void);
+void frame_release_renderer(void);
+void frame_set_service(FIELD_SERVICE service);
+sint32 frame_advance(uint32 fields);
 void scene_update_exit_request(void);
 
 #endif

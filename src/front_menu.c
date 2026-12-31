@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "game_functions.h"
+#include "hd.h"
 #include "psx_press.h"
 #include "psx_stream.h"
 #include "psx_gpu.h"
@@ -80,7 +81,7 @@ static uint32 front_init_video(void)
     if (video_standard)
     {
         SetVideoMode(1);
-        VSync(30);
+        frame_advance(30);
     }
     if (video_standard)
     {
@@ -231,14 +232,15 @@ static void front_close_disp(void)
 {
     uint32 *ot;
     FUNCTION_MARKER(0x8008E480, "FRONT.OVL");
-    VSync(0);
+    frame_advance(1);
     ResetGraph(1);
     PutDrawEnv(&front_render.draw);
-    ot = front_render.active->ot;
-    DrawOTag(ot + front_render.last_bucket);
+    ot = hd_active() ? NULL : front_render.active->ot;
+    if (!hd_active())
+        DrawOTag(ot + front_render.last_bucket);
     front_update_scr();
     DrawSync(0);
-    VSync(0);
+    frame_advance(1);
     front_swap_render_buffers();
     front_update_scr();
     DrawSync(0);
@@ -300,7 +302,7 @@ static void front_init_disp(FRONT_TEXTURE_PAGE *page)
     free(tim_data);
     heap_free(logo_reservation);
     SetDispMask(1);
-    VSync(0);
+    frame_advance(1);
 }
 
 static sint32 front_next_scr(void)
@@ -437,7 +439,7 @@ static void front_menu_loop(void)
         if (chapter > 96)
             abort();
         front_play_movie_with_sound_reset(ending_movies[chapter - 91], 30);
-        VSync(0);
+        frame_advance(1);
         SetDispMask(0);
         chapter = (sint16)campaign_progress.cur.chapter;
         if (chapter < 91 || chapter > 96)
@@ -500,7 +502,7 @@ static void front_menu_loop(void)
     panel_rect.h = 38;
     front_text_panel = (FRONT_TEXT_PANEL *)front_create_text_panel(&panel_rect, 0, 0x505060);
     front_flow.init_reserved = (uint16)0;
-    field_counter = VSync(-1);
+    field_counter = (uint32)xport_frame();
     pal = video_standard;
     front_timing.origin_counter = field_counter;
     front_timing.elapsed_seconds = 0;
@@ -521,9 +523,9 @@ static void front_menu_loop(void)
     front_flow.closing = (uint16)0;
     front_attract.idle_frames = 0;
     front_flow.vsync_active = 1;
-    psx_bios_vsync_callback(front_vsync);
+    frame_set_service(FIELD_FRONT);
     disc_wait_stream();
-    VSync(0);
+    frame_advance(1);
     while (front_flow.running == 1)
     {
         if (front_flow.campaign_ended == 1 && (sint16)front_flow.sel_scr == 26 && !front_briefing.from_database)
@@ -586,9 +588,9 @@ static void front_menu_loop(void)
             }
             else
                 idle_frames = 0;
-            field_counter = VSync(-1);
+            field_counter = (uint32)xport_frame();
             front_timing.frame_counter = field_counter;
-            VSync(0);
+            frame_advance(1);
             ResetGraph(1);
             PutDrawEnv(&front_render.draw);
             front_swap_render_buffers();
@@ -738,6 +740,7 @@ static void front_menu_loop(void)
     front_free_scr_list(front_links.panes);
     front_close_background();
     front_close_render_buffers();
+    frame_release_renderer();
     front_free_text_panel(front_text_panel);
     options_voice = stream_clip(&menu_missions, 18);
     mission_music = stream_clip(&menu_missions, 14);
@@ -747,11 +750,11 @@ static void front_menu_loop(void)
     stream_cancel_background();
     for (wait_frame = 0; wait_frame < 20; ++wait_frame)
     {
-        VSync(0);
+        frame_advance(1);
     }
-    VSync(0);
-    VSync(0);
-    psx_bios_vsync_callback(NULL);
+    frame_advance(1);
+    frame_advance(1);
+    frame_set_service(FIELD_NONE);
     sound_stop_voice(sound_frontend.voice[0]);
     sound_tick();
     sound_stop_voice(sound_frontend.voice[1]);
@@ -922,7 +925,7 @@ uint32 front_configure_layer(uint32 layer, uint32 mode, uint32 tex)
     return cur_tex;
 }
 
-void front_vsync(void)
+void front_tick_field(void)
 {
     uint32 idle_frames, cycle, pan_product;
     sint32 volume;

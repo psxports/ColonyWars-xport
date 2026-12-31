@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "game_functions.h"
+#include "hd.h"
 
 enum
 {
@@ -331,7 +332,15 @@ static void flashes_draw_from_camera(FLASH *effect, OBJECT_MOTION *camera)
         {
             bucket = (ordering_depth >> 11) + 320;
         }
-        AddPrim(render_bucket(bucket), poly);
+        render_effect(hd_active() ? NULL : render_bucket(bucket), poly, hd_active() ? hd_flash_depth((float)depth, 16384.0f) : (sint32)depth);
+        if (hd_active())
+        {
+            HD_POINT p = hd_project_xyz((float)(sint32)(pos[0] - camera_pos[0]), (float)(sint32)(pos[1] - camera_pos[1]), (float)(sint32)(pos[2] - camera_pos[2]));
+            float r = (float)effect->proj * tex->width * effect->size * 0.25f / p.z;
+            if (r > 48)
+                r = 48;
+            hd_sprite(p, r, r);
+        }
     age_flash:
         frame = effect->frame;
         duration = effect->duration;
@@ -464,6 +473,8 @@ static void game_draw_burst_core(uint32 x, uint32 y, uint32 size, uint32 depth)
         x += (seed_x & 32767) % half - quarter;
         y += offset_y - quarter;
     }
+    if (hd_active())
+        depth = (uint32)hd_flash_depth((float)depth, 128.0f + (float)size * depth / (float)(video_view.proj > 0 ? video_view.proj : 1));
     long_x = (sint32)size >> 3;
     diagonal_step = (sint32)size >> 4;
     thin_y = (sint32)size >> 7;
@@ -656,36 +667,43 @@ void game_draw_expanding_bursts(void)
                 center_x = scr_xy & 65535;
                 center_y = (uint32)scr_xy >> 16;
                 game_draw_burst_core((uint32)(sint32)(sint16)center_x, (uint32)(sint32)(sint16)center_y, radius, draw_depth);
-                for (angle = 0; angle < 4096; angle += 128)
+                if (hd_active())
                 {
-                    next_angle = angle + 128;
-                    packet_offset = render_state.list->used;
-                    render_state.list->used = packet_offset + 36;
-                    poly1 = render_packet_at(render_state.list, packet_offset, sizeof(*poly1));
-                    poly1->p[0].rgbc.rgbc = 0;
-                    poly1->p[1].rgbc.rgbc = 0;
-                    poly1->p[2].rgbc.rgbc = color;
-                    poly1->p[3].rgbc.rgbc = color;
-                    wave = rsin((sint32)angle);
-                    poly1->p[0].xy.x = (sint16)(center_x + ((radius * wave) >> 13));
-                    wave = rcos((sint32)angle);
-                    poly1->p[0].xy.y = (sint16)(center_y + ((radius * wave) >> 14));
-                    wave = rsin((sint32)next_angle);
-                    poly1->p[1].xy.x = (sint16)(center_x + ((radius * wave) >> 13));
-                    wave = rcos((sint32)next_angle);
-                    poly1->p[1].xy.y = (sint16)(center_y + ((radius * wave) >> 14));
-                    wave = rsin((sint32)angle);
-                    poly1->p[2].xy.x = (sint16)(center_x + ((radius * wave) >> 12));
-                    wave = rcos((sint32)angle);
-                    poly1->p[2].xy.y = (sint16)(center_y + ((radius * wave) >> 13));
-                    wave = rsin((sint32)next_angle);
-                    poly1->p[3].xy.x = (sint16)(center_x + ((radius * wave) >> 12));
-                    wave = rcos((sint32)next_angle);
-                    poly1->p[3].xy.y = (sint16)(center_y + ((radius * wave) >> 13));
-                    SetPolyG4(poly1);
-                    SetSemiTrans(poly1, 1);
-                    render_insert_prim((sint32)draw_depth, poly1);
+                    HD_POINT p = hd_project_xyz((float)(sint32)(impact->x - camera_coords[0]), (float)(sint32)(impact->y - camera_coords[1]), (float)(sint32)(impact->z - camera_coords[2]));
+                    if (p.z > 0)
+                        hd_burst(p, 256000.0f * impact->radius / (p.z * (float)(1u << ((8 - impact->mode) & 31))), color, 1);
                 }
+                else
+                    for (angle = 0; angle < 4096; angle += 128)
+                    {
+                        next_angle = angle + 128;
+                        packet_offset = render_state.list->used;
+                        render_state.list->used = packet_offset + 36;
+                        poly1 = render_packet_at(render_state.list, packet_offset, sizeof(*poly1));
+                        poly1->p[0].rgbc.rgbc = 0;
+                        poly1->p[1].rgbc.rgbc = 0;
+                        poly1->p[2].rgbc.rgbc = color;
+                        poly1->p[3].rgbc.rgbc = color;
+                        wave = rsin((sint32)angle);
+                        poly1->p[0].xy.x = (sint16)(center_x + ((radius * wave) >> 13));
+                        wave = rcos((sint32)angle);
+                        poly1->p[0].xy.y = (sint16)(center_y + ((radius * wave) >> 14));
+                        wave = rsin((sint32)next_angle);
+                        poly1->p[1].xy.x = (sint16)(center_x + ((radius * wave) >> 13));
+                        wave = rcos((sint32)next_angle);
+                        poly1->p[1].xy.y = (sint16)(center_y + ((radius * wave) >> 14));
+                        wave = rsin((sint32)angle);
+                        poly1->p[2].xy.x = (sint16)(center_x + ((radius * wave) >> 12));
+                        wave = rcos((sint32)angle);
+                        poly1->p[2].xy.y = (sint16)(center_y + ((radius * wave) >> 13));
+                        wave = rsin((sint32)next_angle);
+                        poly1->p[3].xy.x = (sint16)(center_x + ((radius * wave) >> 12));
+                        wave = rcos((sint32)next_angle);
+                        poly1->p[3].xy.y = (sint16)(center_y + ((radius * wave) >> 13));
+                        SetPolyG4(poly1);
+                        SetSemiTrans(poly1, 1);
+                        render_insert_prim((sint32)draw_depth, poly1);
+                    }
             }
             impact->radius += impact->growth;
             impact->life -= impact->decay;
@@ -723,48 +741,55 @@ void game_draw_expanding_bursts(void)
                 color = r + (g << 8) + (b << 16);
                 center_x = scr_xy & 65535;
                 center_y = (uint32)scr_xy >> 16;
-                for (angle = 0; angle < 4096; angle += 128)
+                if (hd_active())
                 {
-                    next_angle = angle + 128;
-                    packet_offset = render_state.list->used;
-                    render_state.list->used = packet_offset + 28;
-                    poly0 = render_packet_at(render_state.list, packet_offset, sizeof(*poly0));
-                    poly0->p[0].rgbc.rgbc = 0;
-                    poly0->p[1].rgbc.rgbc = 0;
-                    poly0->p[2].rgbc.rgbc = color;
-                    wave = rsin((sint32)angle);
-                    poly0->p[0].xy.x = (sint16)(center_x + ((fan0_radius_x * wave) >> 12));
-                    wave = rcos((sint32)angle);
-                    poly0->p[0].xy.y = (sint16)(center_y + ((fan0_radius_x * wave) >> 13));
-                    wave = rsin((sint32)next_angle);
-                    poly0->p[1].xy.x = (sint16)(center_x + ((fan0_radius_x * wave) >> 12));
-                    wave = rcos((sint32)next_angle);
-                    poly0->p[1].xy.y = (sint16)(center_y + ((fan0_radius_x * wave) >> 13));
-                    poly0->p[2].xy.x = (sint16)center_x;
-                    poly0->p[2].xy.y = (sint16)center_y;
-                    SetPolyG3(poly0);
-                    SetSemiTrans(poly0, 1);
-                    render_insert_prim((sint32)draw_depth, poly0);
-                    packet_offset = render_state.list->used;
-                    render_state.list->used = packet_offset + 28;
-                    poly0 = render_packet_at(render_state.list, packet_offset, sizeof(*poly0));
-                    poly0->p[0].rgbc.rgbc = 0;
-                    poly0->p[1].rgbc.rgbc = 0;
-                    poly0->p[2].rgbc.rgbc = color;
-                    wave = rsin((sint32)angle);
-                    poly0->p[0].xy.x = (sint16)(center_x + ((fan1_radius_x * wave) >> 12));
-                    wave = rcos((sint32)angle);
-                    poly0->p[0].xy.y = (sint16)(center_y + ((radius * wave) >> 13));
-                    wave = rsin((sint32)next_angle);
-                    poly0->p[1].xy.x = (sint16)(center_x + ((fan1_radius_x * wave) >> 12));
-                    wave = rcos((sint32)next_angle);
-                    poly0->p[1].xy.y = (sint16)(center_y + ((radius * wave) >> 13));
-                    poly0->p[2].xy.x = (sint16)center_x;
-                    poly0->p[2].xy.y = (sint16)center_y;
-                    SetPolyG3(poly0);
-                    SetSemiTrans(poly0, 1);
-                    render_insert_prim((sint32)draw_depth, poly0);
+                    HD_POINT p = hd_project_xyz((float)(sint32)(hit->x - camera_coords[0]), (float)(sint32)(hit->y - camera_coords[1]), (float)(sint32)(hit->z - camera_coords[2]));
+                    if (p.z > 0)
+                        hd_burst(p, 1000.0f * hit->radius / p.z, color, 0);
                 }
+                else
+                    for (angle = 0; angle < 4096; angle += 128)
+                    {
+                        next_angle = angle + 128;
+                        packet_offset = render_state.list->used;
+                        render_state.list->used = packet_offset + 28;
+                        poly0 = render_packet_at(render_state.list, packet_offset, sizeof(*poly0));
+                        poly0->p[0].rgbc.rgbc = 0;
+                        poly0->p[1].rgbc.rgbc = 0;
+                        poly0->p[2].rgbc.rgbc = color;
+                        wave = rsin((sint32)angle);
+                        poly0->p[0].xy.x = (sint16)(center_x + ((fan0_radius_x * wave) >> 12));
+                        wave = rcos((sint32)angle);
+                        poly0->p[0].xy.y = (sint16)(center_y + ((fan0_radius_x * wave) >> 13));
+                        wave = rsin((sint32)next_angle);
+                        poly0->p[1].xy.x = (sint16)(center_x + ((fan0_radius_x * wave) >> 12));
+                        wave = rcos((sint32)next_angle);
+                        poly0->p[1].xy.y = (sint16)(center_y + ((fan0_radius_x * wave) >> 13));
+                        poly0->p[2].xy.x = (sint16)center_x;
+                        poly0->p[2].xy.y = (sint16)center_y;
+                        SetPolyG3(poly0);
+                        SetSemiTrans(poly0, 1);
+                        render_insert_prim((sint32)draw_depth, poly0);
+                        packet_offset = render_state.list->used;
+                        render_state.list->used = packet_offset + 28;
+                        poly0 = render_packet_at(render_state.list, packet_offset, sizeof(*poly0));
+                        poly0->p[0].rgbc.rgbc = 0;
+                        poly0->p[1].rgbc.rgbc = 0;
+                        poly0->p[2].rgbc.rgbc = color;
+                        wave = rsin((sint32)angle);
+                        poly0->p[0].xy.x = (sint16)(center_x + ((fan1_radius_x * wave) >> 12));
+                        wave = rcos((sint32)angle);
+                        poly0->p[0].xy.y = (sint16)(center_y + ((radius * wave) >> 13));
+                        wave = rsin((sint32)next_angle);
+                        poly0->p[1].xy.x = (sint16)(center_x + ((fan1_radius_x * wave) >> 12));
+                        wave = rcos((sint32)next_angle);
+                        poly0->p[1].xy.y = (sint16)(center_y + ((radius * wave) >> 13));
+                        poly0->p[2].xy.x = (sint16)center_x;
+                        poly0->p[2].xy.y = (sint16)center_y;
+                        SetPolyG3(poly0);
+                        SetSemiTrans(poly0, 1);
+                        render_insert_prim((sint32)draw_depth, poly0);
+                    }
             }
             hit->radius += hit->growth;
             hit->life -= hit->decay;
@@ -829,16 +854,16 @@ void game_draw_scr_flash(void)
     tile->h = (sint16)height;
     tile->rgbc.b = (uint8)b;
     flashes_decay_scr_tint();
-    ot = render_state.active->ot;
-    AddPrim(ot, tile);
+    ot = hd_active() ? NULL : render_state.active->ot;
+    render_enqueue(ot, tile, LAYER_TEXT);
     if ((sint32)scene_loading.fade <= 0)
         return;
     packet_offset = render_state.list->used;
     page = GetTPage(0, 2, 0, 0);
     mode = (DR_MODE *)render_packet_at(render_state.list, packet_offset, sizeof(*mode));
     SetDrawMode(mode, 1, 1, (uint16)page, NULL);
-    ot = render_state.active->ot;
-    AddPrim(ot, mode);
+    ot = hd_active() ? NULL : render_state.active->ot;
+    render_enqueue(ot, mode, LAYER_TEXT);
     fade_left = scene_loading.fade - 10;
     render_state.list->used = packet_offset + 12;
     scene_loading.fade = fade_left;

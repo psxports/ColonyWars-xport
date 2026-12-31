@@ -1,6 +1,8 @@
+#include <math.h>
 #include <stdlib.h>
 
 #include "game_functions.h"
+#include "hd.h"
 
 static uint32 hud_draw_horizontal_reticle(uint32 packet_offset);
 
@@ -98,7 +100,7 @@ static void hud_finish_line(LINE_F2 *line)
 {
     setLineF2(line);
     SetSemiTrans(line, 1);
-    AddPrim(render_state.active->ot, line);
+    render_enqueue(hd_active() ? NULL : render_state.active->ot, line, LAYER_TEXT);
 }
 
 static LINE_F2 *hud_advance_line(uint32 color, uint32 write_color)
@@ -112,21 +114,20 @@ static LINE_F2 *hud_advance_line(uint32 color, uint32 write_color)
     return line;
 }
 
-static void radar_draw_line(LINE_F2 *line, XY v0, XY v1, sint32 x0, sint32 y0, sint32 x1, sint32 y1)
+static void radar_draw_line(LINE_F2 *line, const float *v0, const float *v1, sint32 x0, sint32 y0, sint32 x1, sint32 y1)
 {
-    uint32 coord;
-    coord = (uint16)v0.x;
-    line->p[0].x = (sint16)(coord + x0);
-    coord = (uint16)v0.y;
-    line->p[0].y = (sint16)(coord + y0);
-    coord = (uint16)v1.x;
-    line->p[1].x = (sint16)(coord + x1);
-    coord = (uint16)v1.y;
-    line->p[1].y = (sint16)(coord + y1);
+    float points[8] = {v0[0] + x0, v0[1] + y0, v1[0] + x1, v1[1] + y1};
+    for (uint32 i = 0; i < 2; ++i)
+    {
+        line->p[i].x = (sint16)points[i * 2];
+        line->p[i].y = (sint16)points[i * 2 + 1];
+    }
     hud_finish_line(line);
+    if (hd_active())
+        hd_screen_points(LAYER_TEXT, points);
 }
 
-static void radar_draw_diamond(XY scr, uint32 color)
+static void radar_draw_diamond(const float *scr, uint32 color)
 {
     LINE_F2 *line;
     uint32 line_idx;
@@ -149,7 +150,7 @@ static void radar_draw_diamond(XY scr, uint32 color)
     hud_advance_line(0, 0);
 }
 
-static void radar_draw_plus(XY scr, uint32 color)
+static void radar_draw_plus(const float *scr, uint32 color)
 {
     LINE_F2 *line = render_packet_at(render_state.list, render_state.list->used, sizeof(*line));
     line->rgbc.rgbc = color;
@@ -159,12 +160,22 @@ static void radar_draw_plus(XY scr, uint32 color)
     hud_advance_line(0, 0);
 }
 
-static uint32 radar_project_marker(uint32 distance, MATRIX *view_matrix, VECTOR *relative, XY *scr)
+static uint32 radar_project_marker(uint32 distance, MATRIX *view_matrix, VECTOR *relative, const uint32 *position, float *scr)
 {
     uint32 scale, shift, x, y, z;
     uint32 in_front;
     SVECTOR marker = {0};
     sint32 proj, flags, packed_xy;
+    if (hd_active())
+    {
+        const uint32 *origin = object_pool.player->motion.coords;
+        float px = (float)(sint32)(position[0] - origin[0]), py = (float)(sint32)(position[1] - origin[1]), pz = (float)(sint32)(position[2] - origin[2]);
+        float factor = (float)radar_scale / (float)(1u << RADAR_SCALE_SHIFT);
+        float length = sqrtf(px * px + py * py + pz * pz);
+        if (length * factor > 500.0f)
+            factor = 500.0f / length;
+        return hd_radar_point(px * factor, py * factor, pz * factor, scr);
+    }
     scale = radar_scale;
     x = relative->vx;
     y = relative->vy;
@@ -212,7 +223,8 @@ static uint32 radar_project_marker(uint32 distance, MATRIX *view_matrix, VECTOR 
     marker.vz = (sint16)(z + 2800);
     SetRotMatrix(view_matrix);
     RotTransPers(&marker, &packed_xy, &proj, &flags);
-    scr->xy = packed_xy;
+    scr[0] = (float)(sint16)packed_xy;
+    scr[1] = (float)(sint16)(packed_xy >> 16);
     return in_front;
 }
 
@@ -242,7 +254,7 @@ static void radar_draw(uint32 alternate_origin, MATRIX *view_matrix, MATRIX *tra
         {1,  1,  -1},
         {-1, 1,  -1},
     };
-    XY corners[8], scr;
+    float corners[8][2], scr[2];
     SVECTOR vertices[8], center = {0};
     sint16 coords[3];
     sint32 packed_xy;
@@ -288,44 +300,59 @@ static void radar_draw(uint32 alternate_origin, MATRIX *view_matrix, MATRIX *tra
     video_view.geom_y = oy;
     system_set_proj_offset((sint32)ox, (sint32)oy);
     SetTransMatrix(translation_matrix);
-    for (plane = 0; plane < 3; ++plane)
-    {
-        player = object_pool.player;
-        for (vertex = 0; vertex < 8; ++vertex)
+    if (hd_active())
+        hd_radar();
+    else
+        for (plane = 0; plane < 3; ++plane)
         {
-            vertices[vertex] = hud_vertex(planes[plane][vertex]);
+            player = object_pool.player;
+            for (vertex = 0; vertex < 8; ++vertex)
+            {
+                vertices[vertex] = hud_vertex(planes[plane][vertex]);
+            }
+            if (plane == 0)
+            {
+                center.vx = 0;
+                center.vy = 600;
+                center.vz = 2800;
+            }
+            radar_transform_geometry(player, view_matrix, vertices);
+            mesh_effect_draw_quad(&vertices[0], &vertices[1], &vertices[3], &center, 26, 0x600040, 1);
+            mesh_effect_draw_quad(&vertices[1], &vertices[2], &center, &vertices[4], 27, 0x600040, 1);
+            mesh_effect_draw_quad(&vertices[3], &center, &vertices[5], &vertices[6], 28, 0x600040, 1);
+            mesh_effect_draw_quad(&center, &vertices[4], &vertices[6], &vertices[7], 29, 0x600040, 1);
         }
-        if (plane == 0)
-        {
-            center.vx = 0;
-            center.vy = 600;
-            center.vz = 2800;
-        }
-        radar_transform_geometry(player, view_matrix, vertices);
-        mesh_effect_draw_quad(&vertices[0], &vertices[1], &vertices[3], &center, 26, 0x600040, 1);
-        mesh_effect_draw_quad(&vertices[1], &vertices[2], &center, &vertices[4], 27, 0x600040, 1);
-        mesh_effect_draw_quad(&vertices[3], &center, &vertices[5], &vertices[6], 28, 0x600040, 1);
-        mesh_effect_draw_quad(&center, &vertices[4], &vertices[6], &vertices[7], 29, 0x600040, 1);
-    }
     for (shift = 6; shift < 12; shift += 2)
     {
         extent = (sint32)((500u << shift) * radar_scale) >> ((uint32)RADAR_SCALE_SHIFT & 31);
         if ((sint32)extent >= 500)
             continue;
-        player = object_pool.player;
-        for (vertex = 0; vertex < 8; ++vertex)
+        if (hd_active())
         {
-            for (axis = 0; axis < 3; ++axis)
+            float size = (float)(500u << shift) * radar_scale / (float)(1u << RADAR_SCALE_SHIFT);
+            for (vertex = 0; vertex < 8; ++vertex)
             {
-                coords[axis] = (sint16)(cube[vertex][axis] < 0 ? (0 - extent) : extent);
+                hd_radar_point(size * cube[vertex][0], size * cube[vertex][1], size * cube[vertex][2], corners[vertex]);
             }
-            vertices[vertex] = hud_vertex(coords);
         }
-        radar_transform_geometry(player, view_matrix, vertices);
-        for (vertex = 0; vertex < 8; ++vertex)
+        else
         {
-            RotTransPers(&vertices[vertex], &packed_xy, &proj, &radar_flags);
-            corners[vertex].xy = packed_xy;
+            player = object_pool.player;
+            for (vertex = 0; vertex < 8; ++vertex)
+            {
+                for (axis = 0; axis < 3; ++axis)
+                {
+                    coords[axis] = (sint16)(cube[vertex][axis] < 0 ? 0 - extent : extent);
+                }
+                vertices[vertex] = hud_vertex(coords);
+            }
+            radar_transform_geometry(player, view_matrix, vertices);
+            for (vertex = 0; vertex < 8; ++vertex)
+            {
+                RotTransPers(&vertices[vertex], &packed_xy, &proj, &radar_flags);
+                corners[vertex][0] = (float)(sint16)packed_xy;
+                corners[vertex][1] = (float)(sint16)(packed_xy >> 16);
+            }
         }
         line = render_packet_at(render_state.list, render_state.list->used, sizeof(*line));
         line->rgbc.rgbc = 0x2020;
@@ -364,7 +391,7 @@ static void radar_draw(uint32 alternate_origin, MATRIX *view_matrix, MATRIX *tra
                 nearest_distance = distance;
                 scene_state.radar_target = object;
             }
-            in_front = radar_project_marker(distance, view_matrix, &relative, &scr);
+            in_front = radar_project_marker(distance, view_matrix, &relative, object->motion.coords, scr);
             if (object == object_pool.player)
             {
                 radar_draw_diamond(scr, 0x2020);
@@ -416,7 +443,7 @@ static void radar_draw(uint32 alternate_origin, MATRIX *view_matrix, MATRIX *tra
         dz = (sint32)(dz - player->motion.coords[2]) >> 8;
         relative.vz = dz;
         distance = SquareRoot0((sint32)(dx * dx + dy * dy + dz * dz)) << 8;
-        in_front = radar_project_marker(distance, view_matrix, &relative, &scr);
+        in_front = radar_project_marker(distance, view_matrix, &relative, grid->pos.coords, scr);
         radar_draw_diamond(scr, 128);
         if (in_front != 0)
             radar_draw_plus(scr, 255);
@@ -517,12 +544,22 @@ static void hud_draw_gauge_quad(uint32 angle, uint32 next_angle, uint32 outer_x,
     poly->p[3].rgbc.rgbc = prev_color << 8;
     SetPolyG4(poly);
     SetSemiTrans(poly, 1);
+    float points[8] = {0};
     outer_y = video_standard != 0 ? (outer_x == 50 ? 57 : 39) : outer_x;
     inner_y = video_standard != 0 ? 46 : 40;
     for (vertex = 0; vertex < 4; ++vertex)
     {
         phase = (vertex & 1) != 0 ? next_angle : angle;
         radius = vertex < 2 ? outer_x : 40;
+        if (hd_active())
+        {
+            float a = (float)(phase & 4095) * RAD12;
+            points[2 * vertex] = video_view.center_x + cosf(a) * radius;
+            points[2 * vertex + 1] = video_view.center_y + sinf(a) * 0.5f * (vertex < 2 ? outer_y : inner_y);
+            poly->p[vertex].xy.x = (sint16)points[2 * vertex];
+            poly->p[vertex].xy.y = (sint16)points[2 * vertex + 1];
+            continue;
+        }
         offset = rcos((sint32)phase) * radius;
         center = video_view.center_x;
         poly->p[vertex].xy.x = (sint16)(center + ((sint32)offset >> 12));
@@ -531,8 +568,10 @@ static void hud_draw_gauge_quad(uint32 angle, uint32 next_angle, uint32 outer_x,
         center = video_view.center_y;
         poly->p[vertex].xy.y = (sint16)(center + ((sint32)offset >> 13));
     }
-    ot = render_state.active->ot;
-    AddPrim(ot, poly);
+    ot = hd_active() ? NULL : render_state.active->ot;
+    render_enqueue(ot, poly, LAYER_TEXT);
+    if (hd_active())
+        hd_screen_points(LAYER_TEXT, points);
 }
 
 static void hud_update_weapon_fade(WEAPON_BANK *bank, uint32 locked_states)
@@ -653,6 +692,89 @@ static uint32 hud_meter_idx(uint32 level)
     return idx;
 }
 
+static VECTORF hud_view_point(const GAME_OBJECT *obj, float forward)
+{
+    const uint32 *p = obj->motion.coords, *c = camera_state.active->coords;
+    VECTORF v = {(float)(sint32)(p[0] - c[0]) + forward * obj->rot.m[2][0], (float)(sint32)(p[1] - c[1]) + forward * obj->rot.m[2][1], (float)(sint32)(p[2] - c[2]) + forward * obj->rot.m[2][2]};
+    MATRIXF view = {0};
+    for (uint32 i = 0; i < 3; ++i)
+    {
+        for (uint32 j = 0; j < 3; ++j)
+        {
+            view.m[i][j] = (float)camera_state.render.m[i][j] / 4096.0f;
+        }
+    }
+    VECTORF q;
+    ApplyMatrixf(&view, &v, &q);
+    return q;
+}
+
+static void hud_direction_float(float x, float y, float a, uint32 color)
+{
+    for (uint32 side = 0; side < 2; ++side)
+    {
+        float b = a + (side ? 256.0f : -256.0f) * RAD12;
+        float points[8] = {x + 30 * cosf(b), y + (video_standard ? 18 : 15) * sinf(b), x + 40 * cosf(a), y + (video_standard ? 23.5f : 20) * sinf(a)};
+        LINE_F2 *line = render_packet_at(render_state.list, render_state.list->used, sizeof(*line));
+        line->rgbc.rgbc = color;
+        for (uint32 i = 0; i < 2; ++i)
+        {
+            line->p[i].x = (sint16)points[i * 2];
+            line->p[i].y = (sint16)points[i * 2 + 1];
+        }
+        hud_finish_line(line);
+        hd_screen_points(LAYER_TEXT, points);
+        render_state.list->used += sizeof(*line);
+    }
+}
+
+static void hud_aim_float(void)
+{
+    float x = (float)video_view.center_x, y = (float)video_view.center_y;
+    if ((sint32)camera_state.mode >= 4)
+    {
+        VECTORF q = hud_view_point(object_pool.player, 4);
+        if (q.vz <= 1)
+            return;
+        x += q.vx * video_view.proj / q.vz;
+        y += q.vy * video_view.proj / q.vz;
+    }
+    if (scene_state.radar_target)
+    {
+        VECTORF q = hud_view_point(scene_state.radar_target, 0);
+        float dx = (video_view.center_x - x) * q.vz + 200 * q.vx;
+        float dy = (video_view.center_y - y) * q.vz + 200 * q.vy;
+        float angle = 0;
+        if (q.vz <= 0 || dx * dx + dy * dy >= 1600 * q.vz * q.vz)
+        {
+            angle = atan2f(q.vx, q.vy);
+            hud_direction_float(x, y, angle, 0xff0000);
+        }
+        for (uint32 i = 0; i < 16; ++i)
+        {
+            float a = angle + i * (256.0f * RAD12);
+            float px = x + 25 * cosf(a), py = y + (video_standard ? 15.0f : 12.5f) * sinf(a);
+            float points[8] = {px, py, px + 1, py, px, py + 1, px + 1, py + 1};
+            TILE_1 *tile = render_packet_at(render_state.list, render_state.list->used, sizeof(*tile));
+            tile->rgbc.rgbc = 0xff0000;
+            tile->p[0].x = (sint16)px;
+            tile->p[0].y = (sint16)py;
+            SetTile1(tile);
+            SetSemiTrans(tile, 1);
+            render_enqueue(NULL, tile, LAYER_TEXT);
+            hd_screen_points(LAYER_TEXT, points);
+            render_state.list->used += sizeof(*tile);
+        }
+    }
+    if (game_flight.targeting.sel && player_weapons.secondary.state == 5)
+    {
+        VECTORF q = hud_view_point(game_flight.targeting.sel, 0);
+        float dx = (video_view.center_x - x) * q.vz + video_view.proj * q.vx;
+        float dy = (video_view.center_y - y) * q.vz + video_view.proj * q.vy;
+        hud_direction_float(x, y, atan2f(dx, dy), 255);
+    }
+}
+
 static void hud_draw_aim(void)
 {
     TILE_1 *tile;
@@ -670,80 +792,85 @@ static void hud_draw_aim(void)
     sint16 components[3];
     XY scr;
     sint32 packed_xy;
-    if ((sint32)camera_state.mode < 4)
-    {
-        sight_x = video_view.center_x;
-        sight_y = video_view.center_y;
-    }
+    if (hd_active())
+        hud_aim_float();
     else
     {
-        camera_state.render.t[0] = 0;
-        camera_state.render.t[1] = 0;
-        camera_state.render.t[2] = 0;
-        SetRotMatrix(&camera_state.render);
-        SetTransMatrix(&camera_state.render);
-        player = object_pool.player;
-        camera = camera_state.active;
-        for (axis = 0; axis < 3; ++axis)
+        if ((sint32)camera_state.mode < 4)
         {
-            forward = (uint16)player->rot.m[2][axis];
-            player_coord = player->motion.coords[axis];
-            camera_coord = camera->coords[axis];
-            components[axis] = (sint16)(player_coord + (forward << 2) - camera_coord);
+            sight_x = video_view.center_x;
+            sight_y = video_view.center_y;
         }
-        sight = hud_vertex(components);
-        RotTransPers(&sight, &packed_xy, &proj, &flags);
-        scr.xy = packed_xy;
-        sight_x = scr.x;
-        sight_y = scr.y;
-    }
-    if (scene_state.radar_target != NULL)
-    {
-        camera_coords = (camera_state.active)->coords;
-        target_pos.vx = scene_state.radar_target->motion.coords[0] - camera_coords[0];
-        target_pos.vy = scene_state.radar_target->motion.coords[1] - camera_coords[1];
-        target_pos.vz = scene_state.radar_target->motion.coords[2] - camera_coords[2];
-        ApplyMatrixLV(&camera_state.render, &target_pos, &target_pos);
-        tx = target_pos.vx;
-        ty = target_pos.vy;
-        show_dir = 1;
-        if (target_pos.vz > 0)
+        else
         {
-            hud_project_camera_point(&target_pos, &scr, &target_depth);
-            delta_x = (uint16)scr.x - sight_x;
-            delta_y = (uint16)scr.y - sight_y;
-            delta_x = (sint32)(sint16)delta_x;
-            delta_y = (sint32)(sint16)delta_y;
-            if ((sint32)SquareRoot0((sint32)(delta_x * delta_x + delta_y * delta_y)) < 40)
-                show_dir = 0;
+            camera_state.render.t[0] = 0;
+            camera_state.render.t[1] = 0;
+            camera_state.render.t[2] = 0;
+            SetRotMatrix(&camera_state.render);
+            SetTransMatrix(&camera_state.render);
+            player = object_pool.player;
+            camera = camera_state.active;
+            for (axis = 0; axis < 3; ++axis)
+            {
+                forward = (uint16)player->rot.m[2][axis];
+                player_coord = player->motion.coords[axis];
+                camera_coord = camera->coords[axis];
+                components[axis] = (sint16)(player_coord + (forward << 2) - camera_coord);
+            }
+            sight = hud_vertex(components);
+            RotTransPers(&sight, &packed_xy, &proj, &flags);
+            scr.xy = packed_xy;
+            sight_x = scr.x;
+            sight_y = scr.y;
         }
-        if (show_dir != 0)
+        if (scene_state.radar_target != NULL)
         {
-            angle = ratan2((sint32)tx, (sint32)ty);
-            hud_draw_dir(sight_x, sight_y, angle, 0xFF0000);
+            camera_coords = (camera_state.active)->coords;
+            target_pos.vx = scene_state.radar_target->motion.coords[0] - camera_coords[0];
+            target_pos.vy = scene_state.radar_target->motion.coords[1] - camera_coords[1];
+            target_pos.vz = scene_state.radar_target->motion.coords[2] - camera_coords[2];
+            ApplyMatrixLV(&camera_state.render, &target_pos, &target_pos);
+            tx = target_pos.vx;
+            ty = target_pos.vy;
+            show_dir = 1;
+            if (target_pos.vz > 0)
+            {
+                hud_project_camera_point(&target_pos, &scr, &target_depth);
+                delta_x = (uint16)scr.x - sight_x;
+                delta_y = (uint16)scr.y - sight_y;
+                delta_x = (sint32)(sint16)delta_x;
+                delta_y = (sint32)(sint16)delta_y;
+                if ((sint32)SquareRoot0((sint32)(delta_x * delta_x + delta_y * delta_y)) < 40)
+                    show_dir = 0;
+            }
+            if (show_dir != 0)
+            {
+                angle = ratan2((sint32)tx, (sint32)ty);
+                hud_draw_dir(sight_x, sight_y, angle, 0xFF0000);
+            }
+            for (dot = 0; dot < 16; ++dot)
+            {
+                standard = video_standard;
+                tile = render_packet_at(render_state.list, render_state.list->used, sizeof(*tile));
+                tile->rgbc.rgbc = 0xFF0000;
+                dot_angle = angle + dot * 256;
+                dot_offset = (uint32)rcos((sint32)dot_angle) * 25;
+                tile->p[0].x = (sint16)(sight_x + ((sint32)dot_offset >> 12));
+                dot_offset = (uint32)rsin((sint32)dot_angle) * (standard != 0 ? 30 : 25);
+                tile->p[0].y = (sint16)(sight_y + ((sint32)dot_offset >> 13));
+                SetTile1(tile);
+                SetSemiTrans(tile, 1);
+                ot = hd_active() ? NULL : render_state.active->ot;
+                render_enqueue(ot, tile, LAYER_TEXT);
+                render_state.list->used += (uint32)sizeof(*tile);
+            }
         }
-        for (dot = 0; dot < 16; ++dot)
+        target = game_flight.targeting.sel;
+        if (target != NULL && player_weapons.secondary.state == 5)
         {
-            standard = video_standard;
-            tile = render_packet_at(render_state.list, render_state.list->used, sizeof(*tile));
-            tile->rgbc.rgbc = 0xFF0000;
-            dot_angle = angle + dot * 256;
-            dot_offset = (uint32)rcos((sint32)dot_angle) * 25;
-            tile->p[0].x = (sint16)(sight_x + ((sint32)dot_offset >> 12));
-            dot_offset = (uint32)rsin((sint32)dot_angle) * (standard != 0 ? 30 : 25);
-            tile->p[0].y = (sint16)(sight_y + ((sint32)dot_offset >> 13));
-            SetTile1(tile);
-            SetSemiTrans(tile, 1);
-            ot = render_state.active->ot;
-            AddPrim(ot, tile);
-            render_state.list->used += (uint32)sizeof(*tile);
+            angle = ratan2((sint32)(((uint32)target->scr_x) - sight_x), (sint32)(((uint32)target->scr_y) - sight_y));
+            hud_draw_dir(sight_x, sight_y, angle, 255);
         }
-    }
-    target = game_flight.targeting.sel;
-    if (target != NULL && player_weapons.secondary.state == 5)
-    {
-        angle = ratan2((sint32)(((uint32)target->scr_x) - sight_x), (sint32)(((uint32)target->scr_y) - sight_y));
-        hud_draw_dir(sight_x, sight_y, angle, 255);
     }
     if ((sint32)camera_state.mode < 4)
     {
@@ -861,7 +988,10 @@ static void hud_draw_weapon_icons(HUD_MODELS *hud, MATRIX *view_matrix, uint32 a
         hud_prepare_weapon_icon(view_matrix, (uint32)-900, 1);
         primary_fade = player_weapons.primary.fade;
         XASSERT(primary_icon < 16 && hud->weapon_icons[primary_icon]);
-        mesh_render_wire_overlay(hud->weapon_icons[primary_icon], (uint32)((sint32)primary_fade >> 1) << 8);
+        if (hd_active())
+            hd_instrument(hud->weapon_icons[primary_icon], HD_PRIMARY, (uint32)((sint32)primary_fade >> 1) << 8);
+        else
+            mesh_render_wire_overlay(hud->weapon_icons[primary_icon], (uint32)((sint32)primary_fade >> 1) << 8);
         standard = video_standard;
         game_font.x = 32;
         game_font.y = alternate_layout != 0 ? 64 : 220;
@@ -873,7 +1003,10 @@ static void hud_draw_weapon_icons(HUD_MODELS *hud, MATRIX *view_matrix, uint32 a
     {
         hud_prepare_weapon_icon(view_matrix, 900, 0);
         XASSERT(secondary_icon < 16 && hud->weapon_icons[secondary_icon]);
-        mesh_render_wire_overlay(hud->weapon_icons[secondary_icon], secondary_color);
+        if (hd_active())
+            hd_instrument(hud->weapon_icons[secondary_icon], HD_SECONDARY, secondary_color);
+        else
+            mesh_render_wire_overlay(hud->weapon_icons[secondary_icon], secondary_color);
         label_width = text_measure_width(weapon_labels[secondary_icon]);
         game_font.x = 480 - label_width;
         standard = video_standard;
@@ -986,7 +1119,6 @@ void hud_draw_flight(MATRIX *cockpit_matrix, const MATRIX *camera_matrix, MATRIX
     SVECTOR angles = {0};
     FUNCTION_MARKER(0x800B8E4C, "GAME.OVL");
     saved_y = video_view.geom_y;
-    system_read_counter_one();
     if (frame_number == 2)
     {
         sound_play_sample_pitch(15, 110);
@@ -1007,7 +1139,6 @@ void hud_draw_flight(MATRIX *cockpit_matrix, const MATRIX *camera_matrix, MATRIX
     matrix.t[2] = hud_z;
     if (is_paused != 0)
         goto restore_proj;
-    system_read_counter_one();
     target = game_flight.targeting.sel;
     game_flight.targeting.hud_snapshot = target;
     if ((sint32)camera_state.mode < 4 && game_flight.cockpit_enabled != 0)
@@ -1022,7 +1153,10 @@ void hud_draw_flight(MATRIX *cockpit_matrix, const MATRIX *camera_matrix, MATRIX
     game_flight.targeting.hud_frames += 1;
     SetRotMatrix(view_matrix);
     SetTransMatrix(&matrix);
+    if (hd_active() && target)
+        hd_target_origin(target, (sint16)target->scr_x, (sint16)target->scr_y);
     hud_draw_lock_reticle();
+    hd_clear_origin();
     if ((sint32)camera_state.mode < 4)
         hud_draw_horizontal_reticle(render_state.list->used);
     radar_draw(alternate_layout, view_matrix, &matrix);
@@ -1059,7 +1193,10 @@ void hud_draw_flight(MATRIX *cockpit_matrix, const MATRIX *camera_matrix, MATRIX
     MulMatrix0(&panel_matrix, view_matrix, &panel_matrix);
     SetRotMatrix(&panel_matrix);
     SetTransMatrix(&matrix);
-    mesh_render_overlay(hud->player_panel);
+    if (hd_active())
+        hd_instrument(hud->player_panel, HD_PLAYER_PANEL, 0);
+    else
+        mesh_render_overlay(hud->player_panel);
     if ((sint32)panel_phase >= 1025)
         panel_phase = 1024;
     pos.vx = (uint32)((sint32)((1024 - panel_phase) * 3) >> 1) + 2500;
@@ -1086,7 +1223,10 @@ void hud_draw_flight(MATRIX *cockpit_matrix, const MATRIX *camera_matrix, MATRIX
     MulMatrix0(&panel_matrix, view_matrix, &panel_matrix);
     SetRotMatrix(&panel_matrix);
     SetTransMatrix(&matrix);
-    mesh_render_overlay(hud->target_panel);
+    if (hd_active())
+        hd_instrument(hud->target_panel, HD_TARGET_PANEL, 0);
+    else
+        mesh_render_overlay(hud->target_panel);
     restore_x = video_view.center_x;
     restore_y = video_view.center_y;
     video_view.geom_x = restore_x;
@@ -1106,7 +1246,10 @@ void hud_draw_flight(MATRIX *cockpit_matrix, const MATRIX *camera_matrix, MATRIX
         matrix.t[2] = ((uint32)pos.vz) + ((uint32)camera_matrix->t[2]);
         SetRotMatrix(cockpit_matrix);
         SetTransMatrix(&matrix);
-        mesh_render_overlay(hud->cockpit);
+        if (hd_active())
+            hd_instrument(hud->cockpit, HD_COCKPIT, 0);
+        else
+            mesh_render_overlay(hud->cockpit);
     }
     restore_x = video_view.center_x;
     restore_y = video_view.center_y;
@@ -1189,10 +1332,12 @@ clear_target:
 static void reticle_draw_elliptic_line(LINE_F2 *line, uint32 angle0, uint32 angle1, uint32 radius_mode, uint32 outer_x, uint32 outer_y, uint32 dynamic_phase)
 {
     uint32 coord, angle, trig_factor, radius, offset, center;
+    float points[8] = {0};
     angle = dynamic_phase != 0 ? game_flight.targeting.reticle_angle + angle0 : angle0;
     for (coord = 0; coord < 4; ++coord)
     {
-        trig_factor = ((coord & 1) == 0 ? rcos((sint32)angle) : rsin((sint32)angle));
+        float radians = (float)(angle & 4095) * RAD12;
+        trig_factor = hd_active() ? 0 : ((coord & 1) == 0 ? rcos((sint32)angle) : rsin((sint32)angle));
         if (radius_mode == 1 || radius_mode == 2 && coord >= 2)
         {
             radius = (coord & 1) == 0 ? outer_x : outer_y;
@@ -1209,12 +1354,22 @@ static void reticle_draw_elliptic_line(LINE_F2 *line, uint32 angle0, uint32 angl
         else if (dynamic_phase == 0)
             angle = coord == 0 ? angle0 : angle1;
         center = (coord & 1) == 0 ? game_flight.targeting.center_x : game_flight.targeting.center_y;
-        if ((coord & 1) == 0)
+        if (hd_active())
+        {
+            points[coord] = (float)(sint32)center + ((coord & 1) ? sinf(radians) : cosf(radians)) * (float)(sint32)radius;
+            if (coord & 1)
+                line->p[coord / 2].y = (sint16)points[coord];
+            else
+                line->p[coord / 2].x = (sint16)points[coord];
+        }
+        else if ((coord & 1) == 0)
             line->p[coord / 2].x = (sint16)(center + ((sint32)offset >> 12));
         else
             line->p[coord / 2].y = (sint16)(center + ((sint32)offset >> 12));
     }
     hud_finish_line(line);
+    if (hd_active())
+        hd_screen_points(LAYER_TEXT, points);
 }
 
 static uint32 hud_draw_lock_reticle(void)
@@ -1427,7 +1582,7 @@ static uint32 hud_draw_horizontal_reticle(uint32 packet_offset)
         line->p[1].y = (sint16)y;
         setLineF2(line);
         line->rgbc.code |= 2;
-        AddPrim(render_state.active->ot, line);
+        render_enqueue(hd_active() ? NULL : render_state.active->ot, line, LAYER_TEXT);
         packet_offset += (uint32)sizeof(*line);
         render_state.list->used = packet_offset;
     }

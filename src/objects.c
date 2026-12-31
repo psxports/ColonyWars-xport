@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "game_functions.h"
+#include "hd.h"
 
 static uint32 object_tick_removal(GAME_OBJECT *object);
 static void planet_update_model(GAME_OBJECT *object);
@@ -852,19 +853,22 @@ world_points:
         delta[0] = points[3].vx - (uint32)points[0].vx;
         delta[1] = points[3].vy - (uint32)points[0].vy;
         delta[2] = points[3].vz - (uint32)points[0].vz;
-        product = amplitude * rsin((sint32)(frame_number << 6));
-        points[1].vx = (uint32)points[0].vx + (uint32)((sint32)(delta[0] * 20) >> 6) + (uint32)((sint32)product >> 14);
-        product = amplitude * rcos((sint32)(frame_number << 7));
-        points[1].vy = (uint32)points[0].vy + (uint32)((sint32)(delta[1] * 20) >> 6) - (uint32)((sint32)product >> 14);
-        product = amplitude * rsin((sint32)((0 - frame_number) << 8));
-        points[1].vz = (uint32)points[0].vz + (uint32)((sint32)(delta[2] * 20) >> 6) + (uint32)((sint32)product >> 14);
-        product = amplitude * rsin((sint32)(frame_number << 8));
-        points[2].vx = (uint32)points[0].vx + (uint32)((sint32)(delta[0] * 40) >> 6) - (uint32)((sint32)product >> 14);
-        product = amplitude * rcos((sint32)(frame_number << 7));
-        points[2].vy = (uint32)points[0].vy + (uint32)((sint32)(delta[1] * 40) >> 6) + (uint32)((sint32)product >> 14);
-        product = amplitude * rsin((sint32)((0 - frame_number) << 6));
-        points[2].vz = (uint32)points[0].vz + (uint32)((sint32)(delta[2] * 40) >> 6) - (uint32)((sint32)product >> 14);
-        beam_draw_tractor(points);
+        if (!hd_active())
+        {
+            product = amplitude * rsin((sint32)(frame_number << 6));
+            points[1].vx = (uint32)points[0].vx + (uint32)((sint32)(delta[0] * 20) >> 6) + (uint32)((sint32)product >> 14);
+            product = amplitude * rcos((sint32)(frame_number << 7));
+            points[1].vy = (uint32)points[0].vy + (uint32)((sint32)(delta[1] * 20) >> 6) - (uint32)((sint32)product >> 14);
+            product = amplitude * rsin((sint32)((0 - frame_number) << 8));
+            points[1].vz = (uint32)points[0].vz + (uint32)((sint32)(delta[2] * 20) >> 6) + (uint32)((sint32)product >> 14);
+            product = amplitude * rsin((sint32)(frame_number << 8));
+            points[2].vx = (uint32)points[0].vx + (uint32)((sint32)(delta[0] * 40) >> 6) - (uint32)((sint32)product >> 14);
+            product = amplitude * rcos((sint32)(frame_number << 7));
+            points[2].vy = (uint32)points[0].vy + (uint32)((sint32)(delta[1] * 40) >> 6) + (uint32)((sint32)product >> 14);
+            product = amplitude * rsin((sint32)((0 - frame_number) << 6));
+            points[2].vz = (uint32)points[0].vz + (uint32)((sint32)(delta[2] * 40) >> 6) - (uint32)((sint32)product >> 14);
+        }
+        beam_draw_tractor(points, (sint32)amplitude, part, prev_part);
     }
     delta[0] = points[3].vx - (uint32)points[0].vx;
     delta[1] = points[3].vy - (uint32)points[0].vy;
@@ -1223,6 +1227,7 @@ uint32 object_draw_visible(GAME_OBJECT *object)
     rot_shift = 0;
     if (slot->render.flags & 0x40)
         return 10;
+    hd_capture_object(slot);
     render_flags = slot->render.flags;
     slot->render.camera_z = 0xFFFFD8F0;
     mesh_draw_state.depth_mode = slot->render.depth_mode;
@@ -1376,6 +1381,8 @@ uint32 object_draw_visible(GAME_OBJECT *object)
     slot->imported = imported;
     if (imported)
     {
+        if (hd_active())
+            return 0;
         model_idx = slot->model_idx;
         scale = slot->render.scale_shift;
         XASSERT(model_idx < MODEL_CAPACITY);
@@ -1416,7 +1423,10 @@ void object_draw_prims(GAME_OBJECT *object)
         return;
     geometry = slot->mesh;
     mesh_draw_state.shade_flags = slot->render.color | mesh_draw_state.prim_flags;
-    render_emit_mesh_prims(geometry);
+    if (hd_menu_active())
+        hd_local(geometry, 0, slot->render.color, NULL);
+    else if (!hd_active())
+        render_emit_mesh_prims(geometry);
 }
 
 void object_check_contacts(GAME_OBJECT *head, GAME_OBJECT *object, sint32 range)

@@ -2,6 +2,7 @@
 #include <stdio.h>
 
 #include "game_functions.h"
+#include "hd.h"
 
 LIGHTING lighting;
 SCENE_SUN scene_suns[SCENE_SUN_CAPACITY];
@@ -209,6 +210,11 @@ void light_refresh_scene(void)
 static uint32 light_sample_sun(SCENE_SUN *sun, sint32 quarter, sint32 eighth)
 {
     uint32 blocked_samples = 0, i, sample_offset, sample_y;
+    if (hd_active())
+    {
+        hd_sample_sun((uint32)(sun - scene_suns), quarter, eighth);
+        return 0;
+    }
 
     for (i = 0; i < 16; ++i)
     {
@@ -235,7 +241,23 @@ static uint32 light_sample_sun(SCENE_SUN *sun, sint32 quarter, sint32 eighth)
     return blocked_samples;
 }
 
-static void light_draw_flare_rings(sint32 sx, sint32 sy, uint32 dx, uint32 dy, sint32 eighth_dx, sint32 eighth_dy, uint32 ring_color, uint32 edge_color)
+static sint32 light_project_sun(SCENE_SUN *sun, sint32 *scr, sint32 *proj, sint32 *flags)
+{
+    if (!hd_active())
+        return RotTransPers(&sun->dir, scr, proj, flags);
+    const SVECTOR *p = &sun->dir;
+    float screen[2];
+    float depth = hd_project_point(p, screen);
+    if (!depth)
+        return 0;
+    float x = screen[0], y = screen[1];
+    // packet coordinates only provide the local origin for the float draw
+    *scr = (sint32)((uint16)(sint32)x | ((uint32)(sint32)y << 16));
+    hd_sun_origin(p, (sint32)x, (sint32)y, 0);
+    return (sint32)(depth * 0.25f);
+}
+
+static void light_draw_flare_rings(const SCENE_SUN *sun, sint32 sx, sint32 sy, uint32 dx, uint32 dy, sint32 eighth_dx, sint32 eighth_dy, uint32 ring_color, uint32 edge_color)
 {
     sint32 offset_x[8], offset_y[8];
     uint32 i, triple_x, triple_y, nine_x, nine_y;
@@ -263,6 +285,13 @@ static void light_draw_flare_rings(sint32 sx, sint32 sy, uint32 dx, uint32 dy, s
     offset_y[7] = (sint32)nine_y >> 7;
     for (i = 0; i < 8; ++i)
     {
+        if (hd_active())
+        {
+            static const float fractions[] = {0.125f, 0.375f, 0.5f, 0.75f, 1.125f, 1.5f, 2.0f, 2.25f};
+            hd_sun_origin(&sun->dir, sx, sy, fractions[i]);
+            glow_draw_proj_ring(sx, sy, ring_radii[i], ring_color, edge_color);
+            continue;
+        }
         glow_draw_proj_ring((sint32)((uint32)sx + (uint32)offset_x[i]), (sint32)((uint32)sy + (uint32)offset_y[i]), ring_radii[i], ring_color, edge_color);
     }
 }
@@ -280,7 +309,7 @@ static void light_draw_amber_sun(SCENE_SUN *sun)
     camera_state.render.t[2] = 0;
     quarter = radius >> 2;
     eighth = radius >> 3;
-    if (RotTransPers(&sun->dir, &scr, &proj, &flags) != 0)
+    if (light_project_sun(sun, &scr, &proj, &flags) != 0)
     {
         half = radius >> 1;
         sx = (sint16)(uint32)scr;
@@ -306,7 +335,7 @@ static void light_draw_amber_sun(SCENE_SUN *sun)
             glow_draw_proj_ring(sx, sy, (sint32)((uint32)radius + (uint32)(radius >> 1) + parity), brightness, 0);
         }
     }
-    if ((uint32)RotTransPers(&sun->dir, &scr, &proj, &flags) < 64)
+    if ((uint32)light_project_sun(sun, &scr, &proj, &flags) < 64)
         return;
     sx = (sint16)(uint32)scr;
     sy = (sint16)((uint32)scr >> 16);
@@ -321,7 +350,7 @@ static void light_draw_amber_sun(SCENE_SUN *sun)
     if (brightness >= 256)
         brightness = 255;
     scaled_brightness = (uint32)brightness << 4;
-    light_draw_flare_rings(sx, sy, dx, dy, eighth_dx, eighth_dy, (scaled_brightness >> 8) + (scaled_brightness & 0xFF00) + ((uint32)brightness << 12 & 0xFF0000), scaled_brightness >> 8);
+    light_draw_flare_rings(sun, sx, sy, dx, dy, eighth_dx, eighth_dy, (scaled_brightness >> 8) + (scaled_brightness & 0xFF00) + ((uint32)brightness << 12 & 0xFF0000), scaled_brightness >> 8);
 }
 
 static void light_draw_r_sun(SCENE_SUN *sun)
@@ -337,7 +366,7 @@ static void light_draw_r_sun(SCENE_SUN *sun)
     camera_state.render.t[2] = 0;
     quarter = radius >> 2;
     eighth = radius >> 3;
-    if (RotTransPers(&sun->dir, &scr, &proj, &flags) != 0)
+    if (light_project_sun(sun, &scr, &proj, &flags) != 0)
     {
         half = radius >> 1;
         sx = (sint16)(uint32)scr;
@@ -363,7 +392,7 @@ static void light_draw_r_sun(SCENE_SUN *sun)
             glow_draw_proj_ring(sx, sy, (sint32)((uint32)radius + (uint32)(radius >> 1) + parity), brightness, 0);
         }
     }
-    if ((uint32)RotTransPers(&sun->dir, &scr, &proj, &flags) < 64)
+    if ((uint32)light_project_sun(sun, &scr, &proj, &flags) < 64)
         return;
     sx = (sint16)(uint32)scr;
     sy = (sint16)((uint32)scr >> 16);
@@ -379,7 +408,7 @@ static void light_draw_r_sun(SCENE_SUN *sun)
         brightness = 255;
     scaled_brightness = (uint32)brightness << 4;
     scaled_gb = (uint32)brightness * 5;
-    light_draw_flare_rings(sx, sy, dx, dy, eighth_dx, eighth_dy, (scaled_brightness >> 8) + (scaled_gb & 0xFF00) + (scaled_gb << 8 & 0xFF0000), scaled_brightness >> 8);
+    light_draw_flare_rings(sun, sx, sy, dx, dy, eighth_dx, eighth_dy, (scaled_brightness >> 8) + (scaled_gb & 0xFF00) + (scaled_gb << 8 & 0xFF0000), scaled_brightness >> 8);
 }
 
 static void light_draw_violet_sun(SCENE_SUN *sun)
@@ -395,7 +424,7 @@ static void light_draw_violet_sun(SCENE_SUN *sun)
     camera_state.render.t[2] = 0;
     quarter = radius >> 2;
     eighth = radius >> 3;
-    if (RotTransPers(&sun->dir, &scr, &proj, &flags) != 0)
+    if (light_project_sun(sun, &scr, &proj, &flags) != 0)
     {
         half = radius >> 1;
         sx = (sint16)(uint32)scr;
@@ -421,7 +450,7 @@ static void light_draw_violet_sun(SCENE_SUN *sun)
             glow_draw_proj_ring(sx, sy, (sint32)((uint32)radius + (uint32)(radius >> 1) + parity), brightness + ((uint32)brightness << 16), 0);
         }
     }
-    if ((uint32)RotTransPers(&sun->dir, &scr, &proj, &flags) < 64)
+    if ((uint32)light_project_sun(sun, &scr, &proj, &flags) < 64)
         return;
     sx = (sint16)(uint32)scr;
     sy = (sint16)((uint32)scr >> 16);
@@ -436,7 +465,7 @@ static void light_draw_violet_sun(SCENE_SUN *sun)
     if (brightness >= 256)
         brightness = 255;
     scaled_brightness = (uint32)brightness << 4;
-    light_draw_flare_rings(sx, sy, dx, dy, eighth_dx, eighth_dy, (scaled_brightness >> 8) + ((scaled_brightness >> 8) << 8) + ((scaled_brightness >> 8) << 16), (scaled_brightness >> 8) + ((scaled_brightness >> 8) << 16));
+    light_draw_flare_rings(sun, sx, sy, dx, dy, eighth_dx, eighth_dy, (scaled_brightness >> 8) + ((scaled_brightness >> 8) << 8) + ((scaled_brightness >> 8) << 16), (scaled_brightness >> 8) + ((scaled_brightness >> 8) << 16));
 }
 
 void light_draw_sun(SCENE_SUN *sun)
@@ -448,6 +477,8 @@ void light_draw_sun(SCENE_SUN *sun)
         light_draw_violet_sun(sun);
     else
         light_draw_amber_sun(sun);
+    hd_clear_origin();
+    hd_finish_sun();
 }
 
 enum
@@ -618,6 +649,11 @@ void light_draw_attached(void)
                 scr_x = (sint32)(sint16)(scr & 65535u);
                 scr_y = (sint32)(sint16)((uint32)scr >> 16);
                 draw_depth = (depth - 16u) << (shift & 31);
+                if (hd_active())
+                {
+                    float z = (float)depth * (float)(1u << (shift & 31));
+                    draw_depth = (uint32)hd_flash_depth(z, 128.0f + z * (float)size / (float)(video_view.proj > 0 ? video_view.proj : 1));
+                }
                 if ((sint32)size >= 41)
                     render_ellipse_fan(scr_x, scr_y, size >> 3, color, draw_depth);
                 glow_draw_rays(scr_x, scr_y, size << 1, draw_depth, color);

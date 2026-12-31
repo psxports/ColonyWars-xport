@@ -1,6 +1,7 @@
 #include <string.h>
 
 #include "game_functions.h"
+#include "hd.h"
 
 static void flight_update_engine_audio(const GAME_FLIGHT *controls);
 
@@ -534,6 +535,7 @@ static sint32 warp_reserve_departure_grid(const uint32 pos[3], const MATRIX *mat
             grid->pos.coords[axis] = coord;
         }
         warp_copy_basis(grid, matrix);
+        hd_reset_warp(slot);
         grid->state = 2;
         grid->object = object;
         grid->scale_shift = 0;
@@ -565,6 +567,7 @@ static sint32 warp_reserve_arrival_grid(const VECTOR *pos, const MATRIX *matrix,
             grid->pos.coords[axis] = coord;
         }
         warp_copy_basis(grid, matrix);
+        hd_reset_warp(slot);
         grid->state = 1;
         grid->object = object;
         grid->active = 0;
@@ -625,21 +628,6 @@ static void warp_update_grid(uint32 slot)
         b = 255;
         scale = (uint32)64 << (grid->scale_shift & 31);
     }
-    for (column = 0; column < 3; ++column)
-    {
-        for (row = 0; row < 3; ++row)
-        {
-            scaled_basis = grid->matrix.m[row][column] * scale;
-            scaled_matrix.m[row][column] = (sint16)((sint32)scaled_basis >> 6);
-        }
-    }
-    MulMatrix0(&camera_state.view, &scaled_matrix, &scaled_matrix);
-    phase = grid->phase;
-    spin_angles.vx = 0;
-    spin_angles.vy = 0;
-    spin_angles.vz = (sint16)phase;
-    RotMatrixYXZ(&spin_angles, &spin_matrix);
-    MulMatrix0(&scaled_matrix, &spin_matrix, &scaled_matrix);
     camera = camera_state.active;
     relative.vx = grid->pos.x - camera->coords[0];
     relative.vy = grid->pos.y - camera->coords[1];
@@ -651,8 +639,28 @@ static void warp_update_grid(uint32 slot)
     tz = relative.vz >> 4;
     camera_state.render.t[1] = ty;
     camera_state.render.t[2] = tz;
-    if ((tx < 0 ? -tx : tx) < 32000 && (ty < 0 ? -ty : ty) < 32000 && (tz < 0 ? -tz : tz) < 32000)
+    if (hd_active())
     {
+        if (state - 3 < 5 || state == 9)
+            hd_capture_warp(slot, scale, r, b);
+    }
+    else if ((tx < 0 ? -tx : tx) < 32000 && (ty < 0 ? -ty : ty) < 32000 && (tz < 0 ? -tz : tz) < 32000)
+    {
+        for (column = 0; column < 3; ++column)
+        {
+            for (row = 0; row < 3; ++row)
+            {
+                scaled_basis = grid->matrix.m[row][column] * scale;
+                scaled_matrix.m[row][column] = (sint16)((sint32)scaled_basis >> 6);
+            }
+        }
+        MulMatrix0(&camera_state.view, &scaled_matrix, &scaled_matrix);
+        phase = grid->phase;
+        spin_angles.vx = 0;
+        spin_angles.vy = 0;
+        spin_angles.vz = (sint16)phase;
+        RotMatrixYXZ(&spin_angles, &spin_matrix);
+        MulMatrix0(&scaled_matrix, &spin_matrix, &scaled_matrix);
         SetRotMatrix(&scaled_matrix);
         SetTransMatrix(&camera_state.render);
         origin.vx = 0;
@@ -710,7 +718,7 @@ static void warp_update_grid(uint32 slot)
                         game_flight.warp_packets[slot][row][column][frame_bank].rgbc.b = (uint8)b;
                         frame_bank = frame_number & 1;
                         poly = &game_flight.warp_packets[slot][row][column][frame_bank];
-                        AddPrim(render_ot_entry((sint32)grid_depth), poly);
+                        render_insert_prim((sint32)grid_depth, poly);
                     }
                 }
             }

@@ -1,6 +1,7 @@
 #include <stdlib.h>
 
 #include "game_functions.h"
+#include "hd.h"
 
 static void game_draw_debris_fragment(GAME_OBJECT *object);
 
@@ -246,6 +247,13 @@ static void game_draw_debris_fragment(GAME_OBJECT *object)
             edge_extension = 350;
         else
             edge_extension = 300 - ((frame_number & 1) << 2);
+        if (hd_active())
+        {
+            hd_debris_edge(object, face_idx, edge_extension, color);
+            visible_edges = object->motion.acceleration.vy;
+            ++face_idx;
+            continue;
+        }
         for (side = 0; side < 2; ++side)
         {
             const SVECTOR *point = &mesh->vertices[face->vertex[side]];
@@ -338,7 +346,7 @@ void game_emit_vel_fragments(const VECTOR *pos, const VECTOR *vel, uint32 count)
     FUNCTION_MARKER(0x800A31C0, "GAME.OVL");
     uint32 fragment_idx, jitter, spin_step, vel_scale, axis, scaled_vel;
     EFFECT *effect;
-    if ((sint32)mission_limits.asteroid_fragments < (sint32)frame_vsync_sample)
+    if ((sint32)mission_limits.asteroid_fragments < 0)
         count = (sint32)count >> 1;
     for (fragment_idx = 0; (sint32)fragment_idx < (sint32)count; ++fragment_idx)
     {
@@ -389,14 +397,14 @@ void game_emit_model_fragments(const VECTOR *pos, sint32 count, uint32 large_lea
     sint32 spin_step, yaw, pitch, roll;
     if (large_lead_fragment != 0)
     {
-        if ((sint32)mission_limits.asteroid_fragments < (sint32)frame_vsync_sample)
+        if ((sint32)mission_limits.asteroid_fragments < 0)
             count >>= 1;
     }
     else
     {
-        if ((sint32)mission_limits.asteroid_fragments < (sint32)frame_vsync_sample)
+        if ((sint32)mission_limits.asteroid_fragments < 0)
             return;
-        if ((sint32)(mission_limits.asteroid_fragments - 100) < (sint32)frame_vsync_sample)
+        if ((sint32)(mission_limits.asteroid_fragments - 100) < 0)
             count = 1;
     }
     for (fragment_idx = 0; (sint32)fragment_idx < count; ++fragment_idx)
@@ -693,15 +701,10 @@ void game_emit_object_debris(GAME_OBJECT *object)
         game_emit_hit_flash(x, y, z);
     else
         game_emit_impact_flash(x, y, z);
-    if ((sint32)mission_limits.fragment_limit < (sint32)frame_vsync_sample)
+    if ((sint32)mission_limits.fragment_limit < 0)
         prim_count = (sint32)prim_count >> 1;
-    else
-    {
-        if ((sint32)mission_limits.fragment_limit < (sint32)render_state.draw_ticks)
-            prim_count = (sint32)prim_count >> 1;
-        else if ((sint32)(mission_limits.fragment_limit - 30) < (sint32)frame_vsync_sample)
-            prim_count = (sint32)(prim_count * 3) >> 2;
-    }
+    else if ((sint32)(mission_limits.fragment_limit - 30) < 0)
+        prim_count = (sint32)(prim_count * 3) >> 2;
     if ((sint32)prim_count <= 0)
         return;
     prim_idx = 0;

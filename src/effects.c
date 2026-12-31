@@ -1,7 +1,9 @@
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "game_functions.h"
+#include "hd.h"
 
 static void effects_process_removals(void);
 
@@ -162,6 +164,7 @@ EFFECT *effects_alloc(uint32 type, GAME_OBJECT *owner)
     effect = effect_pool.free_head;
     if (effect != NULL)
     {
+        hd_reset_effect(effect);
         next_free = effect->next;
         active_head = effect_pool.active_head;
         effect_pool.free_head = next_free;
@@ -405,6 +408,20 @@ static void plume_normalize(uint32 vector[3])
     vector[2] = math_divide_checked(z << 12, len);
 }
 
+static HD_POINT plume_points[24];
+
+static void plume_hd_quad(uint32 end, uint32 mid, uint32 start, float scale)
+{
+    const HD_POINT center = plume_points[0];
+    HD_POINT points[] = {plume_points[end], center, plume_points[mid], plume_points[start]};
+    for (uint32 i = 0; i < 4; ++i)
+    {
+        points[i].x = center.x + (points[i].x - center.x) * scale;
+        points[i].y = center.y + (points[i].y - center.y) * scale;
+    }
+    hd_polygon(LAYER_EFFECT, points[0], points[1], points[2], points[3]);
+}
+
 static void plume_select_outer_point(uint32 dst, uint32 candidate, uint32 paired_src, uint32 paired_dst, sint32 center_x, sint32 center_y)
 {
     uint32 dx, dy, candidate_x, candidate_y, dst_distance_sq, paired_x, paired_y;
@@ -422,6 +439,12 @@ static void plume_select_outer_point(uint32 dst, uint32 candidate, uint32 paired
         {
             paired_x = (uint16)geometry_workspace.points[paired_src].x;
             paired_y = (uint16)geometry_workspace.points[paired_src].y;
+        }
+        if (hd_active())
+        {
+            plume_points[dst] = plume_points[candidate];
+            if (paired_src)
+                plume_points[paired_dst] = plume_points[paired_src];
         }
         geometry_workspace.points[dst].x = (sint16)candidate_x;
         geometry_workspace.points[dst].y = (sint16)candidate_y;
@@ -584,6 +607,13 @@ static sint32 plume_project_outline(const SVECTOR vertices[23])
     uint32 grp, vertex;
     sint32 scr[3], depth[3], flags;
     SVECTOR input[3];
+    if (hd_active())
+    {
+        for (uint32 i = 0; i < 23; ++i)
+        {
+            plume_points[i + 1] = hd_project_vector(vertices + i);
+        }
+    }
     static const uint32 last_vertices[3] = {21, 22, 4};
     static const uint32 last_scr[3] = {22, 23, 5};
     for (grp = 0; grp < 7; ++grp)
@@ -614,6 +644,12 @@ static sint32 plume_project_three(const SVECTOR *v0, const SVECTOR *v1, const SV
     SVECTOR input[3] = {*v0, *v1, *v2};
     sint32 scr[3], depth[3], flags;
     gte_project3_full_depth(input, scr, depth, &flags);
+    if (hd_active())
+    {
+        plume_points[scr_idx0] = hd_project_vector(v0);
+        plume_points[scr_idx1] = hd_project_vector(v1);
+        plume_points[scr_idx2] = hd_project_vector(v2);
+    }
     geometry_workspace.scr[scr_idx0] = scr[0];
     geometry_workspace.scr[scr_idx1] = scr[1];
     geometry_workspace.scr[scr_idx2] = scr[2];
@@ -647,6 +683,8 @@ static void plume_emit_outline(uint32 center, uint32 primary_depth, uint32 secon
         poly->p[2].xy.xy = geometry_workspace.points[rim_mid].xy;
         poly->p[3].xy.xy = geometry_workspace.points[rim_start].xy;
         render_insert_prim((sint32)primary_depth, poly);
+        if (hd_active())
+            plume_hd_quad(rim_end, rim_mid, rim_start, 1.0f);
         packet += sizeof(POLY_G4);
         poly = &polys[rim_start];
         // the full outline halves each operand before addition
@@ -658,6 +696,8 @@ static void plume_emit_outline(uint32 center, uint32 primary_depth, uint32 secon
         poly->p[3].xy.x = (sint16)(half_x + (geometry_workspace.points[rim_start].x >> 1));
         poly->p[3].xy.y = (sint16)(half_y + (geometry_workspace.points[rim_start].y >> 1));
         render_insert_prim((sint32)secondary_depth, poly);
+        if (hd_active())
+            plume_hd_quad(rim_end, rim_mid, rim_start, 0.5f);
         packet += sizeof(POLY_G4);
     }
 }
@@ -684,6 +724,8 @@ static void plume_emit_reduced_outline(uint32 center, uint32 primary_depth, uint
         poly->p[3].rgbc.rgbc = 0;
         poly->p[3].xy.xy = geometry_workspace.points[rim_start].xy;
         render_insert_prim((sint32)primary_depth, poly);
+        if (hd_active())
+            plume_hd_quad(rim_end, rim_mid, rim_start, 1.0f);
         packet += stride;
         poly = render_packet_at(render_state.list, packet, sizeof(POLY_G4));
         poly->p[0].xy.y = (sint16)((geometry_workspace.points[rim_end].y + center_y) >> 1);
@@ -700,6 +742,8 @@ static void plume_emit_reduced_outline(uint32 center, uint32 primary_depth, uint
         poly->p[1].rgbc.rgbc = secondary_color;
         poly->p[3].xy.y = (sint16)((geometry_workspace.points[rim_start].y + center_y) >> 1);
         render_insert_prim((sint32)secondary_depth, poly);
+        if (hd_active())
+            plume_hd_quad(rim_end, rim_mid, rim_start, 0.5f);
         packet += stride;
     }
 }
@@ -745,6 +789,8 @@ static void plume_draw_reduced(GAME_OBJECT *object, ENGINE_EFFECT *engine, ENGIN
     camera_state.render.t[2] = 0;
     SetTransMatrix(&camera_state.render);
     SetRotMatrix(&shifted_view);
+    if (hd_active())
+        plume_points[0] = hd_project_vector(&center);
     center_depth = (uint32)RotTransPers(&center, &scr, &depth_cue, &proj_flags_out) << (coord_shift * 2 & 31);
     view_dir[0] = center.vx;
     view_dir[1] = center.vy;
@@ -929,6 +975,8 @@ void plume_draw(GAME_OBJECT *object, ENGINE_EFFECT *engine, uint32 depth_mode)
     camera_state.render.t[2] = 0;
     SetTransMatrix(&camera_state.render);
     SetRotMatrix(&shifted_view);
+    if (hd_active())
+        plume_points[0] = hd_project_vector(&center);
     raw_center_depth = RotTransPers(&center, &scr, &depth_cue, &proj_flags_out);
     center_coords[0] = (uint16)center.vx;
     center_coords[1] = (uint16)center.vy;
@@ -973,6 +1021,7 @@ void plume_draw(GAME_OBJECT *object, ENGINE_EFFECT *engine, uint32 depth_mode)
 
 typedef struct BEAM_PROJECTION
 {
+    HD_POINT projected[5];
     sint32 scr[3];
     sint32 flags;
     uint32 weighted_depth;
@@ -1002,6 +1051,13 @@ static void beam_project_section(const uint32 point[3], const uint32 thin[3], co
     vertices[2].vx = (sint16)minus[0];
     vertices[2].vy = (sint16)minus[1];
     vertices[2].vz = (sint16)minus[2];
+    if (hd_active())
+    {
+        for (uint32 i = 0; i < 3; ++i)
+        {
+            proj->projected[i] = hd_project_vector(vertices + i);
+        }
+    }
     gte_project3_full_depth(vertices, proj->scr, depths, &proj->flags);
     depth_sum = math_add_checked(depths[0], depths[0], depth_pc);
     depth_sum = math_add_checked(depths[1], depth_sum, depth_pc + 4);
@@ -1015,6 +1071,8 @@ static void beam_project_section(const uint32 point[3], const uint32 thin[3], co
     outer.vy = (sint16)plus[1];
     outer.vz = (sint16)plus[2];
     gte_project_full_depth(&outer, &proj->outer_plus, &ignored_flags);
+    if (hd_active())
+        proj->projected[3] = hd_project_vector(&outer);
     for (axis = 0; axis < 3; ++axis)
     {
         minus[axis] = math_subtract_checked(point[axis], wide[axis], wide_minus_pc + axis * 4);
@@ -1023,6 +1081,8 @@ static void beam_project_section(const uint32 point[3], const uint32 thin[3], co
     outer.vy = (sint16)minus[1];
     outer.vz = (sint16)minus[2];
     gte_project_full_depth(&outer, &proj->outer_minus, &ignored_flags);
+    if (hd_active())
+        proj->projected[4] = hd_project_vector(&outer);
 }
 
 static void beam_emit_quad(uint32 start_center, uint32 end_center, uint32 start_edge, uint32 end_edge, uint32 seg_idx, sint32 seg_count, uint32 center_color, uint32 edge_color, uint32 depth, uint32 idx_pc)
@@ -1051,16 +1111,16 @@ static void beam_emit_quad(uint32 start_center, uint32 end_center, uint32 start_
         if ((sint32)math_subtract_checked(depth, 0x3FFFFE, idx_pc + 0x84) > 0)
             depth = 0x3FFFFE;
         bucket_idx = math_add_checked(depth >> 11, 320, idx_pc + 0x9C);
-        ot_entry = render_bucket(bucket_idx);
+        ot_entry = hd_active() ? NULL : render_bucket(bucket_idx);
     }
     else
     {
         if ((sint32)depth < 0)
             depth = 0;
         bucket_idx = math_add_checked(depth >> 6, 64, idx_pc + 0xC0);
-        ot_entry = render_bucket(bucket_idx);
+        ot_entry = hd_active() ? NULL : render_bucket(bucket_idx);
     }
-    AddPrim(ot_entry, poly);
+    render_effect(ot_entry, poly, (sint32)depth);
 }
 
 static void beam_transform_target(const SHIP_BEAM *beam, VECTOR *offset, VECTOR *output)
@@ -1173,11 +1233,19 @@ static void beam_draw_segs(const SHIP_BEAM *beam, const VECTOR *start, const VEC
             center_color = beam->core_color;
             edge_color = beam->core_edge;
             beam_emit_quad(start_proj.scr[0], end_proj.scr[0], start_proj.scr[1], end_proj.scr[1], seg_idx, seg_count, center_color, edge_color, start_proj.weighted_depth, 0x800CDBD0);
+            if (hd_active())
+                hd_polygon(LAYER_EFFECT, start_proj.projected[0], end_proj.projected[0], start_proj.projected[seg_idx ? 1 : 0], end_proj.projected[seg_idx + 1 == seg_count ? 0 : 1]);
             beam_emit_quad(start_proj.scr[0], end_proj.scr[0], start_proj.scr[2], end_proj.scr[2], seg_idx, seg_count, center_color, edge_color, start_proj.weighted_depth, 0x800CDD10);
+            if (hd_active())
+                hd_polygon(LAYER_EFFECT, start_proj.projected[0], end_proj.projected[0], start_proj.projected[seg_idx ? 2 : 0], end_proj.projected[seg_idx + 1 == seg_count ? 0 : 2]);
             center_color = beam->halo_color;
             edge_color = beam->halo_edge;
             beam_emit_quad(start_proj.scr[0], end_proj.scr[0], start_proj.outer_plus, end_proj.outer_plus, seg_idx, seg_count, center_color, edge_color, end_proj.weighted_depth, 0x800CDE58);
+            if (hd_active())
+                hd_polygon(LAYER_EFFECT, start_proj.projected[0], end_proj.projected[0], start_proj.projected[seg_idx ? 3 : 0], end_proj.projected[seg_idx + 1 == seg_count ? 0 : 3]);
             beam_emit_quad(start_proj.scr[0], end_proj.scr[0], start_proj.outer_minus, end_proj.outer_minus, seg_idx, seg_count, center_color, edge_color, end_proj.weighted_depth, 0x800CDF98);
+            if (hd_active())
+                hd_polygon(LAYER_EFFECT, start_proj.projected[0], end_proj.projected[0], start_proj.projected[seg_idx ? 4 : 0], end_proj.projected[seg_idx + 1 == seg_count ? 0 : 4]);
             has_visible_seg = 1;
         }
         cur[0] = next[0];
@@ -2224,6 +2292,12 @@ static void effects_update_lines(EFFECT *effect)
                     setLineG2(line);
                     setSemiTrans(line, 1);
                     render_insert_prim((sint32)ot_depth, line);
+                    if (hd_active())
+                    {
+                        float x = (float)(sint32)((uint32)effect->pos.vx - camera_coords[0]), y = (float)(sint32)((uint32)effect->pos.vy - camera_coords[1]), z = (float)(sint32)((uint32)effect->pos.vz - camera_coords[2]);
+                        HD_POINT head = hd_project_xyz(x, y, z), tail = hd_project_xyz(x - effect->streak.x, y - effect->streak.y, z - effect->streak.z);
+                        hd_polygon(LAYER_EFFECT, head, tail, tail, tail);
+                    }
                 }
                 if ((frame_number & 1) != 0)
                 {
@@ -2430,6 +2504,7 @@ static void effects_update_models(EFFECT *effect)
             effect->model.normalize_countdown = 150;
         }
     effect_camera_relative:
+        hd_capture_effect(effect);
         camera = camera_state.active;
         relative_x = effect->pos.vx;
         camera_coord = camera->coords[0];
@@ -2567,7 +2642,8 @@ static void effects_update_models(EFFECT *effect)
         camera_state.render.t[2] = t.vz;
         SetTransMatrix(&camera_state.render);
         effect->visible = (uint16)1;
-        render_emit_mesh_prims(effect->model.mesh);
+        if (!hd_active())
+            render_emit_mesh_prims(effect->model.mesh);
     effect_expiry:
         ticks_left = effect->lifetime - 1;
         effect->lifetime = ticks_left;
@@ -2619,24 +2695,27 @@ static void beam_apply_tractor(GAME_OBJECT *emitter, GAME_OBJECT *target, VECTOR
     points[3].vz = target->motion.coords[2] + offset.vz;
     difference.vz = (uint32)points[3].vz - (uint32)points[0].vz;
     amplitude = (sint32)rest_len >> 3;
-    wave = amplitude * (uint32)rsin((sint32)(frame << 6));
-    phase = frame_number << 7;
-    points[1].vx = (uint32)points[0].vx + (uint32)((sint32)(difference.vx * 20u) >> 6) + (uint32)((sint32)wave >> 14);
-    wave = amplitude * (uint32)rcos((sint32)phase);
-    phase = (0 - frame_number) << 8;
-    points[1].vy = (uint32)points[0].vy + (uint32)((sint32)(difference.vy * 20u) >> 6) - (uint32)((sint32)wave >> 14);
-    wave = amplitude * (uint32)rsin((sint32)phase);
-    phase = frame_number << 8;
-    points[1].vz = (uint32)points[0].vz + (uint32)((sint32)(difference.vz * 20u) >> 6) + (uint32)((sint32)wave >> 14);
-    wave = amplitude * (uint32)rsin((sint32)phase);
-    phase = frame_number << 7;
-    points[2].vx = (uint32)points[0].vx + (uint32)((sint32)(difference.vx * 40u) >> 6) - (uint32)((sint32)wave >> 14);
-    wave = amplitude * (uint32)rcos((sint32)phase);
-    phase = (0 - frame_number) << 6;
-    points[2].vy = (uint32)points[0].vy + (uint32)((sint32)(difference.vy * 40u) >> 6) + (uint32)((sint32)wave >> 14);
-    wave = amplitude * (uint32)rsin((sint32)phase);
-    points[2].vz = (uint32)points[0].vz + (uint32)((sint32)(difference.vz * 40u) >> 6) - (uint32)((sint32)wave >> 14);
-    beam_draw_tractor(points);
+    if (!hd_active())
+    {
+        wave = amplitude * (uint32)rsin((sint32)(frame << 6));
+        phase = frame_number << 7;
+        points[1].vx = (uint32)points[0].vx + (uint32)((sint32)(difference.vx * 20u) >> 6) + (uint32)((sint32)wave >> 14);
+        wave = amplitude * (uint32)rcos((sint32)phase);
+        phase = (0 - frame_number) << 8;
+        points[1].vy = (uint32)points[0].vy + (uint32)((sint32)(difference.vy * 20u) >> 6) - (uint32)((sint32)wave >> 14);
+        wave = amplitude * (uint32)rsin((sint32)phase);
+        phase = frame_number << 8;
+        points[1].vz = (uint32)points[0].vz + (uint32)((sint32)(difference.vz * 20u) >> 6) + (uint32)((sint32)wave >> 14);
+        wave = amplitude * (uint32)rsin((sint32)phase);
+        phase = frame_number << 7;
+        points[2].vx = (uint32)points[0].vx + (uint32)((sint32)(difference.vx * 40u) >> 6) - (uint32)((sint32)wave >> 14);
+        wave = amplitude * (uint32)rcos((sint32)phase);
+        phase = (0 - frame_number) << 6;
+        points[2].vy = (uint32)points[0].vy + (uint32)((sint32)(difference.vy * 40u) >> 6) + (uint32)((sint32)wave >> 14);
+        wave = amplitude * (uint32)rsin((sint32)phase);
+        points[2].vz = (uint32)points[0].vz + (uint32)((sint32)(difference.vz * 40u) >> 6) - (uint32)((sint32)wave >> 14);
+    }
+    beam_draw_tractor(points, amplitude, emitter, target);
     separation[0] = points[3].vx - (uint32)points[0].vx;
     separation[1] = points[3].vy - (uint32)points[0].vy;
     separation[2] = points[3].vz - (uint32)points[0].vz;
@@ -2819,6 +2898,7 @@ static void debris_draw_particles(uint32 unused_mode, DEBRIS_PARTICLE *effects, 
         {
             relative[axis] = math_subtract_checked(pos[axis], camera_pos[axis], 0x800D0C40 + axis * 4);
         }
+        HD_POINT precise[3];
         for (corner = 0; corner < 3; ++corner)
         {
             for (axis = 0; axis < 3; ++axis)
@@ -2835,6 +2915,8 @@ static void debris_draw_particles(uint32 unused_mode, DEBRIS_PARTICLE *effects, 
                 if ((sint32)coord[axis] > 16383)
                     goto next_timed_point;
             }
+            if (hd_active())
+                precise[corner] = hd_project_xyz((float)(sint32)(relative[0] + effects->offsets[corner].coords[0]), (float)(sint32)(relative[1] + effects->offsets[corner].coords[1]), (float)(sint32)(relative[2] + effects->offsets[corner].coords[2]));
             vertex.vx = (sint16)coord[0];
             vertex.vy = (sint16)coord[1];
             vertex.vz = (sint16)coord[2];
@@ -2875,7 +2957,9 @@ static void debris_draw_particles(uint32 unused_mode, DEBRIS_PARTICLE *effects, 
                 ot_depth = 0x3FFFFE;
             bucket_idx = (ot_depth >> 11) + 320;
         }
-        AddPrim(render_bucket(bucket_idx), poly);
+        render_effect(hd_active() ? NULL : render_bucket(bucket_idx), poly, (sint32)depth);
+        if (hd_active())
+            hd_polygon(LAYER_EFFECT, precise[0], precise[1], precise[2], precise[2]);
         render_state.list->used = math_add_checked(render_state.list->used, 32, 0x800D0F20);
     next_timed_point:
         ++effects;
@@ -2942,15 +3026,15 @@ static void beam_emit_arc_line(uint32 x0, uint32 y0, uint32 x1, uint32 y1, uint3
     {
         if ((sint32)depth < 0)
             depth = 0;
-        ot_entry = render_bucket((depth >> 6) + 64);
+        ot_entry = hd_active() ? NULL : render_bucket((depth >> 6) + 64);
     }
     else
     {
         if ((sint32)depth > 0x3FFFFE)
             depth = 0x3FFFFE;
-        ot_entry = render_bucket((depth >> 11) + 320);
+        ot_entry = hd_active() ? NULL : render_bucket((depth >> 11) + 320);
     }
-    AddPrim(ot_entry, line);
+    render_effect(ot_entry, line, (sint32)depth);
     used_bytes = render_state.list->used;
     used_bytes = math_add_checked(used_bytes, 20, advance_pc);
     render_state.list->used = used_bytes;
@@ -2970,6 +3054,8 @@ static void beam_draw_arc_curve(VECTOR *points, OBJECT_MOTION *camera, uint32 ji
     uint32 x0, y0, x1, y1;
     sint32 range_sum, scr, flags;
     FUNCTION_MARKER(0x800CF9F4, "GAME.OVL");
+    HD_POINT projected[16];
+    float precise[3];
     for (idx = 0; idx < 16; ++idx)
     {
         weight[0] = curve_tables.weights[idx][1];
@@ -2990,9 +3076,13 @@ static void beam_draw_arc_curve(VECTOR *points, OBJECT_MOTION *camera, uint32 ji
             product[1] = difference[1] * weight[1];
             product[2] = difference[2] * weight[2];
             sample_coord = math_subtract_checked(control_coords[0], camera_component, 0x800CFAB0 + axis * 0x54);
+            if (hd_active())
+                precise[axis] = (float)(sint32)sample_coord;
             for (term = 0; term < 3; ++term)
             {
                 sample_coord = math_add_checked(sample_coord, (uint32)((sint32)product[term] >> 8), 0x800CFAC0 + axis * 0x54 + term * 4);
+                if (hd_active())
+                    precise[axis] += (float)(sint32)difference[term] * (float)(sint32)weight[term] / 256.0f;
             }
             pos[axis] = sample_coord;
         }
@@ -3003,8 +3093,12 @@ static void beam_draw_arc_curve(VECTOR *points, OBJECT_MOTION *camera, uint32 ji
             random_streams.shared_seed = jitter_seed;
             noise = ((jitter_seed & 255) - 127) << (jitter_shift & 31);
             pos[axis] = math_add_checked(pos[axis], noise, 0x800CFBA8 + axis * 0x38);
+            if (hd_active())
+                precise[axis] += (float)(sint32)noise;
         }
         range_sum = 0;
+        if (hd_active())
+            projected[idx] = hd_project_xyz(precise[0] / 16.0f, precise[1] / 16.0f, precise[2] / 16.0f);
         pos[0] = (sint32)pos[0] >> 4;
         range_sum += (((sint32)pos[0] >> 15) + 1) >> 1;
         pos[1] = (sint32)pos[1] >> 4;
@@ -3034,6 +3128,8 @@ static void beam_draw_arc_curve(VECTOR *points, OBJECT_MOTION *camera, uint32 ji
         if ((sint32)depth <= 0)
             continue;
         beam_emit_arc_line(x0, y0, x1, y1, depth, 0xFFFFFF, 0x800CFE24);
+        if (hd_active())
+            hd_polygon(LAYER_EFFECT, hd_offset(projected[idx], 0, 0), hd_offset(projected[idx + 1], 0, 0), (HD_POINT){0}, (HD_POINT){0});
     }
     for (idx = 0; idx < 15; ++idx)
     {
@@ -3047,9 +3143,17 @@ static void beam_draw_arc_curve(VECTOR *points, OBJECT_MOTION *camera, uint32 ji
         if ((sint32)depth <= 0)
             continue;
         beam_emit_arc_line(x0 - 1, y0, x1 - 1, y1, depth, 0xFF0000, 0x800CFFA8);
+        if (hd_active())
+            hd_polygon(LAYER_EFFECT, hd_offset(projected[idx], -1, 0), hd_offset(projected[idx + 1], -1, 0), (HD_POINT){0}, (HD_POINT){0});
         beam_emit_arc_line(x0 + 1, y0, x1 + 1, y1, depth, 0xFF0000, 0x800D00A4);
+        if (hd_active())
+            hd_polygon(LAYER_EFFECT, hd_offset(projected[idx], 1, 0), hd_offset(projected[idx + 1], 1, 0), (HD_POINT){0}, (HD_POINT){0});
         beam_emit_arc_line(x0, y0 - 1, x1, y1 - 1, depth, 0xFF0000, 0x800D01A8);
+        if (hd_active())
+            hd_polygon(LAYER_EFFECT, hd_offset(projected[idx], 0, -1), hd_offset(projected[idx + 1], 0, -1), (HD_POINT){0}, (HD_POINT){0});
         beam_emit_arc_line(x0, y0 + 1, x1, y1 + 1, depth, 0xFF0000, 0x800D02A4);
+        if (hd_active())
+            hd_polygon(LAYER_EFFECT, hd_offset(projected[idx], 0, 1), hd_offset(projected[idx + 1], 0, 1), (HD_POINT){0}, (HD_POINT){0});
     }
 }
 
@@ -3362,6 +3466,7 @@ static void beam_project_point(uint32 x, uint32 y, uint32 z, uint32 idx)
     uint32 shift = 2;
     SVECTOR point;
     sint32 scr, depth_cue, flags, depth;
+
     for (;;)
     {
         if ((sint32)((sint32)x < 0 ? 0 - x : x) < 0x4000 && (sint32)((sint32)y < 0 ? 0 - y : y) < 0x4000 && (sint32)((sint32)z < 0 ? 0 - z : z) < 0x4000)
@@ -3382,6 +3487,8 @@ static void beam_project_point(uint32 x, uint32 y, uint32 z, uint32 idx)
 
 static void beam_draw_planet_attack(VECTOR *start, VECTOR *target_delta, uint32 phase)
 {
+    HD_POINT projected[256];
+    float offsets[8][3];
     OBJECT_MOTION *camera;
     uint32 pos[3], step[3];
     SVECTOR ring[8] = {0};
@@ -3444,6 +3551,15 @@ static void beam_draw_planet_attack(VECTOR *start, VECTOR *target_delta, uint32 
             ring[vertex].vy = (sint16)c;
             ring[vertex].vz = 0;
             ApplyMatrixSV(&beam_rot, &ring[vertex], &ring[vertex]);
+            if (hd_active())
+            {
+                float radians = (float)(angle & 4095) * 0.00153398078788564f;
+                float x = sinf(radians) * 0.25f, y = cosf(radians) * 0.25f;
+                for (uint32 axis = 0; axis < 3; ++axis)
+                {
+                    offsets[vertex][axis] = beam_rot.m[axis][0] * x + beam_rot.m[axis][1] * y;
+                }
+            }
         }
         SetRotMatrix(&camera_state.render);
         SetTransMatrix(&camera_state.render);
@@ -3466,6 +3582,15 @@ static void beam_draw_planet_attack(VECTOR *start, VECTOR *target_delta, uint32 
                     ring_z = pos[2];
                 }
                 beam_project_point(ring_x, ring_y, ring_z, ring_base + vertex);
+                if (hd_active())
+                {
+                    float xyz[3];
+                    for (uint32 axis = 0; axis < 3; ++axis)
+                    {
+                        xyz[axis] = (float)(sint32)pos[axis] + (ring_base ? offsets[vertex][axis] : 0);
+                    }
+                    projected[ring_base + vertex] = hd_project_xyz(xyz[0], xyz[1], xyz[2]);
+                }
             }
             beam_advance_point(pos, step);
         }
@@ -3496,6 +3621,8 @@ static void beam_draw_planet_attack(VECTOR *start, VECTOR *target_delta, uint32 
                 poly->p[3].xy.xy = geometry_workspace.points[next_idx + 8].xy;
                 SetSemiTrans(poly, 1);
                 render_insert_prim((sint32)proj_workspace.depth[idx + 8], poly);
+                if (hd_active())
+                    hd_polygon(LAYER_EFFECT, projected[idx], projected[next_idx], projected[idx + 8], projected[next_idx + 8]);
             }
         }
         if (phase - 2 < 126)
@@ -3520,6 +3647,8 @@ static void beam_draw_planet_attack(VECTOR *start, VECTOR *target_delta, uint32 
         for (idx = 0; idx < 64; ++idx)
         {
             beam_project_point(pos[0], pos[1], pos[2], idx);
+            if (hd_active())
+                projected[idx] = hd_project_xyz((float)(sint32)pos[0], (float)(sint32)pos[1], (float)(sint32)pos[2]);
             beam_advance_point(pos, step);
         }
         for (idx = 0; idx < 63; ++idx)
@@ -3535,6 +3664,8 @@ static void beam_draw_planet_attack(VECTOR *start, VECTOR *target_delta, uint32 
             line->p[1].xy = geometry_workspace.points[idx + 1].xy;
             SetSemiTrans(line, 1);
             render_insert_prim((sint32)proj_workspace.depth[idx + 1], line);
+            if (hd_active())
+                hd_polygon(LAYER_EFFECT, projected[idx], projected[idx + 1], (HD_POINT){0}, (HD_POINT){0});
         }
     }
 }
@@ -3627,7 +3758,9 @@ static void beam_draw_field(uint32 phase)
                 poly->p[3].rgbc.rgbc = g_channel;
                 SetPolyG4(poly);
                 SetSemiTrans(poly, 1);
-                AddPrim(render_state.active->ot + 4411, poly);
+                render_enqueue(hd_active() ? NULL : render_state.active->ot + 4411, poly, LAYER_BACKGROUND);
+                if (hd_active())
+                    hd_polygon(LAYER_BACKGROUND, hd_project_vector(&sky_mesh.environment[v0]), hd_project_vector(&sky_mesh.environment[v1]), hd_project_vector(&sky_mesh.environment[v2]), hd_project_vector(&sky_mesh.environment[v3]));
             }
         }
         prev_gain = cur_gain;

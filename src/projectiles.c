@@ -1,8 +1,10 @@
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "game_functions.h"
+#include "hd.h"
 
 void game_destroy_weapon_projectile(GAME_OBJECT *projectile)
 {
@@ -688,6 +690,12 @@ static void game_emit_orbit_triangle(sint32 v0, sint32 v1, sint32 v2, sint32 dep
     render_insert_prim(depth, poly);
 }
 
+static HD_POINT orbit_point(float radius, uint32 angle)
+{
+    float a = (float)(angle & 4095) * RAD12;
+    return hd_project_xyz(radius * sinf(a), 0, radius * cosf(a));
+}
+
 void game_draw_orbiting_projectile_effect(GAME_OBJECT *object)
 {
     SVECTOR origin = {0};
@@ -706,11 +714,28 @@ void game_draw_orbiting_projectile_effect(GAME_OBJECT *object)
             RotTransPers(&origin, &center, &proj, &flags);
             game_project_orbit_point(radius, angle - 0x140, &trailing);
             depth = game_project_orbit_point(radius + (radius >> 1), angle + 0x100, &leading);
+            HD_POINT c = {0}, i = {0}, o = {0}, l = {0}, t = {0};
+            if (hd_active())
+            {
+                c = hd_project_xyz(0, 0, 0);
+                i = orbit_point((float)radius, angle);
+                o = orbit_point((float)outer_radius, angle - 256);
+                l = orbit_point(1.5f * radius, angle + 256);
+                t = orbit_point((float)radius, angle - 320);
+            }
             game_emit_orbit_triangle(center, inner, leading, depth);
+            if (hd_active())
+                hd_polygon(LAYER_EFFECT, c, i, l, l);
             game_emit_orbit_triangle(outer, inner, leading, depth);
+            if (hd_active())
+                hd_polygon(LAYER_EFFECT, o, i, l, l);
             angle += 0x400;
             game_emit_orbit_triangle(outer, inner, trailing, depth);
+            if (hd_active())
+                hd_polygon(LAYER_EFFECT, o, i, t, t);
             game_emit_orbit_triangle(center, inner, trailing, depth);
+            if (hd_active())
+                hd_polygon(LAYER_EFFECT, c, i, t, t);
         }
         outer_radius += 0x100;
         radius += 0x80;

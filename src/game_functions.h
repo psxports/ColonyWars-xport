@@ -118,7 +118,7 @@ void game_update_training_rings(void);
 
 void front_select_initial_campaign_file(void);
 
-void beam_draw_tractor(VECTOR *points);
+void beam_draw_tractor(VECTOR *points, sint32 amplitude, const GAME_OBJECT *owner, const GAME_OBJECT *target);
 void carrier_init_bay_geometry(GAME_OBJECT *object, const CARRIER_PROFILE *profile);
 void game_draw_carrier_launch_bay(GAME_OBJECT *carrier, CARRIER_BAY *bay);
 void game_update_tractor_beam(GAME_OBJECT *object);
@@ -239,7 +239,6 @@ void hud_draw_and_select_target(GAME_OBJECT *object);
 void hud_draw_flight(MATRIX *cockpit_matrix, const MATRIX *camera_matrix, MATRIX *view_matrix);
 
 sint32 scene_run(void);
-sint32 system_read_counter_one(void);
 void level_tick_events(void);
 void level_tick_script(GAME_OBJECT *object);
 void scene_update_destruction_delay(GAME_OBJECT *object);
@@ -406,7 +405,7 @@ void front_init_rank_models(uint32 rank);
 void stats_log_destruction(GAME_OBJECT *object, GAME_OBJECT *attacker, EFFECT *projectile);
 
 void stream_stop_scene(void);
-void stream_vsync_callback(void);
+void stream_tick_field(void);
 
 sint32 render_reset(void);
 sint32 tex_reset_regions(void);
@@ -429,7 +428,6 @@ void gte_restore_data(const uint32 registers[32]);
 void gte_save_data(uint32 registers[32]);
 void render_alloc_buffers(void);
 void render_check_lists(void);
-void render_draw_complete(void);
 void render_free_buffers(void);
 void render_init_lights(void);
 void render_present_frame(void);

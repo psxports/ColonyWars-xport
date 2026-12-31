@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "game_functions.h"
+#include "hd.h"
 
 static void sky_orient_radial_mesh(uint32 x, uint32 y, uint32 z);
 
@@ -268,6 +269,11 @@ void sky_draw_environment(void)
     camera_state.render.t[0] = 0;
     camera_state.render.t[1] = 0;
     camera_state.render.t[2] = 0;
+    if (hd_active())
+    {
+        hd_capture_sky();
+        return;
+    }
     MulMatrix0(&camera_state.view, &sky_mesh.environment_matrix, &matrix);
     SetRotMatrix(&matrix);
     SetTransMatrix(&camera_state.render);
@@ -322,8 +328,8 @@ void sky_draw_environment(void)
             poly->p[3].rgbc.rgbc = color3;
             poly->p[3].xy.xy = xy;
             SetPolyG4(poly);
-            ot = render_state.active->ot;
-            AddPrim(ot + 4431, poly);
+            ot = hd_active() ? NULL : render_state.active->ot;
+            render_enqueue(hd_active() ? NULL : ot + 4431, poly, LAYER_SKY);
         }
     }
 }
@@ -580,7 +586,7 @@ void sky_draw_radial_mesh(uint32 phase)
             scr_coord = (uint16)geometry_workspace.points[v0].x;
             poly->p[0].xy.x = (sint16)scr_coord;
             scr_coord = (uint16)geometry_workspace.points[v0].y;
-            ot = render_state.active->ot;
+            ot = hd_active() ? NULL : render_state.active->ot;
             poly->p[0].xy.y = (sint16)scr_coord;
             scr_coord = (uint16)geometry_workspace.points[v1].x;
             poly->p[1].xy.x = (sint16)scr_coord;
@@ -594,7 +600,9 @@ void sky_draw_radial_mesh(uint32 phase)
             poly->p[3].xy.x = (sint16)scr_coord;
             scr_coord = (uint16)geometry_workspace.points[v3].y;
             poly->p[3].xy.y = (sint16)scr_coord;
-            AddPrim(ot + 4430, poly);
+            render_enqueue(hd_active() ? NULL : ot + 4430, poly, LAYER_BACKGROUND);
+            if (hd_active())
+                hd_polygon(LAYER_BACKGROUND, hd_project_vector(&sky_mesh.radial_vertices[v0 / 16][v0 % 16]), hd_project_vector(&sky_mesh.radial_vertices[v1 / 16][v1 % 16]), hd_project_vector(&sky_mesh.radial_vertices[v2 / 16][v2 % 16]), hd_project_vector(&sky_mesh.radial_vertices[v3 / 16][v3 % 16]));
         }
     }
 }
@@ -683,9 +691,9 @@ static sint32 sky_draw_gradient(uint32 variant)
         poly->p[1].xy.xy = geometry_workspace.scratch.scr[corners[1]];
         poly->p[2].xy.xy = geometry_workspace.scratch.scr[corners[2]];
         poly->p[3].xy.xy = geometry_workspace.scratch.scr[corners[3]];
-        ot_entry = render_state.active->ot;
+        ot_entry = hd_active() ? NULL : render_state.active->ot;
         ot_entry += ((sint16)geometry_workspace.depth[corners[0]]) < (sint32)((uint32)origin_depth << 2) ? 4415 : 4429;
-        AddPrim(ot_entry, poly);
+        render_enqueue(ot_entry, poly, LAYER_BACKGROUND);
         ++poly;
     }
     return 0;
@@ -701,6 +709,11 @@ void sky_draw_planet_gradient(GAME_OBJECT *object)
         return;
     if (object->action.planet.gradient == 0)
         return;
+    if (hd_active())
+    {
+        hd_planet_ring(object, object->action.planet.strips);
+        return;
+    }
     matrix_rotate_x(&matrix, &geometry_workspace.object_matrix, -1024);
     memcpy(geometry_workspace.object_matrix.m, matrix.m, sizeof(matrix.m));
     sky_draw_gradient(object->action.planet.strips);

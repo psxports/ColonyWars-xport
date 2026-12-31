@@ -1,8 +1,10 @@
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "game_functions.h"
+#include "hd.h"
 
 static void streak_link(void *packet, uint32 depth, uint32 pc)
 {
@@ -11,15 +13,15 @@ static void streak_link(void *packet, uint32 depth, uint32 pc)
     {
         if ((sint32)math_subtract_checked(depth, 0x3FFFFE, pc + 0x1C) > 0)
             depth = 0x3FFFFE;
-        ot_entry = render_bucket((depth >> 11) + 0x140);
+        ot_entry = hd_active() ? NULL : render_bucket((depth >> 11) + 0x140);
     }
     else
     {
         if ((sint32)depth < 0)
             depth = 0;
-        ot_entry = render_bucket((depth >> 6) + 0x40);
+        ot_entry = hd_active() ? NULL : render_bucket((depth >> 6) + 0x40);
     }
-    AddPrim(ot_entry, packet);
+    render_effect(ot_entry, packet, (sint32)depth);
 }
 
 static void streak_emit_quad(POLY_G4 *poly, uint32 packet_offset, uint32 color, uint32 depth, uint32 advance_pc, uint32 link_pc)
@@ -116,6 +118,9 @@ static void streak_update_and_draw(EFFECT *effect, OBJECT_MOTION *camera)
             }
         if ((sint32)math_subtract_checked(shift, effect->maximum_shift, 0x800CC520) > 0)
             goto update_streak;
+        // collision consumes the original visibility bit independently of the HD draw
+        if (hd_active())
+            hd_shot(effect, inner_color, outer_color, shift);
         point.vx = (sint16)coords[0];
         point.vy = (sint16)coords[1];
         point.vz = (sint16)coords[2];
@@ -139,6 +144,11 @@ static void streak_update_and_draw(EFFECT *effect, OBJECT_MOTION *camera)
         depth0 >>= 2;
         depth1 >>= 2;
         effect->visible = (uint16)1;
+        if (hd_active())
+        {
+            gameplay_scratch = shift;
+            goto update_streak;
+        }
         if ((sint32)math_subtract_checked((uint32)(sint16)scr0, (uint32)(sint16)scr1, 0x800CC5FC) >= 0)
         {
             tmp_scr = scr0;
@@ -358,9 +368,39 @@ static void camera_update_streaks(OBJECT_MOTION *camera)
     }
 }
 
+static void camera_hd_star_bin(uint32 bin, sint32 original, uint8 *seen)
+{
+    // wider views can see additional bins without advancing the simulation seed
+    uint32 seed = random_streams.shared_seed;
+    for (uint32 pass = 0; pass < 3; ++pass)
+    {
+        const SKY_STAR *point = sky_mesh.star_heads[pass][bin];
+        if (!point)
+            break;
+        uint32 color = pass == 0 ? 0x808080 : pass == 1 ? 0x202020 : 0x404040;
+        for (uint32 n = 0; point; point = point->next, ++n)
+        {
+            SVECTOR p = point->pos;
+            if (pass == 1)
+                p.vx = (sint16)-p.vx;
+            if (pass == 2)
+                p.vy = (sint16)-p.vy;
+            seed = (sint32)seed >> 1 ^ seed << 3;
+            uint8 *mask = seen + (point - sky_mesh.stars);
+            if (*mask & (1u << pass))
+                continue;
+            *mask |= (uint8)(1u << pass);
+            hd_star(&p, color >> ((seed & 127) == 0), !pass && !(n & 15));
+        }
+    }
+    if (original)
+        random_streams.shared_seed = seed;
+}
+
 static void camera_draw_star_bins(uint32 bin_count, uint32 *result)
 {
     static const uint32 advance_pc[5] = {0x800CF1B0, 0x800CF268, 0x800CF2C0, 0x800CF324, 0x800CF384};
+    uint8 seen[STAR_COUNT] = {0};
     static const uint32 halo_offset[4] = {0xFFFFFFFF, 1, 0x10000, 0xFFFF0000};
     const SKY_STAR *point;
     TILE_1 *tile;
@@ -371,14 +411,20 @@ static void camera_draw_star_bins(uint32 bin_count, uint32 *result)
     uint32 *ot_entry;
     uint32 star_number, tile_count, tile_idx, packet_offset, next_offset, mirror_pass, tile_xy, base_color;
     FUNCTION_MARKER(0x800CF05C, "GAME.OVL");
-    ot_entry = render_state.ot_base + 4417;
+    ot_entry = hd_active() ? NULL : render_state.ot_base + 4417;
     do
     {
         point = sky_mesh.star_heads[0][bin];
         if (!point)
             goto next_overlay_bin;
         vertex = point->pos;
+        // preserve the original bin test for shared random consumption
         depth = gte_project_full_depth(&vertex, NULL, NULL) - 0xB00u;
+        if (hd_active())
+        {
+            camera_hd_star_bin(bin, (sint32)depth > 0, seen);
+            goto next_overlay_bin;
+        }
         if ((sint32)depth <= 0)
             goto next_overlay_bin;
         star_number = 32;
@@ -404,7 +450,9 @@ static void camera_draw_star_bins(uint32 bin_count, uint32 *result)
                 }
                 tile_xy = scr;
                 if (tile_idx != 0)
+                {
                     tile_xy += halo_offset[tile_idx - 1];
+                }
                 tile = render_packet_at(render_state.list, packet_offset, sizeof(*tile));
                 tile->rgbc.rgbc = tile_idx == 0 ? color : halo_color;
                 setTile1(tile);
@@ -417,7 +465,7 @@ static void camera_draw_star_bins(uint32 bin_count, uint32 *result)
                         xport_mips_overflow_exception(advance_pc[tile_idx]);
                     next_offset = (uint32)checked;
                 }
-                AddPrim(ot_entry, tile);
+                render_enqueue(ot_entry, tile, LAYER_BACKGROUND);
                 if (tile_idx != 0)
                 {
                     checked = (sint64)(sint32)packet_offset + 12;
@@ -456,7 +504,7 @@ static void camera_draw_star_bins(uint32 bin_count, uint32 *result)
                 setTile1(tile);
                 tile->rgbc.code |= 2;
                 tile->p[0].xy = scr;
-                AddPrim(ot_entry, tile);
+                render_enqueue(ot_entry, tile, LAYER_BACKGROUND);
                 checked = (sint64)(sint32)render_state.list->used + 12;
                 if (checked < -2147483647LL - 1 || checked > 2147483647LL)
                     xport_mips_overflow_exception(mirror_pass == 1 ? 0x800CF4B0 : 0x800CF5D8);
@@ -473,6 +521,7 @@ static void camera_draw_star_bins(uint32 bin_count, uint32 *result)
         if (checked < -2147483647LL - 1 || checked > 2147483647LL)
             xport_mips_overflow_exception(0x800CF604);
     } while (checked < 0);
+    hd_clear_origin();
     *result = 0;
 }
 
@@ -502,14 +551,29 @@ static void camera_draw_depth_streaks(OBJECT_MOTION *camera, sint32 intensity)
     for (streak_idx = 0; streak_idx < STREAK_COUNT; ++streak_idx)
     {
         vertex = sky_mesh.streaks[streak_idx].pos;
-        depth = gte_project_full_depth(&vertex, &scr0, &flags);
+        float points[8] = {0};
+        if (hd_active())
+        {
+            depth = (uint32)hd_project_point(&vertex, points);
+            flags = 0;
+            scr0 = (sint32)((uint16)(sint32)points[0] | ((uint32)(sint32)points[1] << 16));
+        }
+        else
+            depth = gte_project_full_depth(&vertex, &scr0, &flags);
         if ((flags & 0x80460000) != 0 || (sint32)depth <= 0)
             continue;
         vertex = sky_mesh.streaks[streak_idx].pos;
         vertex.vx = (sint16)(vertex.vx + vel[0]);
         vertex.vy = (sint16)(vertex.vy + vel[1]);
         vertex.vz = (sint16)(vertex.vz + vel[2]);
-        gte_project_full_depth(&vertex, &scr1, NULL);
+        if (hd_active())
+        {
+            if (!hd_project_point(&vertex, points + 2))
+                continue;
+            scr1 = (sint32)((uint16)(sint32)points[2] | ((uint32)(sint32)points[3] << 16));
+        }
+        else
+            gte_project_full_depth(&vertex, &scr1, NULL);
         color = (sint32)((185 - (depth >> 7) & 255) * intensity) >> 8;
         color |= color << 8;
         color |= color << 8;
@@ -531,7 +595,9 @@ static void camera_draw_depth_streaks(OBJECT_MOTION *camera, sint32 intensity)
         {
             ot_idx = (depth >> 11) + 320;
         }
-        AddPrim(render_bucket(ot_idx), line);
+        render_enqueue(hd_active() ? NULL : render_bucket(ot_idx), line, LAYER_BACKGROUND);
+        if (hd_active())
+            hd_screen_points(LAYER_BACKGROUND, points);
         packet_offset += (uint32)sizeof(*line);
     }
     render_state.list->used = packet_offset;
@@ -547,7 +613,7 @@ static void camera_draw_reverse_streaks(OBJECT_MOTION *camera, sint32 intensity)
     LINE_G2 *line;
     FUNCTION_MARKER(0x800CC168, "GAME.OVL");
     packet_offset = render_state.list->used;
-    ot = render_state.ot_base;
+    ot = hd_active() ? NULL : render_state.ot_base;
     for (axis = 0; axis < 3; ++axis)
     {
         vel[axis] = camera->vel.coords[axis];
@@ -564,14 +630,29 @@ static void camera_draw_reverse_streaks(OBJECT_MOTION *camera, sint32 intensity)
     for (streak_idx = 0; streak_idx < STREAK_COUNT; ++streak_idx)
     {
         vertex = sky_mesh.streaks[streak_idx].pos;
-        depth = gte_project_full_depth(&vertex, &scr0, &flags);
+        float points[8] = {0};
+        if (hd_active())
+        {
+            depth = (uint32)hd_project_point(&vertex, points);
+            flags = 0;
+            scr0 = (sint32)((uint16)(sint32)points[0] | ((uint32)(sint32)points[1] << 16));
+        }
+        else
+            depth = gte_project_full_depth(&vertex, &scr0, &flags);
         if ((flags & 0x80460000) != 0 || (sint32)depth <= 0)
             continue;
         vertex = sky_mesh.streaks[streak_idx].pos;
         vertex.vx = (sint16)(vertex.vx + vel[0]);
         vertex.vy = (sint16)(vertex.vy + vel[1]);
         vertex.vz = (sint16)(vertex.vz + vel[2]);
-        gte_project_full_depth(&vertex, &scr1, NULL);
+        if (hd_active())
+        {
+            if (!hd_project_point(&vertex, points + 2))
+                continue;
+            scr1 = (sint32)((uint16)(sint32)points[2] | ((uint32)(sint32)points[3] << 16));
+        }
+        else
+            gte_project_full_depth(&vertex, &scr1, NULL);
         brightness = 185 - (depth >> 7);
         if ((sint32)brightness > 255)
             brightness = 255;
@@ -590,7 +671,9 @@ static void camera_draw_reverse_streaks(OBJECT_MOTION *camera, sint32 intensity)
         line->p[0].xy.xy = scr0;
         line->p[1].rgbc.rgbc = 0;
         line->p[1].xy.xy = scr1;
-        AddPrim((ot + 4000), line);
+        render_enqueue(hd_active() ? NULL : (ot + 4000), line, LAYER_BACKGROUND);
+        if (hd_active())
+            hd_screen_points(LAYER_BACKGROUND, points);
         packet_offset += (uint32)sizeof(*line);
     }
     render_state.list->used = packet_offset;
@@ -848,6 +931,7 @@ void camera_draw_impact(const WORLD_VECTOR *impact_pos, uint32 effect_ticks)
     camera_state.render.t[2] = dir.vz;
     SetRotMatrix(&ring_matrix);
     SetTransMatrix(&camera_state.render);
+    HD_POINT points[192];
     for (seg = 0; seg < 64; ++seg)
     {
         seed = impact_step_seed(seed);
@@ -856,12 +940,21 @@ void camera_draw_impact(const WORLD_VECTOR *impact_pos, uint32 effect_ticks)
         impact_project_ring_point(angle, radius + ring_jitter, &geometry_workspace.scr[seg]);
         impact_project_ring_point(angle, inner_radius + ring_jitter, &geometry_workspace.scr[seg + 64]);
         impact_project_ring_point(angle, radius + 256 + ring_jitter, &geometry_workspace.scr[seg + 128]);
+        if (hd_active())
+        {
+            float a = (float)seg * 0.098174770424681f;
+            float x = sinf(a), z = cosf(a), j = (float)(seed & 255) * (float)radius / 4096.0f;
+            float r = (float)radius + j, t = (float)inner_radius + j;
+            points[seg] = hd_project_xyz(x * r, 0, z * r);
+            points[seg + 64] = hd_project_xyz(x * t, 0, z * t);
+            points[seg + 128] = hd_project_xyz(x * (r + 256), 0, z * (r + 256));
+        }
         seed = impact_step_seed(seed);
         brightness = math_shift_right_signed(((seed & 31) + 224) * fade, 8);
         color = brightness + (brightness << 8) + (brightness << 16);
         proj_workspace.color[seg] = color;
     }
-    ot_entry = render_state.active->ot + 4416;
+    ot_entry = hd_active() ? NULL : render_state.active->ot + 4416;
     for (seg = 0; seg < 64; ++seg)
     {
         next_seg = seg + 1 & 63;
@@ -887,7 +980,12 @@ void camera_draw_impact(const WORLD_VECTOR *impact_pos, uint32 effect_ticks)
             corner_xy = ring[next_seg].xy;
             poly->p[3].xy.xy = corner_xy;
             setSemiTrans(poly, 1);
-            AddPrim(ot_entry, poly);
+            render_enqueue(ot_entry, poly, LAYER_BACKGROUND);
+            if (hd_active())
+            {
+                uint32 offset = band ? 128 : 64;
+                hd_polygon(LAYER_BACKGROUND, points[seg], points[next_seg], points[seg + offset], points[next_seg + offset]);
+            }
         }
     }
 }

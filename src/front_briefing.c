@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "game_functions.h"
+#include "hd.h"
 
 static const BRIEFING_MISSION briefing_missions[] = {
     {"Training",                               0,   0, 0 },
@@ -150,12 +151,12 @@ static void front_draw_logo_strip(sint16 x, uint8 u, uint32 width, sint32 page_x
     spr->h = (sint16)(front_render.logo.height - trim * 2);
     spr->p[0].attr = GetClut(896, 506);
     SetShadeTex(spr, 1);
-    AddPrim(front_bucket(0), spr);
+    front_enqueue(0, spr);
     front_render.active->list.used += (uint32)sizeof(*spr);
     page = GetTPage(0, 1, page_x, 256);
     mode = render_packet_at(&front_render.active->list, front_render.active->list.used, sizeof(*mode));
     SetDrawMode(mode, 0, 1, page, NULL);
-    AddPrim(front_bucket(0), mode);
+    front_enqueue(0, mode);
     front_render.active->list.used += (uint32)sizeof(*mode);
 }
 
@@ -387,7 +388,7 @@ void front_init_briefing_view(void)
         {
             front_briefing.page.started = 0;
             disc_wait_stream();
-            VSync(0);
+            frame_advance(1);
             chapter = (sint32)(sint16)campaign_progress.cur.chapter;
             mission = (sint32)(sint16)campaign_progress.cur.mission;
             voice_idx = briefing_mission(chapter, mission)->voice;
@@ -432,7 +433,7 @@ void front_init_briefing_view(void)
     }
     if ((sint16)campaign_progress.cur.chapter > 0 || (sint16)campaign_progress.cur.mission > 0)
     {
-        VSync(0);
+        frame_advance(1);
         chapter = (sint32)(sint16)campaign_progress.cur.chapter;
         mission = (sint32)(sint16)campaign_progress.cur.mission;
         voice_idx = briefing_mission(chapter, mission)->voice;

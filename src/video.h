@@ -56,7 +56,6 @@ typedef struct RENDER_STATE
     uint32 *ot_base;
     uint32 ot_count;
     sint32 line_depth;
-    uint32 submit_tick, draw_ticks;
 } RENDER_STATE;
 
 typedef struct FRONT_BUFFER
@@ -106,7 +105,6 @@ typedef struct FRONT_RENDER
 } FRONT_RENDER;
 
 extern RENDER_STATE render_state;
-extern uint32 frame_vsync_sample;
 extern FRONT_RENDER front_render;
 void front_reset_tex_regions(void);
 void render_begin_buffer(uint32 entries);

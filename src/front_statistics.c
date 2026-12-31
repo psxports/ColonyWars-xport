@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "game_functions.h"
+#include "hd.h"
 
 static const char front_statistics_text_storage[24][29] = {
     "Navy Fighter Losses", "Navy Fleet Losses", "League Fighter Losses", "League Fleet Losses", "Pilot Fighter Kills", "Pilot Fleet Kills", "Friendly Fire Fighter Losses", "Friendly Fire Fleet Losses", "Craft Abandoned in Theater :", "Flight Time Logged", "This Mission", "Total", "Rank :", "Password : %s", "Pilot Kills", "", "BELIEVER", "FREEDOM FIGHTER", "CRUSADER", "UPHOLDER OF THE LAW", "PRESERVER OF LIFE", "PROTECTOR OF INNOCENCE", "DEFENDER OF JUSTICE", "SON OF THE LEAGUE",
@@ -296,7 +297,7 @@ static void front_draw_bar_face(uint32 packet_offset, const FRONT_BAR *bar, cons
         poly->p[i].x = (sint16)x[vertices[i]];
         poly->p[i].y = (sint16)y[vertices[i]];
     }
-    AddPrim(front_bucket(0), poly);
+    front_enqueue(0, poly);
 }
 
 static void front_draw_bar_transitions(FRONT_BAR_CHART *chart)

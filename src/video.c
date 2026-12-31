@@ -4,13 +4,13 @@
 #include <string.h>
 
 #include "game_functions.h"
+#include "hd.h"
 
 static uint32 render_init_view(uint32 width, uint32 height, uint32 distance);
 static sint32 system_set_video_mode(sint32 mode);
 static void render_init_buffers(void);
 
 RENDER_STATE render_state;
-uint32 frame_vsync_sample;
 FRONT_RENDER front_render;
 
 static uint32 render_words[2][RENDER_LIST_BYTES / sizeof(uint32)];
@@ -60,7 +60,7 @@ sint32 video_init_front(void)
 {
     DISPENV disp;
     FUNCTION_MARKER(0x8001EDC0, "SLUS_005.43");
-    VSync(0);
+    frame_advance(1);
     SetDispMask(0);
     ResetGraph(0);
     if (video_standard)
@@ -69,9 +69,9 @@ sint32 video_init_front(void)
     disp.pad0 = (uint8)video_standard;
     disp.isinter = 1;
     disp.isrgb24 = 0;
-    VSync(0);
+    frame_advance(1);
     PutDispEnv(&disp);
-    return VSync(30);
+    return frame_advance(30);
 }
 
 uint32 render_set_width(uint32 width)
@@ -220,26 +220,26 @@ static void front_prepare_disp_switch(uint32 src, uint32 dst, DISPENV *saved)
     video_origin.y = saved_y;
     if (!gpu_get_display_env(&cur))
         abort();
-    VSync(0);
+    frame_advance(1);
     SetDispMask(0);
     for (swap_idx = 0; swap_idx < 3; ++swap_idx)
     {
         PutDrawEnv(&front_render.draw);
         front_swap_render_buffers();
         DrawSync(0);
-        VSync(0);
+        frame_advance(1);
     }
     *saved = cur;
     cur.screen.h = 240;
     PutDispEnv(&cur);
-    VSync(0);
+    frame_advance(1);
     rect.x = 0;
     rect.y = 0;
     rect.w = 640;
     rect.h = 512;
     ClearImage(&rect, 0, 0, 0);
     DrawSync(0);
-    VSync(0);
+    frame_advance(1);
 }
 
 void front_select_pal_disp(void)
@@ -267,9 +267,9 @@ void front_select_pal_disp(void)
     rect.h = 2;
     ClearImage(&rect, 0, 0, 0);
     DrawSync(0);
-    VSync(0);
-    VSync(0);
-    frame_tick = VSync(-1);
+    frame_advance(1);
+    frame_advance(1);
+    frame_tick = (uint32)xport_frame();
     elapsed_fields = frame_tick - front_timing.origin_counter;
     field_rate = (sint16)front_timing.field_rate;
     if (field_rate == 0 || elapsed_fields == (sint32)0x80000000 && field_rate == -1)
@@ -282,7 +282,7 @@ void front_select_pal_disp(void)
     video_standard = VIDEO_PAL;
     front_timing.elapsed_seconds = prev_seconds + elapsed_seconds;
     system_set_video_mode(1);
-    VSync(0);
+    frame_advance(1);
     x = video_origin.x;
     y = video_origin.y;
     mode = video_standard;
@@ -296,7 +296,7 @@ void front_select_pal_disp(void)
     pane = front_links.draw_panes;
     for (wait_idx = 0; wait_idx < 30; ++wait_idx)
     {
-        VSync(0);
+        frame_advance(1);
     }
     front_init_background();
     while (pane != 0)
@@ -326,8 +326,8 @@ void front_select_ntsc_disp(void)
     if (video_standard == 0)
         return;
     front_prepare_disp_switch(VIDEO_PAL, VIDEO_NTSC, &saved);
-    VSync(0);
-    frame_tick = VSync(-1);
+    frame_advance(1);
+    frame_tick = (uint32)xport_frame();
     elapsed_fields = frame_tick - front_timing.origin_counter;
     field_rate = (sint16)front_timing.field_rate;
     if (field_rate == 0 || elapsed_fields == (sint32)0x80000000 && field_rate == -1)
@@ -340,7 +340,7 @@ void front_select_ntsc_disp(void)
     front_timing.field_rate = (uint16)60;
     front_timing.elapsed_seconds = prev_seconds + elapsed_seconds;
     system_set_video_mode(0);
-    VSync(0);
+    frame_advance(1);
     y = video_origin.y;
     mode = video_standard;
     saved.screen.x = (sint16)((uint32)video_origin.x);
@@ -350,7 +350,7 @@ void front_select_ntsc_disp(void)
     front_render.disp = saved;
     for (wait_idx = 0; wait_idx < 30; ++wait_idx)
     {
-        VSync(0);
+        frame_advance(1);
     }
     front_init_background();
     pane = front_links.draw_panes;
@@ -362,6 +362,34 @@ void front_select_ntsc_disp(void)
         pane = pane->next_pane;
     }
     SetDispMask(1);
+}
+
+void render_enqueue(uint32 *entry, void *packet, RENDER_LAYER layer)
+{
+    if (hd_active())
+        hd_enqueue(packet, layer, 0);
+    else
+        AddPrim(entry, packet);
+}
+
+void render_effect(uint32 *entry, void *packet, sint32 depth)
+{
+    if (hd_active())
+        hd_enqueue(packet, LAYER_EFFECT, depth);
+    else
+        AddPrim(entry, packet);
+}
+
+void front_enqueue(uint32 plane, void *packet)
+{
+    if (!hd_active())
+    {
+        uint32 *entry = front_bucket(plane);
+        AddPrim(entry, packet);
+        return;
+    }
+    RENDER_LAYER layer = plane == 0 ? LAYER_TEXT : plane == 1 ? LAYER_INTERFACE : plane == front_render.last_bucket ? LAYER_SKY : plane + 1 == front_render.last_bucket ? LAYER_BACKGROUND : LAYER_EFFECT;
+    hd_enqueue(packet, layer, 0);
 }
 
 uint32 *render_bucket(uint32 idx)
@@ -383,13 +411,18 @@ uint32 *front_bucket(uint32 idx)
 void render_begin_buffer(uint32 entries)
 {
     RENDER_BUFFER *buffer = render_state.active == &render_state.buffers[0] ? &render_state.buffers[1] : &render_state.buffers[0];
-    if (entries == 0 || entries > RENDER_BUCKETS || !gpu_register_packet_range(buffer->ot, sizeof(buffer->ot)))
+    if (entries == 0 || entries > RENDER_BUCKETS)
         abort();
     render_state.active = buffer;
-    ClearOTagR(buffer->ot, (sint32)entries);
+    if (!hd_selected())
+    {
+        if (!gpu_register_packet_range(buffer->ot, sizeof(buffer->ot)))
+            abort();
+        ClearOTagR(buffer->ot, (sint32)entries);
+    }
     render_state.last_bucket = entries - 1;
     render_state.line_depth = -1;
-    render_state.ot_base = buffer->ot + 1;
+    render_state.ot_base = hd_selected() ? NULL : buffer->ot + 1;
     render_state.ot_count = RENDER_BUCKETS - 1;
     render_state.list = &buffer->list;
     buffer->list.used = 0;
@@ -535,19 +568,10 @@ void render_swap_buffers(void)
     render_begin_buffer(RENDER_BUCKETS);
 }
 
-void render_draw_complete(void)
-{
-    uint32 counter;
-    FUNCTION_MARKER(0x80021B7C, "SLUS_005.43");
-    counter = VSync(1);
-    render_state.draw_ticks = counter - render_state.submit_tick;
-    DrawSyncCallback(0);
-}
-
 uint32 render_submit_frame(void)
 {
     DR_MODE *draw_mode;
-    uint32 skip, vsync_tick, next_frame;
+    uint32 skip, next_frame;
     uint32 *ot;
     uint32 packet_offset;
     uint32 last_bucket;
@@ -557,29 +581,30 @@ uint32 render_submit_frame(void)
     FUNCTION_MARKER(0x80021BC4, "SLUS_005.43");
     if (skip)
     {
+        // never publish a partial scene without the matching screen primitives
+        if (hd_active())
+            hd_cancel_step();
         video_skip_submission = 0;
         return skip;
     }
     render_check_lists();
     sound_tick();
-    frame_vsync_sample = VSync(1);
     DrawSync(0);
-    VSync(2);
     PutDrawEnv(&render_state.active->draw);
     PutDispEnv(&render_state.active->disp);
     packet_offset = render_state.list->used;
     tpage = GetTPage(0, 1, 0, 0);
     draw_mode = render_packet_at(render_state.list, packet_offset, sizeof(*draw_mode));
     SetDrawMode(draw_mode, 1, 1, tpage, NULL);
-    ot = render_state.active->ot;
-    AddPrim(ot + 4430, draw_mode);
+    ot = hd_active() ? NULL : render_state.active->ot;
+    render_enqueue(hd_active() ? NULL : ot + 4430, draw_mode, LAYER_SKY);
     last_bucket = render_state.last_bucket;
-    ot = render_state.active->ot;
+    ot = hd_active() ? NULL : render_state.active->ot;
     render_state.list->used = packet_offset + 12;
-    DrawOTag(ot + last_bucket);
-    vsync_tick = VSync(1);
-    render_state.submit_tick = vsync_tick;
-    DrawSyncCallback(render_draw_complete);
+    if (hd_active())
+        hd_submit_screen(&render_state.active->draw);
+    else
+        DrawOTag(ot + last_bucket);
     next_frame = frame_number + 1;
     frame_number = next_frame;
     return next_frame;
@@ -606,17 +631,34 @@ static void front_free_render_buffer(FRONT_BUFFER *buffer)
     buffer->list = (PACKET_LIST){0};
 }
 
+static void front_clear_og(uint32 *table, uint32 entries)
+{
+    if (!gpu_register_packet_range(table, sizeof(front_render.active->ot)))
+        abort();
+    ClearOTagR(table, (sint32)entries);
+}
+
 void front_swap_render_buffers(void)
 {
     FRONT_BUFFER *prev;
     FUNCTION_MARKER(0x8009B9EC, "FRONT.OVL");
-    DrawOTag(front_render.active->ot + front_render.last_bucket);
+    if (hd_active())
+    {
+        hd_submit_screen(&front_render.draw);
+        hd_end_step();
+    }
+    else
+        DrawOTag(front_render.active->ot + front_render.last_bucket);
     prev = front_render.active;
     front_render.active = front_render.spare;
     front_render.last_bucket = front_render.next_last_bucket;
     front_render.spare = prev;
     front_render.active->list.used = 0;
-    ClearOTagR(front_render.active->ot, (sint32)(front_render.last_bucket + 1));
+    frame_select_renderer();
+    if (hd_selected())
+        hd_begin_menu();
+    else
+        front_clear_og(front_render.active->ot, front_render.last_bucket + 1);
 }
 
 void front_set_ot_size(uint32 entries)
@@ -632,7 +674,7 @@ void front_init_render_buffers(uint32 entries, uint32 capacity)
     uint32 bucket_count;
     uint32 *spare_ot;
     FUNCTION_MARKER(0x8009BAB8, "FRONT.OVL");
-    if (entries == 0 || entries > FRONT_BUCKETS || !gpu_register_packet_range(front_render.buffers[0].ot, sizeof(front_render.buffers[0].ot)) || !gpu_register_packet_range(front_render.buffers[1].ot, sizeof(front_render.buffers[1].ot)))
+    if (entries == 0 || entries > FRONT_BUCKETS)
         abort();
     front_render.last_bucket = entries - 1;
     front_render.next_last_bucket = entries - 1;
@@ -643,12 +685,16 @@ void front_init_render_buffers(uint32 entries, uint32 capacity)
     bucket_count = front_render.last_bucket;
     front_render.active = &front_render.buffers[0];
     front_render.spare = &front_render.buffers[1];
-    ++bucket_count;
-    ClearOTagR(front_render.active->ot, (sint32)bucket_count);
-    bucket_count = front_render.last_bucket;
-    spare_ot = front_render.spare->ot;
-    ++bucket_count;
-    ClearOTagR(spare_ot, (sint32)bucket_count);
+    frame_select_renderer();
+    if (hd_selected())
+        hd_begin_menu();
+    else
+    {
+        ++bucket_count;
+        front_clear_og(front_render.active->ot, bucket_count);
+        spare_ot = front_render.spare->ot;
+        front_clear_og(spare_ot, bucket_count);
+    }
     front_swap_render_buffers();
     front_swap_render_buffers();
 }
@@ -928,6 +974,11 @@ uint32 render_insert_prim(sint32 depth, void *packet)
 {
     uint32 *ot_entry;
     FUNCTION_MARKER(0x8002F0BC, "SLUS_005.43");
+    if (hd_active())
+    {
+        render_effect(NULL, packet, depth);
+        return 0;
+    }
     ot_entry = render_ot_entry(depth);
     AddPrim(ot_entry, packet);
     return *ot_entry;
@@ -992,12 +1043,19 @@ void render_present_frame(void)
     uint16 tpage;
     FUNCTION_MARKER(0x800128B0, "SLUS_005.43");
     PutDrawEnv(&render_state.active->draw);
-    PutDispEnv(&render_state.active->disp);
+    // show the completed loading page even when the previous page was rendered in HD
+    RENDER_BUFFER *shown = render_state.active;
+    if (!hd_selected() && scene_loading.active)
+        shown = &render_state.buffers[render_state.active == &render_state.buffers[0] ? 1 : 0];
+    PutDispEnv(&shown->disp);
+    // loading primes both display buffers before the first scene capture
+    if (hd_selected() && !hd_active())
+        return;
     mode = render_packet_at(render_state.list, render_state.list->used, sizeof(*mode));
     tpage = GetTPage(0, 3, 0, 0);
     SetDrawMode(mode, 1, 1, tpage, 0);
-    ot = render_state.active->ot;
-    AddPrim(ot + 4428, mode);
+    ot = hd_active() ? NULL : render_state.active->ot;
+    render_enqueue(hd_active() ? NULL : ot + 4428, mode, LAYER_SKY);
     render_state.list->used += (uint32)sizeof(*mode);
     if ((sint32)scene_loading.fade > 0)
     {
@@ -1011,14 +1069,14 @@ void render_present_frame(void)
         tile->w = 320;
         tile->h = video_standard ? 256 : 240;
         SetTile(tile);
-        ot = render_state.active->ot;
-        AddPrim(ot, tile);
+        ot = hd_active() ? NULL : render_state.active->ot;
+        render_enqueue(ot, tile, LAYER_TEXT);
         SetSemiTrans(tile, 1);
         mode = render_packet_at(render_state.list, render_state.list->used, sizeof(*mode));
         tpage = GetTPage(0, 2, 0, 0);
         SetDrawMode(mode, 1, 1, tpage, 0);
-        ot = render_state.active->ot;
-        AddPrim(ot, mode);
+        ot = hd_active() ? NULL : render_state.active->ot;
+        render_enqueue(ot, mode, LAYER_TEXT);
         render_state.list->used += (uint32)sizeof(*mode);
         scene_loading.fade += 5;
         if ((sint32)scene_loading.fade >= 256)
@@ -1027,8 +1085,14 @@ void render_present_frame(void)
             scene_loading.fade = 255;
         }
     }
-    ot = render_state.active->ot;
-    DrawOTag((ot + render_state.last_bucket));
+    ot = hd_active() ? NULL : render_state.active->ot;
+    if (hd_active())
+    {
+        hd_submit_screen(&render_state.active->draw);
+        hd_end_step();
+    }
+    else
+        DrawOTag((ot + render_state.last_bucket));
 }
 
 void render_set_fog_far(sint32 distance, sint32 proj)
@@ -1062,7 +1126,7 @@ void scene_clear_transition(void)
     draw.g0 = 0;
     draw.b0 = 0;
     DrawSync(0);
-    VSync(0);
+    frame_advance(1);
     SetDispMask(0);
     PutDispEnv(&disp);
     PutDrawEnv(&draw);
@@ -1077,6 +1141,6 @@ void scene_clear_transition(void)
     DrawSync(0);
     disc_draw_notice();
     DrawSync(0);
-    VSync(0);
+    frame_advance(1);
     SetDispMask(1);
 }

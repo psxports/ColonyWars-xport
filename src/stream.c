@@ -822,12 +822,12 @@ void stream_stop_scene(void)
     stream_free_idx(&scene_state.mission_sector_idx);
     for (wait_idx = 0; wait_idx < 20; ++wait_idx)
     {
-        VSync(0);
+        frame_advance(1);
     }
-    psx_bios_vsync_callback(NULL);
+    frame_set_service(FIELD_NONE);
 }
 
-void stream_vsync_callback(void)
+void stream_tick_field(void)
 {
     uint32 callback_active;
     callback_active = sound_scene.stream_callback_active;

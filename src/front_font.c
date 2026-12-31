@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "game_functions.h"
+#include "hd.h"
 
 static void front_draw_wide_text(const char *text, uint32 x, uint32 y, uint32 color);
 static sint32 front_wide_character_glyph(uint32 character);
@@ -15,7 +16,7 @@ static void front_emit_font_mode(uint32 packet_offset, uint32 bucket, uint16 pag
 {
     DR_MODE *mode = render_packet_at(&front_render.active->list, packet_offset, sizeof(*mode));
     SetDrawMode(mode, 0, 1, page, NULL);
-    AddPrim(front_render.active->ot + bucket, mode);
+    front_enqueue(bucket, mode);
 }
 
 static void front_emit_glyph(uint32 packet_offset, uint32 bucket, const ATLAS_ENTRY *atlas, uint32 x, uint32 y, uint32 texel_shift, uint32 top, uint32 height, uint32 color, sint32 semi)
@@ -34,7 +35,7 @@ static void front_emit_glyph(uint32 packet_offset, uint32 bucket, const ATLAS_EN
     spr->rgbc.b = (uint8)(color >> 16);
     if (semi)
         spr->rgbc.code |= 2;
-    AddPrim(front_render.active->ot + bucket, spr);
+    front_enqueue(bucket, spr);
 }
 
 void front_draw_text_with_blend(const char *text, uint32 x, uint32 y, uint32 color, sint32 blend)
@@ -496,7 +497,7 @@ void front_draw_scaled_text(const char *text, const PSX_RECT *rect, uint32 color
             poly->rgbc.g = (uint8)(color >> 8);
             poly->rgbc.b = (uint8)(color >> 16);
             poly->rgbc.code |= 2;
-            AddPrim(front_render.active->ot + 1, poly);
+            front_enqueue(1, poly);
             advance_product = rect->w * atlas->advance;
             if (text_width == 0)
                 abort();
@@ -1091,7 +1092,7 @@ uint32 front_draw_cached_text(uint32 label_idx)
     label = &ship_text.labels[label_idx];
     for (packet_idx = label->first_packet; packet_idx < label->first_packet + label->count; ++packet_idx)
     {
-        AddPrim(front_render.active->ot, &ship_text.packets[ship_text.bank][packet_idx]);
+        front_enqueue(0, &ship_text.packets[ship_text.bank][packet_idx]);
     }
     ship_text.bank ^= 1;
     return ship_text.bank;

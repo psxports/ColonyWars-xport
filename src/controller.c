@@ -62,7 +62,7 @@ sint32 pad_init_ports(void)
     port_commands[1] = pads.command[0];
     StartPAD();
     ChangeClearPAD(0);
-    VSync(0);
+    frame_advance(1);
     initial_buttons = pad_update(0);
     pads.disconnected = 0;
     return initial_buttons;
